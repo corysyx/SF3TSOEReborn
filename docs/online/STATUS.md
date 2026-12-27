@@ -217,3 +217,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   tests; **not yet seen in a running game.**
 - 2026-12-27 (Track B): **`colour-edit` is merged into `online`**, at the user's request: from now on there's one version for both
   players. Without files in `data/colours/` the colours part does nothing. `kOnlineVersion` stays 3.
+- 2026-12-27 (Track B): first run of the colours in the game (log at 23:10): the file was read for Ryu, outfit 0 (Square / X is
+  outfit 0, as the icon list says), but he stayed white. Two possible causes, both handled now: `base + address` is 0x1000 off for
+  game memory from `0xE0000000` up on Windows (use `rex::memory::GuestPtr`; **worth checking in other hooks**), and `0x82210600` can
+  replace the outfit after it's loaded. The result is also checked after loading, with a line in the log. Not yet seen working.
