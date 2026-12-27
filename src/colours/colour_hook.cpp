@@ -1,7 +1,7 @@
-// Puts the player's own colours on the fighters. The game gets an outfit in two steps, and both are covered here:
-//   0x8230A300 copies the picked outfit from the fighter's colour file, once, as the fight loads.
-//   0x82210600 may then give a full set of 64 colours that replaces it, also each time the fighter stops flashing.
-// After loading, the result is checked, and put right if the changes aren't in it.
+// Puts the player's own colours on the fighters. The game has every outfit twice, and both are covered here:
+//   The fighter's colour file, in 15-bit colour. 0x8230A300 copies the picked outfit from it as the fight loads.
+//   A set of 64 full colours for each player, from 0x8222D8E8. When there is one, 0x8230B690 copies it straight onto the strip
+//   that the fighter is painted with, and the file's colours are never seen. That's the normal case.
 // The game's own files on disk never change.
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
@@ -13,6 +13,7 @@
 #include <iterator>
 #include <mutex>
 #include <span>
+#include <utility>
 
 #include <rex/filesystem.h>
 #include <rex/hook.h>
@@ -42,11 +43,13 @@ Changes LoadChanges(int fighter)
 
 constexpr uint32_t kFighterOf = 0x83430FBC;  // one byte for each player
 constexpr uint32_t kOutfitOf = 0x8343630C;   // the same
+constexpr uint32_t kSetKept = 0x8343545C;    // the same: 1 when 0x8230B690 has kept the full set, and doesn't ask for it again
 
 // What each player wears in this fight, kept from loading: the second step is asked for in the middle of a fight.
 struct Worn {
     int fighter = -1, outfit = -1;
     std::map<int, Colour> colours;
+    bool painted = false;  // the full set has been changed; only for the log
 };
 std::mutex g_mutex;
 std::array<Worn, 2> g_worn;
@@ -54,37 +57,6 @@ std::array<Worn, 2> g_worn;
 }  // namespace
 
 REX_EXTERN(__imp__sub_8230A300);
-REX_EXTERN(sub_8230B5A0);  // (first row, count): sends rows of the colours in use to the graphics card
-
-namespace {
-
-// The colours in use, 0x800 bytes for each player, with the outfit in the first row and again 0x400 further on. High byte first.
-void CheckWorn(int player, const Worn& worn, const PPCContext& ctx, uint8_t* base)
-{
-    if (worn.colours.empty()) return;
-    const uint32_t row = 0x833771A0 + 0x800 * uint32_t(player);
-    size_t right = 0;
-    for (const auto& [number, colour] : worn.colours) {
-        const uint16_t value = ToGame(colour);
-        right += base[row + 2 * number] == uint8_t(value >> 8) && base[row + 2 * number + 1] == uint8_t(value);
-    }
-    REXLOG_INFO("[colours] player {}: {} of {} changes were in place after loading", player + 1, right, worn.colours.size());
-    if (right == worn.colours.size()) return;
-    for (const auto& [number, colour] : worn.colours) {
-        const uint16_t value = ToGame(colour);
-        for (const uint32_t copy : {row, row + 0x400}) {
-            base[copy + 2 * number] = uint8_t(value >> 8);
-            base[copy + 2 * number + 1] = uint8_t(value);
-        }
-    }
-    PPCContext call = ctx;
-    call.r3.u64 = 16 * uint32_t(player);
-    call.r4.u64 = 16;
-    sub_8230B5A0(call, base);
-}
-
-}  // namespace
-
 // (player 0 or 1, memory block, what kind of colours, a place)
 REX_HOOK_RAW(sub_8230A300)
 {
@@ -100,7 +72,7 @@ REX_HOOK_RAW(sub_8230A300)
         const int fighter = base[kFighterOf + player];
         const uint32_t file = read(kBlocks + 12 * uint32_t(block)), size = read(kBlocks + 12 * uint32_t(block) + 4);
         const int outfit = base[kOutfitOf + player];
-        Worn worn{fighter, outfit, {}};
+        Worn worn{fighter, outfit, {}, false};
         // Gill (0) is left out for now: his file is laid out differently.
         if (fighter > 0 && fighter < kFighters && file && size >= kFighterFileSize) {
             const Changes changes = LoadChanges(fighter);
@@ -110,36 +82,35 @@ REX_HOOK_RAW(sub_8230A300)
             REXLOG_INFO("[colours] player {}: fighter {}, outfit {}, {} colours changed", player + 1, fighter, outfit,
                         worn.colours.size());
         }
-        {
-            const std::lock_guard lock(g_mutex);
-            g_worn[size_t(player)] = worn;
-        }
-        __imp__sub_8230A300(ctx, base);
-        CheckWorn(player, worn, ctx, base);
-        return;
+        base[kSetKept + player] = 0;
+        const std::lock_guard lock(g_mutex);
+        g_worn[size_t(player)] = std::move(worn);
     }
     __imp__sub_8230A300(ctx, base);
 }
 
-// (player 0 or 1, 64 two-byte colours out): 1 when it gave a set. A first colour of 0xFFFF means it has none after all.
-REX_EXTERN(__imp__sub_82210600);
+// (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.
+REX_EXTERN(__imp__sub_8222D8E8);
 
-REX_HOOK_RAW(sub_82210600)
+REX_HOOK_RAW(sub_8222D8E8)
 {
-    const uint32_t player = ctx.r3.u32, set = ctx.r4.u32;
-    __imp__sub_82210600(ctx, base);
+    const uint32_t set = ctx.r4.u32, player = ctx.r5.u32;
+    __imp__sub_8222D8E8(ctx, base);
     if (player > 1 || !set || uint8_t(ctx.r3.u32) != 1) return;
-    uint8_t* const colours = rex::memory::GuestPtr<uint8_t*>(base, set);
-    if (colours[0] == 0xFF && colours[1] == 0xFF) return;
 
     const std::lock_guard lock(g_mutex);
-    const Worn& worn = g_worn[player];
+    Worn& worn = g_worn[player];
     if (worn.fighter != base[kFighterOf + player] || worn.outfit != base[kOutfitOf + player]) return;
+    uint8_t* const colours = rex::memory::GuestPtr<uint8_t*>(base, set);
     for (const auto& [number, colour] : worn.colours) {
-        const uint16_t value = ToGame(colour);  // high byte first here, unlike in the files
-        colours[2 * number] = uint8_t(value >> 8);
-        colours[2 * number + 1] = uint8_t(value);
+        uint8_t* const at = colours + 4 * number;
+        at[0] = 0xFF;
+        at[1] = ToFull(colour.red);
+        at[2] = ToFull(colour.green);
+        at[3] = ToFull(colour.blue);
     }
+    if (!worn.colours.empty() && !std::exchange(worn.painted, true))
+        REXLOG_INFO("[colours] player {}: {} colours changed in the full set", player + 1, worn.colours.size());
 }
 
 #endif

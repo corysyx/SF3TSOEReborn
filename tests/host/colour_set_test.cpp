@@ -10,6 +10,8 @@ int main()
     CHECK(ToGame({31, 0, 0}) == 0xFC00 && ToGame({0, 31, 0}) == 0x83E0 && ToGame({0, 0, 31}) == 0x801F);
     for (int v = 0; v < 0x8000; ++v) CHECK(ToGame(FromGame(uint16_t(v))) == (v | 0x8000));
 
+    CHECK(ToFull(0) == 0 && ToFull(31) == 255 && ToFull(16) == 132);
+
     const Changes changes = {{0, {{2, {31, 28, 10}}, {63, {0, 0, 31}}}}, {12, {{1, {1, 2, 3}}}}};
     CHECK(ToText(changes) == "outfit 0\n2 = 31 28 10\n63 = 0 0 31\noutfit 12\n1 = 1 2 3\n");
     CHECK(FromText(ToText(changes)) == changes);

@@ -221,6 +221,11 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   outfit 0, as the icon list says), but he stayed white. Two possible causes, both handled now: `base + address` is 0x1000 off for
   game memory from `0xE0000000` up on Windows (use `rex::memory::GuestPtr`; **worth checking in other hooks**), and `0x82210600` can
   replace the outfit after it's loaded. The result is also checked after loading, with a line in the log. Not yet seen working.
+- 2026-12-27 (Track B): second run of the colours: all 38 were in place after loading, and Ryu was still white. The fighter isn't
+  painted from those: `0x8230B690` copies a full-colour set from `0x8222D8E8` straight onto the strip. That one is hooked now. The
+  same set is what `SF3NetMessage_PlayerColors` seems to send, which may be the way to show a player's own colours to the friend.
+  Checked by running the game's own `0x8230A300`, `0x8222D8E8` and `0x8230B690` with Ryu's files: the last version comes out white
+  like in the game, this one green, for both players, with and without a full set. Not yet seen in a running game.
 - 2026-12-27 (Track A): **the host can change the dip switches in the online lobby: RT opens a menu.** The user asked for it. **Not
   yet built into or run in the game.** `kOnlineVersion` is 4: both players need setup again.
   - It's our own menu, drawn over the lobby (`src/lobby`), because the game's own screen (`dip.gfx`) replaces the lobby one. Same
