@@ -62,3 +62,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   calling a bad address from `0x824B02E8` (the game's file-opening code). An earlier run without DLC and without the
   notification got past that point. Main suspect: the eight add-ons, possibly because some expect the title update.
   Not proven. Next test: the same run with the DLC moved out of `data`.
+- 2026-12-27 (Track A): same build with the DLC moved out of `data`: no crash, and Ranked Match opened. So the add-ons
+  cause the crash. The title update's program contains the music pack code (`DLC_MP_%u.txt`, `PlayDLCSound`,
+  "corrupt DLC" messages) and the original's doesn't, so the packs very likely need the update. Which pack crashes the
+  game hasn't been tested. Leave DLC out until the project has an update build.
+- 2026-12-27 (Track A): Ranked Match then said "Xbox LIVE Sign In Required". Cause: `0x8247E4C0` wants bit 0 of
+  `dwInfoFlags` (account can use LIVE) as well as sign-in state 2, and `XamUserGetSigninInfo` always gave 0. It now
+  gives 1 when `online_enabled` is on. Not yet run in the game.

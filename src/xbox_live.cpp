@@ -9,6 +9,8 @@
 
 // kernel/xam.cpp (or wherever your other XAM stubs live)
 
+REXCVAR_DECLARE(bool, online_enabled);  // online/live_intercept.cpp
+
 REXCVAR_DEFINE_STRING(user_name, "Player", "Game",
                       "Display name reported to the game as the signed-in "
                       "Xbox LIVE profile's username.");
@@ -36,7 +38,7 @@ uint32_t XamUserGetSigninState(uint32_t dwUserIndex)
 // NotSignedIn and every Xbox LIVE menu is gated behind the sign-in wall.
 struct XUSER_SIGNIN_INFO {
     rex::be<uint64_t> xuid;               // 0x00
-    rex::be<uint32_t> dwInfoFlags;        // 0x08 (bit1 = sponsored/guest account)
+    rex::be<uint32_t> dwInfoFlags;        // 0x08 (bit0 = LIVE enabled, bit1 = sponsored/guest account)
     rex::be<uint32_t> UserSigninState;    // 0x0C
     rex::be<uint32_t> dwGuestNumber;      // 0x10
     rex::be<uint32_t> dwSponsorUserIndex; // 0x14
@@ -60,8 +62,11 @@ uint32_t XamUserGetSigninInfo(uint32_t dwUserIndex, uint32_t dwFlags, XUSER_SIGN
     // Signed-in-to-Live profile. dwInfoFlags bit1 = 0 so the game treats this as
     // a real (non-sponsored) account and gates privileges through
     // XamUserCheckPrivilege, which we already grant.
+    // Bit0 = the account can use Xbox LIVE. The online menus test it as well as the
+    // sign-in state (0x8247E4C0) and show "Sign In Required" without it. Set only
+    // with online_enabled, so normal play still stops at that message.
     pInfo->xuid            = 0xE000BABECAFE0001ull;
-    pInfo->dwInfoFlags     = 0;
+    pInfo->dwInfoFlags     = REXCVAR_GET(online_enabled) ? 1 : 0;
     pInfo->UserSigninState = eXUserSigninState_SignedInToLive;
     pInfo->dwGuestNumber   = 0;
     pInfo->dwSponsorUserIndex = 0;
