@@ -176,11 +176,12 @@ def extract_xexp(package_path):
     files = [e for e in stfs.list_files() if not e["is_dir"]]
     if not files:
         raise RuntimeError(f"no files inside package {package_path}")
-    # The XEX delta is by far the largest file; the rest are .str string tables.
-    target = max(files, key=lambda e: e["length"])
+    # Pick the delta by name: some updates also carry data files larger than it.
+    deltas = [e for e in files if e["name"].lower().endswith(".xexp")]
+    target = max(deltas or files, key=lambda e: e["length"])
     data = stfs.read_file(target)
     if data[:4] != b"XEX2":
-        raise RuntimeError(f"largest file in {package_path} is not an XEX (magic={data[:4]!r})")
+        raise RuntimeError(f"{target['name']} in {package_path} is not an XEX (magic={data[:4]!r})")
     return data
 
 

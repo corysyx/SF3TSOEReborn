@@ -70,7 +70,7 @@ a large job built around DOA4's internals. **This is the fallback** if A stalls.
 
 ## How it will work
 
-**Base.** Start from tag v0.2.0-beta, which is newer than the main branch, with the title update. Use the matching
+**Base.** Start from tag v0.2.0-beta, which is newer than the main branch, without a title update. Use the matching
 ReXGlue toolkit (tag sf3-latest-nightly-20261031-c1cf3fa5) unchanged if the game can replace the Xbox Live functions itself,
 as it already does for sign-in. Fork the toolkit only if that fails (Part 1, Task 3).
 
@@ -103,7 +103,7 @@ copied, because its AGPL licence would then cover this project.
 - Both read them back and compare checksums. If they differ, the match does not start.
 - Each player's own offline settings are put back afterwards.
 
-**4. Safety checks.** Both players need the same build, title update and game files, or the connection is refused with
+**4. Safety checks.** Both players need the same build and game files, or the connection is refused with
 a plain message. Rules never apply to any mode other than a match between the two connected players.
 
 ## Order of work, and how we know each step is done
@@ -122,7 +122,7 @@ a plain message. Rules never apply to any mode other than a match between the tw
 
 ## Risks
 
-- **Game files.** Nothing can be built without the Xbox 360 version and its title update. The PS3 files don't work.
+- **Game files.** Nothing can be built without the Xbox 360 version. The PS3 files don't work.
 - **The dip switches may be hard to find,** or the game may reset them for online matches. Then we look for that reset.
 - **Rollback in the recompiled game is untested.** It needs both PCs to calculate exactly the same thing.
 - **Extra hidden checks** in the game's online mode may appear only when we get to step 2.

@@ -17,13 +17,13 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 
 | Task | Track | Who | State |
 |------|-------|-----|-------|
-| 1. Baseline build | Both | Both | `default.xex` is ready; still need the title update and the unpacked game |
+| 1. Baseline build | Both | Both | Ready to start. Build without a title update |
 | 2. Log lines | A | | Not started (needs no game files) |
 | 3. Intercept Live calls | A | | Needs task 1 |
 | 4. Record the calls | A | | Needs task 3 |
 | 5. Rules data | B | Track B | Done on `dip-switches`, tests pass. Not merged into `online` yet |
-| 6. Title update addresses | B | | Needs `default.xexp` |
-| 7. Change a rule in a real match | B | | Needs tasks 1, 5 and 6 |
+| 6. Title update addresses | B | | Dropped, not needed |
+| 7. Change a rule in a real match | B | | Needs task 1, and the 72 default bytes (see notes) |
 
 ## Build results
 
@@ -44,3 +44,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-27 (Track B): **check before pushing any branch.** `.github/workflows/ci.yml` runs on every push. If this
   repository has the game file secret set, it builds the game and uploads it as a workflow artifact, which breaks rule 4.
   Until that's settled, Track B puts `[skip ci]` in its commit messages.
+- 2026-12-27: Building without a title update. The one we have fits the game, but isn't the one this project was made for.
+- 2026-12-27: Fixed `scripts/extract_tu.py`, which picked the wrong file when an update holds a data file bigger than the patch.
