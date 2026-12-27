@@ -77,3 +77,15 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   its session without an error. Next is
   [part 2](../superpowers/plans/2026-12-27-online-2-two-copies-one-pc.md): two copies on one PC. The largest piece is
   receiving packets, which the toolkit doesn't do at all.
+- 2026-12-27 (Track A): **part 2, tasks 1 to 4 built; not yet run in the game.** `src/online/`:
+  - `live_player.h`: each copy has a number, XUID and address. Copies on one PC use 127.0.0.11, .12 and so on, so each
+    can have port 1000. Setting `online_player`.
+  - `live_socket`: receiving in the background. The game polls the overlapped status word: `0x103` is waiting, anything
+    else is done (`0x826B5C98`). The toolkit's `WSASendTo` also gets the port's byte order wrong, so ours replaces it.
+  - `session_folder` and `live_session`: open sessions as files in `sessions`, and the search results made from them.
+  - `live_answers`: all answers to the game. They count only with `online_enabled` on.
+  - Tested: 7 host tests, and a pretend two-player run of the answers (host, search, addresses, packets both ways,
+    close). Windows compile check passes. `Two-Players.bat` starts both copies.
+- 2026-12-27 (Track A): read the `fast-graphics-card` branch. The code looks right. It hasn't been merged, because it
+  hasn't been built into the game or run on a real PC yet. Could Track B build that branch on the laptop and check the
+  `Vulkan device` line? Then merge it.

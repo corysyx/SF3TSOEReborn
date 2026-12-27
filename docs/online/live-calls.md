@@ -43,3 +43,13 @@ On leaving: `XSessionLeave` (`0x000B0013`; the toolkit fails it with `0x80004005
 The toolkit's `NetDll_WSARecvFrom` always returns -1 ("we're not going to be receiving packets any time soon"), and
 `WSAGetOverlappedResult`, `WSAEventSelect` and `WSACancelOverlappedIO` are empty. Sending works. So no copy can hear
 another until we supply receiving: [plan for part 2](../superpowers/plans/2026-12-27-online-2-two-copies-one-pc.md).
+
+## How the game receives packets
+
+This is Microsoft's XRNM library, statically linked. `0x826A15E8` calls `WSARecvFrom` with one buffer, an
+overlapped at object `+0x1A0`, and no event or completion routine. It expects -1 with error 997 (waiting), or 0 with the
+packet. Errors 10040 and 10054 make it ask again; any other error ends receiving. The worker at `0x826B5C40` looks at the
+overlapped's first word; when it isn't `0x103`, `0x826A1758` calls `WSAGetOverlappedResult` and asks for the next packet.
+Closing (`0x826A0DF8`) waits for the outstanding receive to end, so closing the socket must end it.
+
+It treats 127.0.0.1 as "this console" and skips connecting (`0x826A9E4C`), so no player may have that address.

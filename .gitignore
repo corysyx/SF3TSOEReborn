@@ -48,6 +48,8 @@ sf3sf3tsoereborn.toml
 *.iso
 /assets/
 /data/
+/data-player*/
+/sessions/
 /58410B16/
 668F6438875758443BE617C4AC63FB30B52981D258
 !/assets/.gitkeep
