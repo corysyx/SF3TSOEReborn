@@ -211,3 +211,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - Checked: 10 host tests; Windows and Linux compile check (not a full build).
 - 2026-12-27 (Track A): **merged `match-rules-menu` (the lobby's Ruleset line) into `online`**, at the user's request, so it can be
   tested together with the lost connection fix and the ping. `kOnlineVersion` stays 3. Not yet seen in a running game.
+- 2026-12-27 (Track B): the user has moved to a **colour editor**, and Track A takes the dip switches from here. First part, on
+  branch `colour-edit`: the game puts the player's own colours from `data/colours/` on a fighter as a fight loads. See
+  [colours.md](../colours.md). It only changes what's shown, so `kOnlineVersion` stays 3. Tested on the real colour file, 11 host
+  tests; **not yet seen in a running game.**

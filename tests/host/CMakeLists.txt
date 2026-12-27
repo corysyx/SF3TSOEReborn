@@ -45,3 +45,6 @@ endif()
 
 # Fast graphics card
 add_host_test(graphics_card_test graphics_card_test.cpp)
+
+# Fighter colours (Track B)
+add_host_test(colour_set_test colour_set_test.cpp ${REPO_SRC}/colours/colour_set.cpp)

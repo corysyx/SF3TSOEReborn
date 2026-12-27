@@ -80,6 +80,8 @@ set(SF3TSOEREBORN_SOURCES
     src/main.cpp
     src/settings.cpp
     src/graphics_card.cpp
+    src/colours/colour_hook.cpp
+    src/colours/colour_set.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/xbox_live.cpp
