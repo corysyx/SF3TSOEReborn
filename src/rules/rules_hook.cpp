@@ -4,12 +4,15 @@
 
 #include "rules/rules_hook.h"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/kernel_state.h>
 
 namespace sf3tsoereborn::rules {
 namespace {
@@ -110,6 +113,70 @@ REX_HOOK_RAW(sub_822D3D40)
     const auto online = base[kMode] == kOnline ? sf3tsoereborn::rules::OnlineRules() : std::nullopt;
     if (!online) return __imp__sub_822D3D40(ctx, base);
     ctx.r3.u64 = (*online)[kSuperArts] == 0;
+}
+
+// The lobby shows both players a "Ruleset" line, which asks for the words of "%standard", "%proTournament" or "%marathon".
+// 0x8228C6B0 answers: it looks the key up in the text table of the player's language and gives the movie the text. While a
+// match with changed switches is open, those entries say what is changed, in the game's own words for each switch.
+REX_EXTERN(__imp__sub_8228C6B0);
+
+REX_HOOK_RAW(sub_8228C6B0)
+{
+    constexpr uint32_t kMenuTexts = 0x82E3E888, kSwitchTexts = 0x82E3E870;  // one table for each language
+    constexpr uint32_t kLanguage = 0x82E2F4A4;
+    constexpr uint32_t kNames = 0x82109CA0;  // 48 numbers in the switch table, in menu order
+    constexpr uint32_t kKinds = 0x82109B88;  // 0: off, on. 1: 1 to 4. 2: 2 or 3
+    constexpr uint32_t kOff = 55, kRulesets[] = {0x135, 0x139, 0x13A};
+    constexpr uint32_t kEntry = 28;  // a wide string: text or its address, then length at 16 and room at 20
+    constexpr size_t kMost = 90;     // the line makes its letters smaller to fit; more than this gets hard to read
+
+    using namespace sf3tsoereborn::rules;
+    const auto read = [base](uint32_t at) {
+        return uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    };
+    const auto write = [base](uint32_t at, uint32_t value) {
+        for (int i = 0; i < 4; ++i) base[at + i] = uint8_t(value >> (24 - 8 * i));
+    };
+    const auto online = OnlineRules();
+    const uint32_t language = read(kLanguage);
+    const uint32_t menu = language < 6 ? read(kMenuTexts + 4 * language) : 0;
+    const uint32_t switches = language < 6 ? read(kSwitchTexts + 4 * language) : 0;
+    if (!online || Changed(*online).empty() || !menu || !switches) return __imp__sub_8228C6B0(ctx, base);
+
+    const auto words = [&](uint32_t number) {
+        const uint32_t entry = switches + kEntry * number;
+        const uint32_t length = std::min(read(entry + 16), 60u), text = read(entry + 20) < 8 ? entry : read(entry);
+        std::u16string out;
+        for (uint32_t i = 0; i < length; ++i) out += char16_t(base[text + 2 * i] << 8 | base[text + 2 * i + 1]);
+        return out;
+    };
+    const std::u16string line = ToLobbyLine(
+        *online, kMost, [&](size_t i) { return words(read(kNames + 4 * uint32_t(i))); },
+        [&](size_t i, uint8_t value) {
+            const uint32_t kind = read(kKinds + 4 * uint32_t(i));
+            return kind == 0 ? words(kOff + value) : std::u16string(1, char16_t(u'0' + value + kind));
+        });
+
+    constexpr uint32_t kRoom = 512;  // letters
+    static const uint32_t text = REX_KERNEL_MEMORY()->SystemHeapAlloc(2 * kRoom);
+    if (!text) return __imp__sub_8228C6B0(ctx, base);
+    const uint32_t length = std::min(uint32_t(line.size()), kRoom - 1);
+    for (uint32_t i = 0; i <= length; ++i) {
+        const char16_t c = i < length ? line[i] : u'\0';
+        base[text + 2 * i] = uint8_t(c >> 8);
+        base[text + 2 * i + 1] = uint8_t(c);
+    }
+    // The table is the game's own, so its entries go back as they were straight after.
+    uint8_t own[std::size(kRulesets)][kEntry];
+    for (size_t i = 0; i < std::size(kRulesets); ++i) {
+        const uint32_t entry = menu + kEntry * kRulesets[i];
+        std::memcpy(own[i], base + entry, kEntry);
+        write(entry, text);
+        write(entry + 16, length);
+        write(entry + 20, kRoom - 1);
+    }
+    __imp__sub_8228C6B0(ctx, base);
+    for (size_t i = 0; i < std::size(kRulesets); ++i) std::memcpy(base + menu + kEntry * kRulesets[i], own[i], kEntry);
 }
 
 // 0x822D4188 turns a 72-byte rule set (r3) into what a fight uses. Every fight goes through it. The game always fills the

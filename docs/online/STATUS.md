@@ -181,6 +181,16 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Arts" off) itself, and the game answers no to both online, because the online set has no "changed" flag at `0x83435538`. Both
   are hooked to answer from the agreed rules in mode 2. `kOnlineVersion` is 3: both players need this build. Host tests and the
   compile check pass; **not yet run in a game.**
+- 2026-12-27 (Track B): the Super Art fix is in `online`, at the user's request. **Both players need setup again** (version 3).
+- 2026-12-27 (Track B): **the lobby shows both players the changed switches**, on `match-rules-menu` only, until the user has seen it.
+  - It uses the lobby's own "Ruleset" line (`txtRuleset` in `matchLobby.gfx`, 672 wide, letters shrink to fit), in place of
+    "Standard": `Ground Parrying: OFF, Super Arts: OFF +3 more`. With nothing changed it says "Standard" as before.
+  - `0x8228C6B0` gives the menus their words. While a match with changed switches is open, the hook swaps the three ruleset
+    entries of the text table (`0x82E3E888`, by language) for the length of that call. Switch names and ON/OFF come from the
+    game's other table (`0x82E3E870`).
+  - The online rules are now cleared when the session is deleted, so the Create Match screen says "Standard" again.
+  - It only shows text, so `kOnlineVersion` stays 3 and this branch plays with `online`.
+  - Checked with the game's own tables and texts, all 106 switch values and 10 host tests. **Not yet seen in a running game.**
 - 2026-12-27 (Track A): **read Track B's online changes (up to ab5b7ab) and compared both logs.**
   - No bugs found by reading: the rules are fixed when hosting, checked on arrival, and taken from the exact session joined.
   - The other PC's `[rules]` lines for the player matches of 22:11 to 22:20 show the same eight switches in all four fights. That
@@ -199,3 +209,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     "measured by the game" is the game's. With two copies on one PC there is no link, so only the second can appear.
   - `kOnlineVersion` stays 3: packets and fights are unchanged.
   - Checked: 10 host tests; Windows and Linux compile check (not a full build).
+- 2026-12-27 (Track A): **merged `match-rules-menu` (the lobby's Ruleset line) into `online`**, at the user's request, so it can be
+  tested together with the lost connection fix and the ping. `kOnlineVersion` stays 3. Not yet seen in a running game.

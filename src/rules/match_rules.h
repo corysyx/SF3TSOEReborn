@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -37,6 +38,11 @@ uint32_t Checksum(const RuleBytes& r);
 
 // The switches that differ from the arcade default, in byte order.
 std::vector<const Switch*> Changed(const RuleBytes& r);
+
+// The changed switches for one line of the lobby: "Ground Parrying: OFF, Jump: OFF". What doesn't fit in `most` letters
+// becomes "+3 more". `name` gives the game's name for the switch at a place in Switches(), and `value` its value in words.
+std::u16string ToLobbyLine(const RuleBytes& r, size_t most, const std::function<std::u16string(size_t)>& name,
+                           const std::function<std::u16string(size_t, uint8_t)>& value);
 
 // Rules as text for the settings file: the changed switches as "byte=value", such as "0=0,38=3". Defaults give "".
 std::string ToText(const RuleBytes& r);

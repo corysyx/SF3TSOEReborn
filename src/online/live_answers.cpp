@@ -342,6 +342,7 @@ void StartMessage(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
       break;
     case kSessionDelete:
       TheSessions().Close();
+      rules::SetOnlineRules(std::nullopt);  // the match is over, for the friend's PC too
       break;
     case kSessionSearchEx:
       if (length >= 32) Search(buffer, base);
