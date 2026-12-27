@@ -31,10 +31,15 @@ The same, except: search procedure 0; context `0x800A` = 1; property `0x10000027
 1 = creating; 2 = hosting; 0 = failed. `0x8247B520` moves it on: when the create finishes it calls `XNetQosListen`, and a
 result of 0 gives state 2. Listen flag `0x10` is used when closing (`0x8247B4F0`).
 
-## Answered now, not yet run in the game
+## Hosting, second recording (works in the game)
 
-`XSessionCreate` (id, address, key, nonce: `live_session.h`), `XSessionSearchEx` (0 results), `XNetQosListen` (0).
+After `XNetQosListen` = 0 the host object reaches state 2. The game then adds itself with `XSessionJoin` (`0x000B0012`,
+one local player) and asks for the XUIDs of all four users. Player match opens its lobby (context `0x8001` = 13).
+On leaving: `XSessionLeave` (`0x000B0013`; the toolkit fails it with `0x80004005`, and the game carries on), then
+`XSessionDelete` (`0x000B0011`).
 
-## Still to find out
+## The gap that matters most
 
-What the game does once it is hosting: joining its own session (`XSessionJoinLocal`), and what it sends on port 1000.
+The toolkit's `NetDll_WSARecvFrom` always returns -1 ("we're not going to be receiving packets any time soon"), and
+`WSAGetOverlappedResult`, `WSAEventSelect` and `WSACancelOverlappedIO` are empty. Sending works. So no copy can hear
+another until we supply receiving: [plan for part 2](../superpowers/plans/2026-12-27-online-2-two-copies-one-pc.md).

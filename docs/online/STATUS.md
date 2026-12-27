@@ -73,3 +73,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   and then said "Failed to host game", because the toolkit always fails `XNetQosListen`. Full list of calls:
   [live-calls.md](live-calls.md). Hosting is now answered (`src/online/live_session.h`). Host tests pass; not yet run in
   the game.
+- 2026-12-27 (Track A): **hosting works in the game**. The user opened a Player Match lobby, and Ranked Match created
+  its session without an error. Next is
+  [part 2](../superpowers/plans/2026-12-27-online-2-two-copies-one-pc.md): two copies on one PC. The largest piece is
+  receiving packets, which the toolkit doesn't do at all.
