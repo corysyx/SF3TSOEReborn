@@ -9,6 +9,9 @@ if not defined PY (
   pause
   exit /b 1
 )
+echo WARNING: with all eight add-ons installed, the game crashed after pressing Start.
+echo Leave DLC out for now. Close this window to stop.
+pause
 echo Looking for DLC. This can take a minute...
 %PY% scripts\install_dlc.py %*
 echo.

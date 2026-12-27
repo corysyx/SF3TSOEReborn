@@ -56,4 +56,9 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-27 (Track A): why the online menu turned us away. The game waits for the system notification `0x02000001` with
   value `0x001510F0` ("connected to Xbox Live"; checked every frame at `0x82474C40`), and the toolkit never sends it. We now
   send it when the setting `online_enabled` is on. It's off unless you start the game with `Record-Online.bat`.
-- 2026-12-27 (Track A): `Install-DLC.bat` installs DLC you own. It isn't needed for online play or for the match rules.
+- 2026-12-27 (Track A): `Install-DLC.bat` installs DLC you own. It isn't needed for online play or for the match rules. **Don't use it yet, see below.**
+- 2026-12-27 (Track A): second recording. The "connected" notification reached the game in both runs. Both runs then
+  crashed just after pressing Start, before the online menu: once with two loading threads reading bad addresses, once
+  calling a bad address from `0x824B02E8` (the game's file-opening code). An earlier run without DLC and without the
+  notification got past that point. Main suspect: the eight add-ons, possibly because some expect the title update.
+  Not proven. Next test: the same run with the DLC moved out of `data`.
