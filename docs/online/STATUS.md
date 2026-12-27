@@ -69,3 +69,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-27 (Track A): Ranked Match then said "Xbox LIVE Sign In Required". Cause: `0x8247E4C0` wants bit 0 of
   `dwInfoFlags` (account can use LIVE) as well as sign-in state 2, and `XamUserGetSigninInfo` always gave 0. It now
   gives 1 when `online_enabled` is on. Not yet run in the game.
+- 2026-12-27 (Track A): the sign-in fix works in the game. Ranked and player matches search, find nobody, create a session
+  and then said "Failed to host game", because the toolkit always fails `XNetQosListen`. Full list of calls:
+  [live-calls.md](live-calls.md). Hosting is now answered (`src/online/live_session.h`). Host tests pass; not yet run in
+  the game.

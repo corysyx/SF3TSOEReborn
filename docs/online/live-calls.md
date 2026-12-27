@@ -1,0 +1,40 @@
+# What the game asks Xbox Live for
+
+From a recording on 2026-12-27 (Windows, original game without the title update, no DLC, `online_enabled` on), before
+hosting was answered. `app 0xFB` messages go through `XMsgStartIORequest`. Addresses are for the vanilla `default.xex`.
+
+## Opening an online menu
+
+| Call | Answer | Needed |
+| --- | --- | --- |
+| Notification `0x02000001`, value `0x001510F0` | ours (`live_signal.h`) | yes |
+| `XamUserGetSigninInfo` | ours: state 2, `dwInfoFlags` bit 0 set (checked at `0x8247E4C0`) | yes |
+| `XamUserCheckPrivilege` 0xFE | granted | yes |
+
+## Ranked match
+
+1. `XamUserGetXUID`, `XamUserGetName`, `XNetGetTitleXnAddr` (toolkit: 127.0.0.1, result 4). Works on one PC only.
+2. `XNetStartup`, then a UDP socket with protocol 0xFE bound to **port 1000**, and `WSARecvFrom`.
+3. `XSessionSearchEx` (`0x000B001C`): procedure 3, 50 results, 2 properties, 2 contexts, results buffer `0x10304` bytes.
+4. Nobody found, so the game hosts: 7 properties, contexts `0x800A` = 0 and `0x800B` = 0, then `XSessionCreate`
+   (`0x000B0010`), flags `0x43F`, **2 public slots**. Session info goes to `0x8335E430`, the nonce to `0x8335E470`.
+5. `XNetQosListen` with flag 1 (listen). The toolkit fails it (`0x65B`), and `0x8247B648` then gives up:
+   "Failed to host game".
+
+## Player match
+
+The same, except: search procedure 0; context `0x800A` = 1; property `0x10000027` in place of `0x1000002D`; create flags
+`0x2F`, **8 public slots**, so this is a lobby. Message `0x00058006` (app 0xFC) also appears once; its use is unknown.
+
+## State of the host object (`0x8335E430`, state word at `+0xDC`)
+
+1 = creating; 2 = hosting; 0 = failed. `0x8247B520` moves it on: when the create finishes it calls `XNetQosListen`, and a
+result of 0 gives state 2. Listen flag `0x10` is used when closing (`0x8247B4F0`).
+
+## Answered now, not yet run in the game
+
+`XSessionCreate` (id, address, key, nonce: `live_session.h`), `XSessionSearchEx` (0 results), `XNetQosListen` (0).
+
+## Still to find out
+
+What the game does once it is hosting: joining its own session (`XSessionJoinLocal`), and what it sends on port 1000.

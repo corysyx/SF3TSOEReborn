@@ -27,3 +27,4 @@ add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rule
 # Online call log (Track A)
 add_host_test(live_log_test live_log_test.cpp ${REPO_SRC}/online/live_log.cpp)
 add_host_test(live_signal_test live_signal_test.cpp)
+add_host_test(live_session_test live_session_test.cpp)
