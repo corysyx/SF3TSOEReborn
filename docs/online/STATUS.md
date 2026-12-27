@@ -127,5 +127,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     3 s later and went to the main menu.
   - `XLIVEBASE` messages `0x5800E` and `0x58017` aren't implemented. They failed on joining and at the end, with no visible harm
     in the log.
-  - Still open: whether the two PCs were on different internet connections, the ping, how it felt, and whether both
-    screens showed the same winner.
+  - From the user: the two PCs were on **different internet connections**, and both screens showed the **same winner**.
+  - Still open: the ping and how it felt.
