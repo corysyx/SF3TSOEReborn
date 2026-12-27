@@ -23,11 +23,7 @@ struct Switch {
 // The 48 known switches, in byte order.
 std::span<const Switch> Switches();
 
-// Arcade default rules.
-//
-// WARNING: the 24 bytes that aren't switches are 0 here as a PLACEHOLDER. Their real values haven't been read from
-// the game yet, and the last two are a sum. Until they have, don't copy the whole block into the game; write only the
-// bytes listed in Switches().
+// Arcade default rules: all 72 bytes exactly as the game holds them.
 const RuleBytes& DefaultRules();
 
 // True when every switch is within 0 to max and every other byte is the default.

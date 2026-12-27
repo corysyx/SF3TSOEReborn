@@ -39,7 +39,7 @@ online reads block 2. The first version leaves them alone.
 ## The 72 bytes
 
 Ten pages of seven bytes, then a two-byte sum. Bytes not listed are unused; keep their default value
-(**not written down yet**, see "Still to do").
+(all 72 are in `src/rules/match_rules.cpp`).
 0 is off and 1 is on, except for times, distances, energy and types, which are levels.
 Bytes 0 to 48 match how `0x822D4188` uses them. The names of bytes 49 onward come from the order of the game's own
 menu text, so **check each one in the game before showing it to players**.
@@ -110,13 +110,13 @@ update, so these are only for later.
 | Online check | `0x82494A18` | `0x824BC1C0` |
 | Starts an online match | `0x821F6180` | not found yet |
 
+## Checked in the game file
+
+- `0x822D4188` reads exactly the 48 bytes listed above and nothing else, so the bytes and the list agree.
+- It never reads the sum (bytes 70 and 71), and `0x82306558` compares only the first 70. Leave the sum at 0.
+- The highest values come from the game's own table at `0x820FF7E0`: 3 for bytes 3, 5, 9, 38 and 65, otherwise 1.
+
 ## Still to do
 
-- Read all 72 default bytes at `0x820FF828`. This page gives only the 48 switches. The other 24 are 0 as a placeholder in
-  `src/rules/match_rules.cpp`, so until this is done, write only the 48 listed bytes into the game, never the whole block.
-- Find out how the two-byte sum (bytes 70 and 71) is worked out and whether the game checks it. If it does, the sum must
-  be updated when a switch changes, and `IsValid` must allow that.
-- Confirm the highest value of each switch. The limits in the code (3 for bytes 3, 5, 9 and 38, otherwise 1) come from
-  the plan, not from the game.
 - Confirm in the game that the hook changes an offline match, then an online one.
 - Check whether replays of a match with custom rules play back correctly. They store their own rule set.

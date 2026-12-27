@@ -56,12 +56,13 @@
 **Files:** Create `src/online/live_log.h`, `src/online/live_log.cpp`, `tests/host/CMakeLists.txt`, `tests/host/live_log_test.cpp`
 
 **Interfaces:**
+- As built (differs from the tests below): `CallFolder::Add(key, line)` writes a line only when it differs from the last one with the same key, because the game alternates between calls every frame. See `live_log.h`.
 - Produces, in namespace `sf3tsoereborn::online`:
   - `std::string FormatCall(std::string_view name, std::span<const uint32_t> args, uint32_t result);`
   - `std::string_view XgiMessageName(uint32_t message);` returns `""` when unknown
   - `class CallFolder { public: explicit CallFolder(size_t max_lines); std::vector<std::string> Add(std::string line); std::vector<std::string> Flush(); };`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```cpp
 const uint32_t a[] = {0xFB, 0x000B0010, 0x1C};
@@ -78,10 +79,10 @@ CHECK(f.Add("c") == std::vector<std::string>{"log limit reached"});  // three li
 CHECK(f.Add("d").empty());
 ```
 
-- [ ] **Step 2:** Run `cmake -S tests/host -B out/host -G Ninja && cmake --build out/host && ctest --test-dir out/host --output-on-failure`. Expected: build fails, `live_log.h` not found.
-- [ ] **Step 3:** Implement both files. `CallFolder` folds only immediate repeats. A repeat count is written when a different line arrives or on `Flush()`. Every returned line counts toward `max_lines`; the limit notice is returned once. Take the names for messages `0x000B0006` to `0x000B0071` from the log strings in the toolkit's `src/kernel/xam/apps/xgi_app.cpp`.
-- [ ] **Step 4:** Run the command from Step 2. Expected: `100% tests passed`.
-- [ ] **Step 5:** Commit: `feat(online): format and fold Live call log lines`.
+- [x] **Step 2:** Run `cmake -S tests/host -B out/host -G Ninja && cmake --build out/host && ctest --test-dir out/host --output-on-failure`. Expected: build fails, `live_log.h` not found.
+- [x] **Step 3:** Implement both files. `CallFolder` folds only immediate repeats. A repeat count is written when a different line arrives or on `Flush()`. Every returned line counts toward `max_lines`; the limit notice is returned once. Take the names for messages `0x000B0006` to `0x000B0071` from the log strings in the toolkit's `src/kernel/xam/apps/xgi_app.cpp`.
+- [x] **Step 4:** Run the command from Step 2. Expected: `100% tests passed`.
+- [x] **Step 5:** Commit: `feat(online): format and fold Live call log lines`.
 
 ### Task 3: Intercept the Live calls (Track A, needs Task 1)
 
@@ -91,13 +92,13 @@ CHECK(f.Add("d").empty());
 - Consumes: `FormatCall`, `XgiMessageName`, `CallFolder` from Task 2.
 - Produces: `PPCFunc* OriginalImport(const char* name);` and the setting `online_log_calls` (bool, default `false`).
 
-- [ ] **Step 1: Prove the idea with one function.** Replace `__imp__XMsgStartIORequest` with `REX_HOOK_RAW`, as `src/xbox_live.cpp` replaces `XamUserGetSigninState`. `OriginalImport` finds the toolkit's own copy with `GetProcAddress` on the loaded `rexruntime` library (Windows) or `dlsym(RTLD_NEXT, name)` (Linux).
+- [x] **Step 1: Prove the idea with one function.** Replace `__imp__XMsgStartIORequest` with `REX_HOOK_RAW`, as `src/xbox_live.cpp` replaces `XamUserGetSigninState`. `OriginalImport` finds the toolkit's own copy with `GetProcAddress` on the loaded `rexruntime` library (Windows) or `dlsym(RTLD_NEXT, name)` (Linux).
 - [ ] **Step 2:** Build, run, and open the online menu. Expected: the original is found and its call count goes up.
 - [ ] **Decision:** if the original can't be found, stop. Port the `live_hooks` table from Dwreckgg's toolkit fork into our own fork of the toolkit instead, and update this plan.
-- [ ] **Step 3:** Cover the rest the same way: `XMsgInProcessCall`, `XMsgCancelIORequest`, `XamUserGetXUID`, `XamUserGetName`, `XamSessionCreateHandle`, `XamSessionRefObjByHandle`, `XNotifyGetNext`, and `NetDll_` + `XNetStartup`, `XNetGetTitleXnAddr`, `XNetXnAddrToInAddr`, `XNetInAddrToXnAddr`, `XNetRegisterKey`, `XNetUnregisterKey`, `XNetCreateKey`, `XNetConnect`, `XNetGetConnectStatus`, `XNetQosListen`, `XNetQosLookup`, `XNetQosRelease`, `XNetGetEthernetLinkStatus`, `socket`, `bind`, `sendto`, `recvfrom`, `WSASendTo`, `WSARecvFrom`, `closesocket`. Also log calls to the three functions already replaced in `src/xbox_live.cpp`.
-- [ ] **Step 4:** Write the log to `logs/live_calls.log`, 20,000 lines at most. If it can't be opened, write one warning to the normal log and carry on.
+- [x] **Step 3:** Cover the rest the same way: `XMsgInProcessCall`, `XMsgCancelIORequest`, `XamUserGetXUID`, `XamUserGetName`, `XamSessionCreateHandle`, `XamSessionRefObjByHandle`, `XNotifyGetNext`, and `NetDll_` + `XNetStartup`, `XNetGetTitleXnAddr`, `XNetXnAddrToInAddr`, `XNetInAddrToXnAddr`, `XNetRegisterKey`, `XNetUnregisterKey`, `XNetCreateKey`, `XNetConnect`, `XNetGetConnectStatus`, `XNetQosListen`, `XNetQosLookup`, `XNetQosRelease`, `XNetGetEthernetLinkStatus`, `socket`, `bind`, `sendto`, `recvfrom`, `WSASendTo`, `WSARecvFrom`, `closesocket`. Also log calls to the three functions already replaced in `src/xbox_live.cpp`.
+- [x] **Step 4:** Write the log to `logs/live_calls.log`, 20,000 lines at most. If it can't be opened, write one warning to the normal log and carry on.
 - [ ] **Step 5:** Run with `online_log_calls = false`. Expected: no log file, and an offline match plays as in Task 1.
-- [ ] **Step 6:** Commit: `feat(online): log the game's Xbox Live calls`.
+- [x] **Step 6:** Commit: `feat(online): log the game's Xbox Live calls`.
 
 ### Task 4: Record what the game asks for (Track A, needs Task 3)
 
@@ -139,7 +140,7 @@ r = DefaultRules(); r[70] ^= 1; CHECK(!IsValid(r));  // unused byte changed
 ```
 
 - [x] **Step 2:** Run `cmake -S tests/host -B out/host -G Ninja && cmake --build out/host && ctest --test-dir out/host --output-on-failure`. Expected: build fails, header not found.
-- [x] **Step 3:** Implement, using the byte, name and default columns in `docs/online/dip-switches.md`. `max` is 1, or 3 for parry input time, red parry input time, guard distance and EX move energy.
+- [x] **Step 3:** Implement, using the byte, name and default columns in `docs/online/dip-switches.md`. `max` is 1, or 3 for parry input time, red parry input time, guard distance, EX move energy and air combo skill.
 - [x] **Step 4:** Run Step 2 again. Expected: `100% tests passed`. Commit: `feat(rules): dip switch data`.
 
 ### Task 6: Dropped
@@ -152,7 +153,7 @@ We build without a title update, so the addresses in `docs/online/dip-switches.m
 
 **Interfaces:** `void SetRulesOverride(std::optional<RuleBytes> r);` and a test setting `rules_test_ground_parry_off` (bool, default `false`).
 
-- [ ] **Before Step 1:** Settle the 24 unlisted bytes and the sum ("Still to do" in `docs/online/dip-switches.md`). Until then `DefaultRules()` holds placeholders and must not be copied over the whole block.
+- [x] **Before Step 1:** (Done: see "Checked in the game file" in `docs/online/dip-switches.md`.) Settle the 24 unlisted bytes and the sum ("Still to do" in `docs/online/dip-switches.md`). `DefaultRules()` now holds the game's real values.
 - [ ] **Step 1:** Hook the "applies a rule set" function. With an override set and valid, copy it over the guest's 72 bytes, then call the original. With none set, only call the original.
 - [ ] **Step 2:** Turn the test setting on and play offline Versus. Expected: ground parry doesn't work, and air parry still does.
 - [ ] **Step 3:** Turn it off. Expected: the game is unchanged.

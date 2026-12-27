@@ -94,8 +94,17 @@ static void TestChecksumIsStandardCrc32()
     CHECK(Checksum(counting) == 0x1DE0D4F7);
 }
 
+// The unlisted bytes matter too: the whole block is copied into the game.
+static void TestDefaultsMatchTheGame()
+{
+    const RuleBytes& d = DefaultRules();
+    CHECK(d[6] == 1 && d[24] == 0 && d[41] == 1 && d[47] == 1 && d[48] == 1);
+    CHECK(d[70] == 0 && d[71] == 0);
+}
+
 int main()
 {
+    TestDefaultsMatchTheGame();
     TestPlanExamples();
     TestSwitchTable();
     TestEveryByteValue();

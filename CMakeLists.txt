@@ -80,6 +80,8 @@ set(SF3TSOEREBORN_SOURCES
     src/main.cpp
     src/settings.cpp
     src/xbox_live.cpp
+    src/online/live_intercept.cpp
+    src/online/live_log.cpp
     ${SF3TSOEREBORN_ICON_HEADER}
 )
 

@@ -17,13 +17,13 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 
 | Task | Track | Who | State |
 |------|-------|-----|-------|
-| 1. Baseline build | Both | Both | Ready to start. Build without a title update |
-| 2. Log lines | A | | Not started (needs no game files) |
-| 3. Intercept Live calls | A | | Needs task 1 |
-| 4. Record the calls | A | | Needs task 3 |
-| 5. Rules data | B | Track B | Done on `dip-switches`, tests pass. Not merged into `online` yet |
+| 1. Baseline build | Both | Cory done, friend to do | Builds and runs on Cory's PC, without a title update |
+| 2. Log lines | A | Track A | Done, tests pass |
+| 3. Intercept Live calls | A | Track A | Written and tested against a stand-in. Needs its first real run |
+| 4. Record the calls | A | Track A | Next: Cory runs `Record-Online.bat` |
+| 5. Rules data | B | Track B | Done, merged into `online` |
 | 6. Title update addresses | B | | Dropped, not needed |
-| 7. Change a rule in a real match | B | | Needs task 1, and the 72 default bytes (see notes) |
+| 7. Change a rule in a real match | B | Track B | **Ready to start.** The default bytes are filled in |
 
 ## Build results
 
@@ -39,10 +39,13 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `XNetConnect`, `XNetQosLookup`, `getsockname` and others that the toolkit leaves as empty placeholders.
 - 2026-12-27 (Track B): `tests/host/CMakeLists.txt` now exists on `dip-switches`. Track A: add your test with one
   `add_host_test(...)` line instead of making a second file.
-- 2026-12-27 (Track B): the notes don't give the values of the 24 bytes that aren't switches. **Whoever has `default.xex`:
-  please read the 72 bytes at `0x820FF828`.** Needed before Task 7. See "Still to do" in `dip-switches.md`.
 - 2026-12-27 (Track B): **check before pushing any branch.** `.github/workflows/ci.yml` runs on every push. If this
   repository has the game file secret set, it builds the game and uploads it as a workflow artifact, which breaks rule 4.
   Until that's settled, Track B puts `[skip ci]` in its commit messages.
 - 2026-12-27: Building without a title update. The one we have fits the game, but isn't the one this project was made for.
 - 2026-12-27: Fixed `scripts/extract_tu.py`, which picked the wrong file when an update holds a data file bigger than the patch.
+- 2026-12-27 (Track A): answers for Track B. All 72 default bytes are now in `match_rules.cpp`, read from the game. The
+  sum stays 0; a fight never reads it. "Air combo skill" (byte 65) goes up to 3, not 1: the plan was wrong.
+- 2026-12-27 (Track A): merged `dip-switches` into `online`. Pull `online` before you carry on.
+- 2026-12-27 (Track A): the automatic build needs the original author's private game files, which forks don't get, so it
+  can't build or upload anything here. Never add `ASSETS_REPO` or `ASSETS_TOKEN` to this repository. Keep using `[skip ci]`.

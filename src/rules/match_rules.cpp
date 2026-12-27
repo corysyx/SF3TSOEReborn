@@ -54,14 +54,17 @@ constexpr Switch kSwitches[] = {
     {61, "Special to special cancel", 0, 1},
     {63, "All Super Arts available", 0, 1},
     {64, "Super Art to Super Art cancel", 0, 1},
-    {65, "Air combo skill", 1, 1},
+    {65, "Air combo skill", 1, 3},
     {66, "Missed moves build gauge", 1, 1},
 };
 static_assert(std::size(kSwitches) == 48);
 
 constexpr RuleBytes MakeDefaultRules()
 {
-    RuleBytes r{};  // bytes that aren't switches stay 0: see the warning in match_rules.h
+    // The game's own block at 0x820FF828. The bytes that aren't switches, and the sum, are never read by a fight.
+    RuleBytes r{1, 1, 1, 1, 1, 1, 1,  1, 0, 1, 1, 1, 1, 1,  1, 1, 1, 1, 1, 1, 1,  1, 1, 0, 0, 1, 1, 1,
+                1, 0, 1, 1, 1, 1, 1,  1, 1, 1, 2, 0, 0, 1,  1, 1, 1, 1, 0, 1, 1,  0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0,  0, 0, 1, 1, 0, 0, 0,  0, 0};
     for (const Switch& s : kSwitches)
         r[s.byte] = s.def;
     return r;

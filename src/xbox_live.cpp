@@ -5,6 +5,8 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 
+#include "online/live_intercept.h"
+
 // kernel/xam.cpp (or wherever your other XAM stubs live)
 
 REXCVAR_DEFINE_STRING(user_name, "Player", "Game",
@@ -21,10 +23,9 @@ uint32_t XamUserGetSigninState(uint32_t dwUserIndex)
 {
     REXLOG_TRACE("XamUserGetSigninState called, userIndex={}", dwUserIndex);
 
-    if (dwUserIndex == 0)
-        return eXUserSigninState_SignedInToLive;
-
-    return eXUserSigninState_NotSignedIn;
+    const uint32_t state = dwUserIndex == 0 ? eXUserSigninState_SignedInToLive : eXUserSigninState_NotSignedIn;
+    sf3tsoereborn::online::LogCall("XamUserGetSigninState", {dwUserIndex}, state);
+    return state;
 }
 
 
@@ -51,6 +52,7 @@ uint32_t XamUserGetSigninInfo(uint32_t dwUserIndex, uint32_t dwFlags, XUSER_SIGN
         return 0x80070057; // E_INVALIDARG
 
     memset(pInfo, 0, sizeof(*pInfo));
+    sf3tsoereborn::online::LogCall("XamUserGetSigninInfo", {dwUserIndex, dwFlags}, dwUserIndex != 0 ? 0x525 : 0);
 
     if (dwUserIndex != 0)
         return 0x00000525; // ERROR_NO_SUCH_USER
@@ -75,6 +77,7 @@ uint32_t XUserCheckPrivilege(uint32_t dwUserIndex, uint32_t dwPrivilege, uint32_
     REXLOG_TRACE("XUserCheckPrivilege called, userIndex={}, privilege={}", dwUserIndex, dwPrivilege);
     *pfResult = 1;
     uint32_t ret = 0;
+    sf3tsoereborn::online::LogCall("XamUserCheckPrivilege", {dwUserIndex, dwPrivilege}, ret);
     REXLOG_TRACE("XUserCheckPrivilege returning, pfResult={}, ret={}", *pfResult, ret);
     return ret;
 }
