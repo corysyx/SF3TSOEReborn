@@ -247,3 +247,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `normal`. `near`, `far`, `interface`, `min` and `max` are the same kind of trap. **To catch it before pushing:** compile with
   `-Dsmall=char`, which now passes for all of `src/lobby`.
 - 2026-12-27 (Track B): the plan for the colour editor is in [colours.md](../colours.md).
+- 2026-12-27 (Track B): **c645141 builds and runs on the laptop, and changed colours show in a fight** (Ryu, Square: green gi, gold
+  headband and gloves; log: 38 colours changed in the full set). `online` holds everything from both tracks: colours, the dip
+  switches in the menu and in the lobby (RT). The lobby menu itself hasn't been tried there yet.
+  - Corey's PC needs setup again to get the colours, and both need the same build to play (`kOnlineVersion` 4).
+  - Colours are read from `data/colours/NN.txt` on each PC and aren't sent to the friend, so without that file he sees the original.
