@@ -23,7 +23,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 | 4. Record the calls | A | Track A | First recording: the game turned away at the online menu. Fix added, second recording next |
 | 5. Rules data | B | Track B | Done, merged into `online` |
 | 6. Title update addresses | B | | Dropped, not needed |
-| 7. Change a rule in a real match | B | Track B | In the game's own Dip Switches screen, with every page open. **Not yet tried in a running game** |
+| 7. Change a rule in a real match | B | Track B | Done offline, from the game's own Dip Switches screen with every page open. Next: an online player match |
 
 ## Build results
 
@@ -168,3 +168,9 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - Checked: all 106 switch values through the recompiled function, online and offline; a session with every switch changed is
     334 bytes; 10 host tests.
   - Not done: showing the friend the rules before the fight (the Accept step), and replays of matches with changed rules.
+- 2026-12-27 (Track B): **the dip switches work in the game, offline** (laptop, log at 22:01). The user turned Ground Parrying
+  off: ground parries stopped working and air parries still did. The log shows it and the eight switches turned on from the last
+  pages: `0=0,56=1,57=1,58=1,59=1,60=1,61=1,63=1,64=1`.
+- 2026-12-27 (Track B): **`match-rules-menu` is merged into `online`**, at the user's request. It brings the dip switches, the
+  host's rules in player matches and the fast graphics card fix. **Both players must run setup again**: `kOnlineVersion` is 2, so
+  older builds are refused. Track A: please read the changes in `src/online`. Not yet run: a player match with changed rules.
