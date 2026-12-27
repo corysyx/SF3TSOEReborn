@@ -1,0 +1,118 @@
+#include "rules/match_rules.h"
+
+#include <iterator>
+
+namespace sf3tsoereborn::rules {
+namespace {
+
+// Same order, names and defaults as the table in docs/online/dip-switches.md.
+constexpr Switch kSwitches[] = {
+    // byte, name, default, max
+    {0, "Ground parry", 1, 1},
+    {1, "Anti-air parry", 1, 1},
+    {2, "Air parry", 1, 1},
+    {3, "Parry input time", 1, 3},
+    {4, "Red parry", 1, 1},
+    {5, "Red parry input time", 1, 3},
+    {7, "Guard", 1, 1},
+    {8, "Absolute guard", 0, 1},
+    {9, "Guard distance", 1, 3},
+    {10, "Guard (chip) damage", 1, 1},
+    {11, "KO while guarding", 1, 1},
+    {14, "Forward dash", 1, 1},
+    {15, "Back dash", 1, 1},
+    {16, "Jump", 1, 1},
+    {17, "High jump", 1, 1},
+    {18, "Quick standing", 1, 1},
+    {21, "Throw", 1, 1},
+    {22, "Throw tech", 1, 1},
+    {23, "Throw tech controls", 0, 1},
+    {28, "Universal overhead", 1, 1},
+    {29, "Universal overhead controls", 0, 1},
+    {30, "Taunt", 1, 1},
+    {31, "Taunt after KO", 1, 1},
+    {35, "Super Arts", 1, 1},
+    {36, "Special moves", 1, 1},
+    {37, "EX moves", 1, 1},
+    {38, "EX move energy", 2, 3},
+    {42, "Target combo", 1, 1},
+    {43, "Special move / Super Art cancel", 1, 1},
+    {44, "Super Art cancel", 1, 1},
+    {45, "High-jump cancel", 1, 1},
+    {46, "High-jump cancel type", 0, 1},
+    {49, "Air guard", 0, 1},
+    {50, "Auto air recovery", 0, 1},
+    {51, "Knockdowns from air", 0, 1},
+    {52, "Extreme guard damage", 0, 1},
+    {53, "Super gauge max at start", 0, 1},
+    {54, "Super gauge reset each round", 0, 1},
+    {56, "Ground chain combo", 0, 1},
+    {57, "Air chain combo", 0, 1},
+    {58, "Cancel all normal moves", 0, 1},
+    {59, "High jump from all moves", 0, 1},
+    {60, "Dash from all moves", 0, 1},
+    {61, "Special to special cancel", 0, 1},
+    {63, "All Super Arts available", 0, 1},
+    {64, "Super Art to Super Art cancel", 0, 1},
+    {65, "Air combo skill", 1, 1},
+    {66, "Missed moves build gauge", 1, 1},
+};
+static_assert(std::size(kSwitches) == 48);
+
+constexpr RuleBytes MakeDefaultRules()
+{
+    RuleBytes r{};  // bytes that aren't switches stay 0: see the warning in match_rules.h
+    for (const Switch& s : kSwitches)
+        r[s.byte] = s.def;
+    return r;
+}
+
+constexpr RuleBytes kDefaultRules = MakeDefaultRules();
+
+}  // namespace
+
+std::span<const Switch> Switches()
+{
+    return kSwitches;
+}
+
+const RuleBytes& DefaultRules()
+{
+    return kDefaultRules;
+}
+
+bool IsValid(const RuleBytes& r)
+{
+    // Put every in-range switch back to its default. Anything still different is a value that isn't allowed.
+    RuleBytes rest = r;
+    for (const Switch& s : kSwitches) {
+        if (r[s.byte] <= s.max)
+            rest[s.byte] = s.def;
+        else
+            return false;
+    }
+    return rest == kDefaultRules;
+}
+
+uint32_t Checksum(const RuleBytes& r)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (uint8_t byte : r) {
+        crc ^= byte;
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0u);
+    }
+    return ~crc;
+}
+
+std::vector<const Switch*> Changed(const RuleBytes& r)
+{
+    std::vector<const Switch*> changed;
+    for (const Switch& s : kSwitches) {
+        if (r[s.byte] != s.def)
+            changed.push_back(&s);
+    }
+    return changed;
+}
+
+}  // namespace sf3tsoereborn::rules

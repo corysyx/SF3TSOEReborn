@@ -123,7 +123,7 @@ CHECK(f.Add("d").empty());
 - `uint32_t Checksum(const RuleBytes& r);` CRC-32
 - `std::vector<const Switch*> Changed(const RuleBytes& r);`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```cpp
 CHECK(Switches().size() == 48);
@@ -138,9 +138,9 @@ r[0] = 9;  CHECK(!IsValid(r));                 // out of range
 r = DefaultRules(); r[70] ^= 1; CHECK(!IsValid(r));  // unused byte changed
 ```
 
-- [ ] **Step 2:** Run `cmake -S tests/host -B out/host -G Ninja && cmake --build out/host && ctest --test-dir out/host --output-on-failure`. Expected: build fails, header not found.
-- [ ] **Step 3:** Implement, using the byte, name and default columns in `docs/online/dip-switches.md`. `max` is 1, or 3 for parry input time, red parry input time, guard distance and EX move energy.
-- [ ] **Step 4:** Run Step 2 again. Expected: `100% tests passed`. Commit: `feat(rules): dip switch data`.
+- [x] **Step 2:** Run `cmake -S tests/host -B out/host -G Ninja && cmake --build out/host && ctest --test-dir out/host --output-on-failure`. Expected: build fails, header not found.
+- [x] **Step 3:** Implement, using the byte, name and default columns in `docs/online/dip-switches.md`. `max` is 1, or 3 for parry input time, red parry input time, guard distance and EX move energy.
+- [x] **Step 4:** Run Step 2 again. Expected: `100% tests passed`. Commit: `feat(rules): dip switch data`.
 
 ### Task 6: Find the addresses in the title update version (Track B, needs `default.xexp`)
 
@@ -153,6 +153,7 @@ r = DefaultRules(); r[70] ^= 1; CHECK(!IsValid(r));  // unused byte changed
 
 **Interfaces:** `void SetRulesOverride(std::optional<RuleBytes> r);` and a test setting `rules_test_ground_parry_off` (bool, default `false`).
 
+- [ ] **Before Step 1:** Settle the 24 unlisted bytes and the sum ("Still to do" in `docs/online/dip-switches.md`). Until then `DefaultRules()` holds placeholders and must not be copied over the whole block.
 - [ ] **Step 1:** Hook the "applies a rule set" function. With an override set and valid, copy it over the guest's 72 bytes, then call the original. With none set, only call the original.
 - [ ] **Step 2:** Turn the test setting on and play offline Versus. Expected: ground parry doesn't work, and air parry still does.
 - [ ] **Step 3:** Turn it off. Expected: the game is unchanged.
