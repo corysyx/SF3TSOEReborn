@@ -15,18 +15,20 @@ When a match is set up, the function at `0x8222BF40` does this:
 So online matches always get the defaults. `0x82306558` copies the buffer to rule sets 1 to 5, and set 2 is the online
 set.
 
-**The planned change:** hook `0x82306558`. For an online match with agreed rules, write the agreed 72 bytes into the
+**Update:** the hook went on `0x822D4188` instead; see `src/rules/rules_hook.cpp` and STATUS.md.
+
+**The first plan:** hook `0x82306558`. For an online match with agreed rules, write the agreed 72 bytes into the
 buffer, then call the original. Otherwise change nothing.
 
 ## Addresses
 
 | Address | What it is |
 |---|---|
-| `0x82306558` | Applies a rule set to sets 1 to 5. `r3` = 72-byte rules. **Hook this** |
+| `0x82306558` | Applies a rule set to sets 1 to 5. `r3` = 72-byte rules |
 | `0x8222BF40` | Match setup; picks default or saved rules and calls the function above |
 | `0x821F6180` | Starts an online match (sets mode 2). Its one caller is in `0x82217FB8` |
 | `0x822D3D90` | Turns the rules into what the fight uses. Online reads set 2 |
-| `0x822D4188` | Reads the 72 bytes one by one |
+| `0x822D4188` | Reads the 72 bytes one by one. **Hooked** in `rules_hook.cpp` |
 | `0x82494A18` | Looks like "is this an online match?" (0 = no). Confirm in the game |
 | `0x83440320` | Six rule sets, 72 bytes each. Set 0 = local, 1 = menu, 2 = online, 3 = replay |
 | `0x834403B0` | The online set |

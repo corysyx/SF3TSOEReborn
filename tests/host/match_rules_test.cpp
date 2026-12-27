@@ -102,8 +102,24 @@ static void TestDefaultsMatchTheGame()
     CHECK(d[70] == 0 && d[71] == 0);
 }
 
+void TestText()
+{
+    CHECK(ToText(DefaultRules()) == "");
+    CHECK(FromText("") == DefaultRules());
+
+    RuleBytes r = DefaultRules();
+    r[0] = 0;
+    r[38] = 3;
+    CHECK(ToText(r) == "0=0,38=3");
+    CHECK(FromText("0=0,38=3") == r);
+
+    for (const char* bad : {"0", "0=", "=0", "0=0,", ",0=0", "0=0 ", "x=1", "-1=0", "0=2", "38=4", "6=0", "72=0", "0=256", "0=0;1=0"})
+        CHECK(!FromText(bad));
+}
+
 int main()
 {
+    TestText();
     TestDefaultsMatchTheGame();
     TestPlanExamples();
     TestSwitchTable();

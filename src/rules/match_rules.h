@@ -6,7 +6,10 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace sf3tsoereborn::rules {
@@ -34,5 +37,11 @@ uint32_t Checksum(const RuleBytes& r);
 
 // The switches that differ from the arcade default, in byte order.
 std::vector<const Switch*> Changed(const RuleBytes& r);
+
+// Rules as text for the settings file: the changed switches as "byte=value", such as "0=0,38=3". Defaults give "".
+std::string ToText(const RuleBytes& r);
+
+// The rules a text stands for, or nothing when any part of it is wrong.
+std::optional<RuleBytes> FromText(std::string_view text);
 
 }  // namespace sf3tsoereborn::rules

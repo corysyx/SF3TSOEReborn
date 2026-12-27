@@ -29,6 +29,7 @@
 
 #include "graphics_card.h"
 #include "icon.generated.h"
+#include "rules/rules_hook.h"
 #include "settings.h"
 #include "version.generated.h"
 
@@ -84,6 +85,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // are loaded last so they win over both.
     if (std::filesystem::exists(user_settings_path()))
       rex::cvar::LoadConfig(user_settings_path());
+    sf3tsoereborn::rules::LoadRulesFromSettings();
 
     rex::system::GameDataSelectorSettings settings;
     settings.is_xbla = true;

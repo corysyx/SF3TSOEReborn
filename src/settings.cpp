@@ -3,6 +3,9 @@
 
 #include "settings.h"
 
+#include "rules/match_rules.h"
+#include "rules/rules_hook.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -333,6 +336,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
 #endif
     }
 
+#ifndef SF3TSOEREBORN_TU
+    ImGui::Separator();
+    if (ImGui::CollapsingHeader("Match Rules")) {
+      DrawMatchRules();
+    }
+#endif
+
     ImGui::Separator();
     if (ImGui::CollapsingHeader("Advanced")) {
       for (const char* name : kAdvancedCvarNames) {
@@ -461,6 +471,64 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
       auto_updater_.InstallAsync(*info, rex::filesystem::GetExecutableFolder());
     }
     ImGui::Separator();
+  }
+
+  // The game's dip switches, for offline fights. Online play keeps the arcade rules until both players can agree on
+  // others.
+  void DrawMatchRules() {
+    bool enabled = rex::cvar::GetFlagByName("match_rules_enabled") == "true";
+    if (ImGui::Checkbox("Use my rules", &enabled)) {
+      rex::cvar::SetFlagByName("match_rules_enabled", enabled ? "true" : "false", /*persist=*/true);
+      SaveMatchRules();
+    }
+    ImGui::TextDisabled("Offline only. Changes count from the next fight.");
+    if (!enabled)
+      return;
+
+    rules::RuleBytes chosen =
+        rules::FromText(rex::cvar::GetFlagByName("match_rules")).value_or(rules::DefaultRules());
+    bool changed = false;
+    if (ImGui::Button("Back to arcade rules")) {
+      chosen = rules::DefaultRules();
+      changed = true;
+    }
+    ImGui::BeginChild("##match_rules", ImVec2(380.0f, 300.0f));
+    for (const rules::Switch& s : rules::Switches()) {
+      // The names from here on come from the order of the game's own menu and haven't been checked in a fight.
+      if (s.byte == 49)
+        ImGui::SeparatorText("Not checked yet");
+      ImGui::PushID(s.byte);
+      const bool differs = chosen[s.byte] != s.def;
+      if (differs)
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.2f, 1.0f));
+      if (s.max == 1) {
+        bool on = chosen[s.byte] != 0;
+        if (ImGui::Checkbox(s.name, &on)) {
+          chosen[s.byte] = on ? 1 : 0;
+          changed = true;
+        }
+      } else {
+        int level = chosen[s.byte];
+        ImGui::SetNextItemWidth(100.0f);
+        if (ImGui::SliderInt(s.name, &level, 0, s.max, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+          chosen[s.byte] = static_cast<uint8_t>(level);
+          changed = true;
+        }
+      }
+      if (differs)
+        ImGui::PopStyleColor();
+      ImGui::PopID();
+    }
+    ImGui::EndChild();
+    if (changed) {
+      rex::cvar::SetFlagByName("match_rules", rules::ToText(chosen), /*persist=*/true);
+      SaveMatchRules();
+    }
+  }
+
+  void SaveMatchRules() {
+    rex::cvar::SaveConfigSubset(user_settings_path_, {"match_rules_enabled", "match_rules"});
+    rules::LoadRulesFromSettings();
   }
 
   void DrawFullscreenRow() {

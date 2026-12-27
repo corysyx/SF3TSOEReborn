@@ -80,6 +80,8 @@ set(SF3TSOEREBORN_SOURCES
     src/main.cpp
     src/settings.cpp
     src/graphics_card.cpp
+    src/rules/match_rules.cpp
+    src/rules/rules_hook.cpp
     src/xbox_live.cpp
     src/online/live_intercept.cpp
     src/online/live_log.cpp

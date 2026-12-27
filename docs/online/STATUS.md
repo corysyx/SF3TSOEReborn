@@ -23,7 +23,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 | 4. Record the calls | A | Track A | First recording: the game turned away at the online menu. Fix added, second recording next |
 | 5. Rules data | B | Track B | Done, merged into `online` |
 | 6. Title update addresses | B | | Dropped, not needed |
-| 7. Change a rule in a real match | B | Track B | **Ready to start.** The default bytes are filled in |
+| 7. Change a rule in a real match | B | Track B | Built, with a menu for every switch. Tested on the game's own function, **not yet in a running game** |
 
 ## Build results
 
@@ -88,3 +88,11 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     Windows choice and restarts the game once. A choice the player already made in Windows is never changed.
   - Tested: host tests, and the Windows part on its own under Wine. **Not yet built into the game or run on a real PC.**
   - To check a PC: look for the `Vulkan device '...'` line in the newest file in `logs`.
+- 2026-12-27 (Track B): **Match Rules menu**, in F4 under "Match Rules", with all 48 switches. It replaces the planned
+  `rules_test_ground_parry_off` setting. The choice is kept in `data/settings.toml` (`match_rules_enabled`, `match_rules`).
+- 2026-12-27 (Track B): the hook is on `0x822D4188`, not `0x82306558` as planned. Every fight goes through it, while the
+  game can skip the sets that `0x82306558` fills and use the local set. The chosen rules are swapped in only while that
+  function reads them. It does nothing for the online set, the replay set, mode 2 or mode 5. For online rules, the same
+  hook can apply what both players agreed on, on set 2.
+- 2026-12-27 (Track B): checked by running the recompiled `0x822D4188` with the hook: ground parry off changes exactly the
+  two ground parry bits (`0x300`) and nothing else. Each fight writes a `[rules] fight in mode ...` line to the log.

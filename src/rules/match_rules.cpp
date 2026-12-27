@@ -1,5 +1,6 @@
 #include "rules/match_rules.h"
 
+#include <charconv>
 #include <iterator>
 
 namespace sf3tsoereborn::rules {
@@ -116,6 +117,40 @@ std::vector<const Switch*> Changed(const RuleBytes& r)
             changed.push_back(&s);
     }
     return changed;
+}
+
+std::string ToText(const RuleBytes& r)
+{
+    std::string text;
+    for (const Switch* s : Changed(r)) {
+        if (!text.empty())
+            text += ',';
+        text += std::to_string(s->byte) + '=' + std::to_string(r[s->byte]);
+    }
+    return text;
+}
+
+std::optional<RuleBytes> FromText(std::string_view text)
+{
+    RuleBytes r = kDefaultRules;
+    const char* at = text.data();
+    const char* const end = at + text.size();
+    while (at != end) {
+        unsigned byte = 0, value = 0;
+        auto read = std::from_chars(at, end, byte);
+        if (read.ec != std::errc{} || read.ptr == end || *read.ptr != '=')
+            return std::nullopt;
+        read = std::from_chars(read.ptr + 1, end, value);
+        if (read.ec != std::errc{} || byte >= r.size() || value > 255)
+            return std::nullopt;
+        r[byte] = static_cast<uint8_t>(value);
+        at = read.ptr;
+        if (at != end && (*at != ',' || ++at == end))
+            return std::nullopt;
+    }
+    if (!IsValid(r))
+        return std::nullopt;
+    return r;
 }
 
 }  // namespace sf3tsoereborn::rules
