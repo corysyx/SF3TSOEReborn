@@ -215,3 +215,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   branch `colour-edit`: the game puts the player's own colours from `data/colours/` on a fighter as a fight loads. See
   [colours.md](../colours.md). It only changes what's shown, so `kOnlineVersion` stays 3. Tested on the real colour file, 11 host
   tests; **not yet seen in a running game.**
+- 2026-12-27 (Track B): **`colour-edit` is merged into `online`**, at the user's request: from now on there's one version for both
+  players. Without files in `data/colours/` the colours part does nothing. `kOnlineVersion` stays 3.
