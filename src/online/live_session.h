@@ -64,11 +64,18 @@ inline std::optional<HostRequest> ReadHostRequest(std::span<const uint8_t> messa
   return request;
 }
 
+// An XSessionCreate message: where the game keeps the 60 bytes of the session it's joining; nothing when it's hosting.
+inline std::optional<uint32_t> ReadJoinRequest(std::span<const uint8_t> message) {
+  if (message.size() < 28 || Load32(message, 4) & 1 || !Load32(message, 20)) return std::nullopt;
+  return Load32(message, 20);
+}
+
 struct HostedSession {
   SessionInfo info{};
   uint32_t public_slots = 0, private_slots = 0, filled = 0;
   std::map<uint32_t, uint32_t> contexts;
   std::map<uint32_t, uint32_t> properties;  // 32-bit values only, the one kind this game uses
+  std::string rules;  // the host's match rules, as rules::ToText gives them; empty = arcade. Not shown to the game
 
   bool Full() const { return filled >= public_slots + private_slots; }
   bool operator==(const HostedSession&) const = default;

@@ -12,6 +12,7 @@ HostedSession Example(int player, uint32_t type) {
   session.filled = 1;
   session.contexts = {{0x800A, type}, {0x800B, 0}};
   session.properties = {{0x1000002C, 7}, {0x10000029, 0xFFFFFFFF}};
+  session.rules = "0=0,38=3";
   return session;
 }
 
@@ -35,7 +36,9 @@ void Create() {
   CHECK(!ReadHostRequest(std::span(request).first(27)));
   Store32(request, 4, 0x2E);  // joining, not hosting
   CHECK(!ReadHostRequest(request));
+  CHECK(ReadJoinRequest(request) == 0x8335E430);
   Store32(request, 4, 0x2F);
+  CHECK(!ReadJoinRequest(request));
   Store32(request, 24, 0);  // nowhere to write
   CHECK(!ReadHostRequest(request));
 }
@@ -51,6 +54,9 @@ void Pack() {
     CHECK(!UnpackSession(damaged));
   }
   CHECK(!UnpackSession(bytes + '\0'));
+  HostedSession arcade = session;
+  arcade.rules.clear();
+  CHECK(UnpackSession(PackSession(arcade)) == arcade);
 }
 
 void Search() {

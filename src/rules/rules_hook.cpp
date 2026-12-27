@@ -1,15 +1,77 @@
 // The game has its own Dip Switches screen (Help & Options, Settings, Dip Switches). It saves with the player's other
-// options, and offline Versus uses what was chosen there. All we do here is open its locked pages and write to the log
-// which rules a fight used.
+// options, and offline Versus uses what was chosen there. This opens its locked pages, gives online fights the rules both
+// players have, and writes to the log which rules a fight used.
 
-#ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
+#include "rules/rules_hook.h"
 
 #include <cstring>
+#include <mutex>
+#include <string>
 
 #include <rex/hook.h>
 #include <rex/logging.h>
 
-#include "rules/match_rules.h"
+namespace sf3tsoereborn::rules {
+namespace {
+
+std::mutex g_mutex;
+std::optional<RuleBytes> g_online;
+
+std::optional<RuleBytes> OnlineRules()
+{
+    const std::lock_guard lock(g_mutex);
+    return g_online;
+}
+
+}  // namespace
+
+void SetOnlineRules(const std::optional<RuleBytes>& rules)
+{
+    const std::lock_guard lock(g_mutex);
+    g_online = rules;
+}
+
+}  // namespace sf3tsoereborn::rules
+
+#ifdef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
+
+std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(const PPCContext&, uint8_t*)
+{
+    return std::nullopt;
+}
+
+#else
+
+REX_EXTERN(sub_8222A5F8);  // the list of signed-in players
+REX_EXTERN(sub_8222B5B0);  // (list, player number): that player's saved data, or 0
+
+// The same steps as the screen itself, 0x82291604 to 0x82291614 and 0x82291A38.
+std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(const PPCContext& ctx, uint8_t* base)
+{
+    constexpr uint32_t kGame = 0x82F043DC, kSwitches = 0xD0C4;
+    constexpr size_t kUsed = 70;  // the last two bytes are the game's own sum, which nothing here uses
+    const auto read = [base](uint32_t at) {
+        return uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    };
+    const uint32_t game = read(kGame);
+    if (!game) return std::nullopt;
+
+    PPCContext call = ctx;  // a copy, further down the stack, so that the game's own call carries on untouched
+    call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
+    sub_8222A5F8(call, base);
+    if (!call.r3.u32) return std::nullopt;
+    call.r4.u64 = read(game + 0x44);
+    sub_8222B5B0(call, base);
+    if (!call.r3.u32) return std::nullopt;
+
+    RuleBytes saved = DefaultRules();
+    std::memcpy(saved.data(), base + call.r3.u32 + kSwitches, kUsed);
+    if (!IsValid(saved)) {
+        REXLOG_WARN("[rules] the saved dip switches aren't valid; using the arcade rules");
+        return std::nullopt;
+    }
+    return saved;
+}
 
 // 0x822D7408 gives the highest page of switches the player has open, counting from 0. The game opens pages 7 to 10 as you
 // play (or with the add-on). It's asked in three places: the screen (0x822915F8), match setup, which puts the switches on
@@ -21,20 +83,27 @@ REX_HOOK_RAW(sub_822D7408)
     ctx.r3.u64 = kLastPage;
 }
 
-// 0x822D4188 turns a 72-byte rule set (r3) into what a fight uses. Every fight goes through it. Nothing is changed.
+// 0x822D4188 turns a 72-byte rule set (r3) into what a fight uses. Every fight goes through it. The game always fills the
+// online set with the arcade rules, so there the agreed ones are put in while it reads them.
 REX_EXTERN(__imp__sub_822D4188);
 
 REX_HOOK_RAW(sub_822D4188)
 {
+    constexpr uint32_t kOnlineSet = 0x834403B0;
     constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
+    constexpr uint8_t kOnline = 2;
 
     using namespace sf3tsoereborn::rules;
-    RuleBytes set;
-    std::memcpy(set.data(), base + ctx.r3.u32, set.size());
-    const std::string changed = ToText(set);
-    REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}", base[kMode], ctx.r3.u32,
+    const uint32_t set = ctx.r3.u32;
+    RuleBytes own;
+    std::memcpy(own.data(), base + set, own.size());
+    const auto online = set == kOnlineSet && base[kMode] == kOnline ? OnlineRules() : std::nullopt;
+    const std::string changed = ToText(online ? *online : own);
+    REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}", base[kMode], set,
                 changed.empty() ? "none" : changed);
+    if (online) std::memcpy(base + set, online->data(), online->size());
     __imp__sub_822D4188(ctx, base);
+    if (online) std::memcpy(base + set, own.data(), own.size());
 }
 
 #endif

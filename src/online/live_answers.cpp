@@ -25,6 +25,7 @@
 #include "live_session.h"
 #include "live_socket.h"
 #include "play_online.h"
+#include "rules/rules_hook.h"
 #include "session_folder.h"
 
 REXCVAR_DECLARE(int32_t, online_test_delay_ms);  // live_intercept.cpp
@@ -75,14 +76,17 @@ class Sessions {
     const std::lock_guard lock(mutex_);
     contexts_[id] = value;
     if (hosted_) hosted_->contexts[id] = value;
-    // Not published for this alone: the menus set contexts all the time, and a change shows at the next Publish.
+    if (hosted_ && id == kGameTypeContext && UseChosenRules()) Publish();
+    // Otherwise not published for this alone: the menus set contexts all the time, and a change shows at the next Publish.
   }
   void SetProperty(uint32_t id, uint32_t value) {
     const std::lock_guard lock(mutex_);
     properties_[id] = value;
     if (hosted_) hosted_->properties[id] = value;
   }
-  void Host(const HostRequest& request, uint8_t* base) {
+  // The host's dip switches go with the session, fixed from this moment. A friend can't find the session without also
+  // getting them, so both PCs always have the same rules. Player matches only: ranked ones keep the arcade rules.
+  void Host(const HostRequest& request, const std::optional<rules::RuleBytes>& chosen, uint8_t* base) {
     const std::lock_guard lock(mutex_);
     HostedSession session;
     session.info = MakeSessionInfo(PlayerAddress(ThisIdentity()), Random64());
@@ -93,8 +97,37 @@ class Sessions {
     std::copy(session.info.begin(), session.info.end(), base + request.info);
     Write64(base, request.nonce, Random64());
     hosted_ = std::move(session);
+    chosen_ = chosen;
+    rules::SetOnlineRules(std::nullopt);
+    UseChosenRules();
     Publish();
     REXLOG_INFO("[online] hosting a session for {} players", hosted_->public_slots + hosted_->private_slots);
+  }
+  // Takes on the rules of the session the game is joining, as they were when its search found it.
+  void Join(const SessionInfo& info) {
+    std::vector<HostedSession> known;
+    {
+      const std::lock_guard lock(mutex_);
+      known = found_;
+    }
+    const auto same = [&](const HostedSession& session) { return session.info == info; };
+    auto session = std::find_if(known.begin(), known.end(), same);
+    if (session == known.end()) {
+      known = List();
+      session = std::find_if(known.begin(), known.end(), same);
+    }
+    if (session == known.end()) {
+      REXLOG_WARN("[rules] joining a match that no search found; using the arcade rules");
+      rules::SetOnlineRules(std::nullopt);
+      return;
+    }
+    rules::SetOnlineRules(rules::FromText(session->rules));
+    REXLOG_INFO("[rules] the match we're joining has changed switches: {}",
+                session->rules.empty() ? "none" : session->rules);
+  }
+  void Found(const std::vector<HostedSession>& sessions) {
+    const std::lock_guard lock(mutex_);
+    found_ = sessions;
   }
   void Players(int change) {
     const std::lock_guard lock(mutex_);
@@ -124,6 +157,17 @@ class Sessions {
   }
 
  private:
+  // Gives our session the chosen rules when it's a player match, and none otherwise. True when that changed something.
+  bool UseChosenRules() {
+    const auto type = hosted_->contexts.find(kGameTypeContext);
+    const bool player_match = type != hosted_->contexts.end() && type->second == 1;
+    const std::string text = player_match && chosen_ ? rules::ToText(*chosen_) : std::string();
+    if (text == hosted_->rules) return false;
+    hosted_->rules = text;
+    rules::SetOnlineRules(rules::FromText(text));
+    REXLOG_INFO("[rules] our match has changed switches: {}", text.empty() ? "none" : text);
+    return true;
+  }
   // Made on first use, when the settings have been read.
   SessionFolder& Folder() {
     if (!folder_) folder_.emplace(rex::filesystem::GetExecutableFolder() / "sessions", ThisPlayer());
@@ -137,6 +181,8 @@ class Sessions {
   std::mutex mutex_;
   std::map<uint32_t, uint32_t> contexts_, properties_;
   std::optional<HostedSession> hosted_;
+  std::optional<rules::RuleBytes> chosen_;  // the dip switches when hosted_ was made
+  std::vector<HostedSession> found_;  // by the last search
   std::optional<SessionFolder> folder_;
 };
 
@@ -154,8 +200,11 @@ void Search(std::span<const uint8_t> message, uint8_t* base) {
   if (context_address && contexts <= 64) wanted = ReadContexts(At(base, context_address, contexts * 8), contexts);
   std::vector<HostedSession> found = TheSessions().List();
   const size_t open = found.size();
-  std::erase_if(found, [&](const HostedSession& session) { return !Matches(session, wanted); });
+  std::erase_if(found, [&](const HostedSession& session) {
+    return !Matches(session, wanted) || !rules::FromText(session.rules);
+  });
   if (found.size() > most) found.resize(most);
+  TheSessions().Found(found);
   const size_t shown = WriteSearchResults(At(base, results, size), results, found);
   std::string note = "  search: " + std::to_string(open) + " open, " + std::to_string(shown) + " shown; asked for";
   for (const auto& [id, value] : wanted) {
@@ -280,7 +329,13 @@ void StartMessage(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
       }
       break;
     case kSessionCreate:
-      if (const auto host = ReadHostRequest(buffer)) TheSessions().Host(*host, base);
+      if (const auto host = ReadHostRequest(buffer)) {
+        TheSessions().Host(*host, rules::SavedRules(ctx, base), base);
+      } else if (const auto joining = ReadJoinRequest(buffer)) {
+        SessionInfo info;
+        std::copy_n(base + *joining, info.size(), info.begin());
+        TheSessions().Join(info);
+      }
       break;
     case kSessionJoin:
       TheSessions().Players(int(std::min(Load32(buffer, 4), 64u)));

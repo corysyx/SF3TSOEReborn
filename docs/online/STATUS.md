@@ -157,7 +157,14 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     give the last page.
   - The hook on `0x822D4188` now only logs the rules each fight used, changed switches by byte number.
   - Checked: the lock test read from the game code, 636 rule and mode cases on the recompiled function, 10 host tests.
-  - Online fights still use the arcade rules, so this branch can play against `online` and `kOnlineVersion` stays 1.
-  - Proposal for part 4, not started: the host's saved switches travel with the session it opens (`HostedSession`), fixed
-    from the moment it's created, and both PCs apply them at `0x822D4188` for set 2. The joiner can't get a match
-    without also getting its rules. It changes `src/online` and `kOnlineVersion`, so both Tracks need to agree.
+- 2026-12-27 (Track B): **part 4 is built on `match-rules-menu`: player matches use the host's dip switches. Not yet run in a
+  game.** The user asked for it. It changes `src/online`, so **Track A: please read it before it's merged into `online`.**
+  - When the game creates a player match (context `0x800A` = 1), the host's saved switches are read from the profile and go into
+    `HostedSession::rules` as text. They stay as they were at that moment. Ranked matches keep the arcade rules.
+  - The friend's PC takes the rules of the exact session it joins (matched on the 60 bytes), as its search found it. The hook
+    on `0x822D4188` puts them in for the online set, on both PCs.
+  - `kOnlineVersion` is now 2: **this branch and `online` can't connect to each other until it's merged.**
+  - To check after a match: the `[rules] fight in mode 2 ... changed switches:` lines must be the same in both logs.
+  - Checked: all 106 switch values through the recompiled function, online and offline; a session with every switch changed is
+    334 bytes; 10 host tests.
+  - Not done: showing the friend the rules before the fight (the Accept step), and replays of matches with changed rules.

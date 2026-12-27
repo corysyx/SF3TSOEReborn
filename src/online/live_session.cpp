@@ -4,8 +4,9 @@ namespace sf3tsoereborn::online {
 
 namespace {
 
-constexpr std::string_view kMagic = "SF3S0001";
+constexpr std::string_view kMagic = "SF3S0002";
 constexpr size_t kMaxSettings = 64;  // contexts, and properties, in one session
+constexpr size_t kMaxRules = 400;    // every switch changed takes less
 
 uint32_t Checksum(std::string_view bytes) {  // FNV-1a
   uint32_t sum = 2166136261u;
@@ -61,6 +62,9 @@ std::string PackSession(const HostedSession& session) {
       Put(out, value);
     }
   }
+  const std::string_view rules = std::string_view(session.rules).substr(0, kMaxRules);
+  Put(out, uint32_t(rules.size()));
+  out += rules;
   Put(out, Checksum(out));
   return out;
 }
@@ -79,7 +83,9 @@ std::optional<HostedSession> UnpackSession(std::string_view bytes) {
   session.filled = reader.Next();
   session.contexts = reader.Settings();
   session.properties = reader.Settings();
-  if (!reader.ok || !reader.left.empty()) return std::nullopt;
+  const uint32_t rules = reader.Next();
+  if (!reader.ok || rules > kMaxRules || reader.left.size() != rules) return std::nullopt;
+  session.rules = reader.left;
   return session;
 }
 
