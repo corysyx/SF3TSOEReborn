@@ -15,7 +15,7 @@ if not exist "sf3tsoereborn.exe" (
   exit /b 1
 )
 if exist "sessions" rd /s /q "sessions"
-set "ONLINE=--online_enabled=true --online_log_calls=true"
+set "ONLINE=--online_enabled=true --online_log_calls=true %*"
 echo Starting Player 1...
 start "Player 1" /min %PY% scripts\run.py %ONLINE% --online_player=1 --user_data_root=data-player1
 timeout /t 5 /nobreak >nul

@@ -1,6 +1,8 @@
 #include "live_socket.h"
 
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -134,6 +136,55 @@ Waiter& TheWaiter() {
   return *waiter;
 }
 
+// Holds packets back until their time.
+class SlowSender {
+ public:
+  SlowSender() {
+    std::thread([this] { Run(); }).detach();
+  }
+  void Add(NativeSocket socket, std::span<const uint8_t> bytes, Sender to, std::chrono::milliseconds delay) {
+    {
+      const std::lock_guard lock(mutex_);
+      packets_.push_back({Clock::now() + delay, socket, {bytes.begin(), bytes.end()}, to});
+    }
+    added_.notify_one();
+  }
+  void Drop(NativeSocket socket) {
+    const std::lock_guard lock(mutex_);
+    std::erase_if(packets_, [&](const Packet& packet) { return packet.socket == socket; });
+  }
+
+ private:
+  using Clock = std::chrono::steady_clock;
+  struct Packet {
+    Clock::time_point when;
+    NativeSocket socket;
+    std::vector<uint8_t> bytes;
+    Sender to;
+  };
+  void Run() {
+    std::unique_lock lock(mutex_);
+    for (;;) {
+      if (packets_.empty()) {
+        added_.wait(lock);
+      } else if (const auto when = packets_.front().when; when > Clock::now()) {
+        added_.wait_until(lock, when);
+      } else {
+        SendPacket(packets_.front().socket, packets_.front().bytes, packets_.front().to);
+        packets_.pop_front();
+      }
+    }
+  }
+  std::mutex mutex_;
+  std::condition_variable added_;
+  std::deque<Packet> packets_;
+};
+
+SlowSender& TheSlowSender() {
+  static SlowSender* const sender = new SlowSender;  // like the waiter, never destroyed
+  return *sender;
+}
+
 }  // namespace
 
 std::optional<Received> ReceiveNow(NativeSocket socket, std::span<uint8_t> buffer) {
@@ -182,6 +233,13 @@ void ReceiveLater(NativeSocket socket, std::span<uint8_t> buffer, std::function<
   TheWaiter().Add(socket, buffer, std::move(done));
 }
 
-void StopReceiving(NativeSocket socket) { TheWaiter().Stop(socket); }
+void SendPacketLater(NativeSocket socket, std::span<const uint8_t> bytes, Sender to, std::chrono::milliseconds delay) {
+  TheSlowSender().Add(socket, bytes, to, delay);
+}
+
+void StopReceiving(NativeSocket socket) {
+  TheSlowSender().Drop(socket);
+  TheWaiter().Stop(socket);
+}
 
 }  // namespace sf3tsoereborn::online

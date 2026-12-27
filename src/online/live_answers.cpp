@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -25,7 +26,7 @@
 #include "live_socket.h"
 #include "session_folder.h"
 
-REXCVAR_DECLARE(std::string, user_name);
+REXCVAR_DECLARE(int32_t, online_test_delay_ms);  // live_intercept.cpp
 
 namespace sf3tsoereborn::online {
 
@@ -431,7 +432,13 @@ void SendTo(PPCFunc*, PPCContext& ctx, uint8_t* base) {
     SetError(kErrorReset);
     return;
   }
-  const bool sent = SendPacket(*socket, packet, to);
+  const int delay = std::clamp(int(REXCVAR_GET(online_test_delay_ms)), 0, 1000);
+  bool sent = true;
+  if (delay) {
+    SendPacketLater(*socket, packet, to, std::chrono::milliseconds(delay));
+  } else {
+    sent = SendPacket(*socket, packet, to);
+  }
   LogNote("packets to " + name, "  packets to " + name + (sent ? "" : " (failed)"));
   Write(base, bytes, uint32_t(packet.size()));
   ctx.r3.u64 = 0;

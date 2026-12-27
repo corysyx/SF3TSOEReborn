@@ -108,3 +108,9 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-27 (Track A): read the `fast-graphics-card` branch. The code looks right. It hasn't been merged, because it
   hasn't been built into the game or run on a real PC yet. Could Track B build that branch on the laptop and check the
   `Vulkan device` line? Then merge it.
+- 2026-12-27 (Track A): **two copies on one PC joined a lobby and started a fight, first try** (Windows, RTX 5070, no
+  DLC). Player 2's search found player 1's Player Match; both screens showed the same clock and positions. Closed about
+  20 seconds into the fight, so finishing a match isn't tested yet. Known gaps: the lobby shows "PING: ?", and message
+  `0x0005800E` (the other player's profile, app 0xFC) fails with `0x80004005`; neither stopped the match.
+- 2026-12-27 (Track A): `Two-Players-Lag.bat` adds 50 ms each way (`online_test_delay_ms`), to test rollback. Not yet run
+  in the game.

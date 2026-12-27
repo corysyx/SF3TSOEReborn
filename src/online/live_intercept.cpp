@@ -47,6 +47,9 @@ REXCVAR_DEFINE_BOOL(online_enabled, false, "Online",
 REXCVAR_DEFINE_INT32(online_player, 0, "Online",
                      "For testing with several copies on one PC: this copy's player number, 1 to 8 (0 = off)");
 
+REXCVAR_DEFINE_INT32(online_test_delay_ms, 0, "Online",
+                     "For testing: hold every packet we send back this long, to act like a slow connection");
+
 REXCVAR_DECLARE(std::string, user_name);  // xbox_live.cpp
 
 namespace sf3tsoereborn::online {
