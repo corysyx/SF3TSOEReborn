@@ -70,7 +70,7 @@ a large job built around DOA4's internals. **This is the fallback** if A stalls.
 
 ## How it will work
 
-**Base.** Start from tag v0.2.0-beta, which is newer than the main branch, with the title update. Use the matching
+**Base.** Start from tag v0.2.0-beta, which is newer than the main branch, without a title update. Use the matching
 ReXGlue toolkit (tag sf3-latest-nightly-20261031-c1cf3fa5) unchanged if the game can replace the Xbox Live functions itself,
 as it already does for sign-in. Fork the toolkit only if that fails (Part 1, Task 3).
 
