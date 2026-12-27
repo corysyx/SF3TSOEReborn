@@ -25,9 +25,11 @@ the game. `plNNplm.bin` (16 rows) hasn't been looked at; it may be the pictures 
 |---|---|
 | `0x82309C60` | Loads a colour file; `0x820FF2C8` lists them (8 bytes each: place, kind, file number) |
 | `0x8230A300` | Copies the picked outfit out of the loaded file. **Hooked** in `src/colours/colour_hook.cpp` |
-| `0x82210600` | (player, 64 colours out) May give a full set that replaces the outfit, also after flashing. **Hooked** in the same file |
+| `0x8222D8E8` | (list, 64 colours out, player) Gives a player's full set, four bytes a colour, from the player's data at `+0x2AC`; `+0x2A8` says there is one. **Hooked** in the same file |
+| `0x8230B690` | Turns a row into the strip a fighter is painted with. For rows 0 and 8 (players 1 and 2) it uses the full set when there is one |
+| `0x82210600` | The same full set in two-byte colours, for effects |
 | `0x83430FBC`, `0x8343630C` | Which fighter, and which outfit. One byte for each player |
-| `0x833771A0` | The colours in use: 0x800 bytes for each player, and the outfit a second time 0x400 further on |
+| `0x833771A0` | The two-byte colours in use: 0x800 bytes for each player, and the outfit a second time 0x400 further on |
 | `0x8230B5A0` | (first row, count) Sends rows from there to the graphics card. Player 2 starts at row 16 |
 
 ## The player's own colours

@@ -26,6 +26,9 @@ struct Colour {  // each 0 to 31, all the game can show
 constexpr uint16_t ToGame(Colour c) { return uint16_t(0x8000 | c.red << 10 | c.green << 5 | c.blue); }
 constexpr Colour FromGame(uint16_t v) { return {uint8_t(v >> 10 & 31), uint8_t(v >> 5 & 31), uint8_t(v & 31)}; }
 
+// 0 to 31 as 0 to 255, with both ends the same.
+constexpr uint8_t ToFull(uint8_t part) { return uint8_t(part << 3 | part >> 2); }
+
 // One fighter's changed colours: outfit, then colour number.
 using Changes = std::map<int, std::map<int, Colour>>;
 
