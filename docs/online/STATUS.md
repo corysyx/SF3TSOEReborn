@@ -95,3 +95,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `0x0005800E` (the other player's profile, app 0xFC) fails with `0x80004005`; neither stopped the match.
 - 2026-12-27 (Track A): `Two-Players-Lag.bat` adds 50 ms each way (`online_test_delay_ms`), to test rollback. Not yet run
   in the game.
+- 2026-12-27 (Track A): **the lag test works in the game.** With 50 ms each way (measured in the log: 106 ms for the first
+  reply), two copies fought for 68 seconds without a disconnect or error, and the user said it played well. Not seen in
+  any log yet: a match ending and the return to the lobby.
+- 2026-12-27 (Track A): plan for [part 3](../superpowers/plans/2026-12-27-online-3-internet.md), playing over the internet
+  with a join code. The game side stays as it is; a separate link stands in for the other player.
