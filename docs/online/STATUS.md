@@ -111,3 +111,11 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - Tested: 9 host tests, with address and thread checkers; two separate programs joining by code with a pretend game;
     Windows compile check. Not tested: a real router, real address servers, the menu page itself.
   - The lobby still shows "PING: ?". The menu page shows the real ping.
+- 2026-12-27 (Track A): **two PCs finished an online match with a join code** (user's log, 21:39 to 21:43). Connected,
+  Player Match lobby, a fight of 2 min 15 s, `XSessionEnd`, and both back in the lobby. That is also the first match seen
+  to end. The friend's first join left again after 2 seconds; the second one stayed. Not in the log: the ping, and whether
+  the router port or the reply code made the connection.
+- 2026-12-27 (Track A): read the `match-rules-menu` branch. The hook on `0x822D4188` is the right place for the online
+  rules too. It merges with `online` except for one spot in `src/settings.cpp` (both add a section to the F4 menu). Next,
+  once agreed: merge it, then part 4, sending the host's rules over the link with an Accept step. That change must raise
+  `kOnlineVersion`.
