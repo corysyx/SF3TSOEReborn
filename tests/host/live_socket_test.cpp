@@ -110,6 +110,28 @@ int main() {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   CHECK(alone.calls == 1 && alone.buffer[0] == 0);
 
+  // Delayed packets: late, but in order. Closing drops the ones still held.
+  SendPacketLater(one, Bytes("s"), {PlayerIp(1), kPort}, std::chrono::milliseconds(0));
+  Later slow, next;
+  std::array<uint8_t, 8> late{};
+  while (ReceiveNow(two, late)) {
+  }
+  slow.Start(two);
+  const auto start = std::chrono::steady_clock::now();
+  SendPacketLater(one, Bytes("1"), {PlayerIp(2), kPort}, std::chrono::milliseconds(50));
+  SendPacketLater(one, Bytes("22"), {PlayerIp(2), kPort}, std::chrono::milliseconds(50));
+  CHECK(slow.Wait() && slow.received.size == 1);
+  const auto took = std::chrono::steady_clock::now() - start;
+  CHECK(took >= std::chrono::milliseconds(50) && took < std::chrono::milliseconds(120));
+  next.Start(two);
+  CHECK(next.Wait() && next.received.size == 2);
+  SendPacketLater(one, Bytes("3"), {PlayerIp(2), kPort}, std::chrono::milliseconds(30));
+  StopReceiving(one);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  CHECK(!ReceiveNow(two, late));
+  while (ReceiveNow(one, late)) {
+  }
+
   // Many at once, both ways.
   int counted = 0;
   for (int i = 0; i < 500; ++i) {
