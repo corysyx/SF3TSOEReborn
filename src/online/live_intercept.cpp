@@ -140,7 +140,7 @@ std::string Address(const uint8_t* base, uint32_t address) {
 
 std::string Message(const uint8_t* base, uint32_t app, uint32_t message, uint32_t buffer, uint32_t length) {
   if (!buffer || length > 0x1000) length = 0;  // some messages pass a value here, not a buffer
-  return FormatMessage(app, message, std::span(base + buffer, length));
+  return DescribeMessage(app, message, std::span(base + buffer, length));
 }
 
 void Call(PPCFunc* original, const char* name, size_t arg_count, Extra extra, PPCContext& ctx, uint8_t* base) {

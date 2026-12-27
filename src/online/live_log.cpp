@@ -59,7 +59,7 @@ std::string_view XgiMessageName(uint32_t message) {
   }
 }
 
-std::string FormatMessage(uint32_t app, uint32_t message, std::span<const uint8_t> buffer) {
+std::string DescribeMessage(uint32_t app, uint32_t message, std::span<const uint8_t> buffer) {
   std::string text = " ";
   const std::string_view name = app == 0xFB ? XgiMessageName(message) : std::string_view();
   text += name.empty() ? "message " + Hex(message) : std::string(name);

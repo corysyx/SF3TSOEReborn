@@ -14,11 +14,11 @@ int main() {
   CHECK(XgiMessageName(0x000BFFFF) == "");
 
   const uint8_t bytes[] = {0x82, 0x01, 0x00, 0x10, 0, 0, 0, 5, 9};  // the odd byte at the end is not shown
-  CHECK(FormatMessage(0xFB, 0x000B0010, bytes) == " XSessionCreate [82010010 00000005]");
-  CHECK(FormatMessage(0xFB, 0x000BFFFF, {}) == " message 0xbffff []");
-  CHECK(FormatMessage(0xFC, 0x000B0010, {}) == " message 0xb0010 []");  // the names belong to 0xFB only
+  CHECK(DescribeMessage(0xFB, 0x000B0010, bytes) == " XSessionCreate [82010010 00000005]");
+  CHECK(DescribeMessage(0xFB, 0x000BFFFF, {}) == " message 0xbffff []");
+  CHECK(DescribeMessage(0xFC, 0x000B0010, {}) == " message 0xb0010 []");  // the names belong to 0xFB only
   const std::vector<uint8_t> big(400, 0);
-  CHECK(FormatMessage(0xFB, 0x000B0010, big).ends_with(" ...]"));
+  CHECK(DescribeMessage(0xFB, 0x000B0010, big).ends_with(" ...]"));
 
   // Two calls taking turns every frame are each written once, not every frame.
   CallFolder folder(100);

@@ -20,7 +20,7 @@ std::string_view XgiMessageName(uint32_t message);
 // " <XgiMessageName> [<buffer as 32-bit words>]": what an application message carries. An unknown message gives its
 // number. The buffer is shown up to kMaxWords words.
 inline constexpr size_t kMaxWords = 16;
-std::string FormatMessage(uint32_t app, uint32_t message, std::span<const uint8_t> buffer);
+std::string DescribeMessage(uint32_t app, uint32_t message, std::span<const uint8_t> buffer);
 
 // Keeps the log short: a line is written only when it differs from the last line with the same key, so a call the game
 // makes every frame appears once until its answer changes.

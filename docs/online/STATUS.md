@@ -49,3 +49,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-27 (Track A): merged `dip-switches` into `online`. Pull `online` before you carry on.
 - 2026-12-27 (Track A): the automatic build needs the original author's private game files, which forks don't get, so it
   can't build or upload anything here. Never add `ASSETS_REPO` or `ASSETS_TOKEN` to this repository. Keep using `[skip ci]`.
+- 2026-12-27 (Track A): the first call recorder build failed on Windows, because `FormatMessage` is also a Windows macro.
+  Fixed. Before pushing C++ that has Windows-only parts, compile-check it with real Windows headers:
+  `clang++ --target=x86_64-w64-mingw32 -fsyntax-only` (needs `g++-mingw-w64-x86-64-posix`).
+- 2026-12-27 (Track A): a failed build no longer deletes the last working game.
