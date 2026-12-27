@@ -42,6 +42,13 @@ std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(
 
 #else
 
+namespace {
+
+constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
+constexpr uint8_t kOnline = 2;
+
+}  // namespace
+
 REX_EXTERN(sub_8222A5F8);  // the list of signed-in players
 REX_EXTERN(sub_8222B5B0);  // (list, player number): that player's saved data, or 0
 
@@ -83,6 +90,28 @@ REX_HOOK_RAW(sub_822D7408)
     ctx.r3.u64 = kLastPage;
 }
 
+// The character select screen asks about two switches itself, to decide whether to let players pick a Super Art: 0x822D3CF8,
+// "All Super Arts available", and 0x822D3D40, "Super Arts" being off. For an online match the game always says no to both.
+// The game sets the online mode (0x821F6180) before that screen, so the agreed rules can answer from there on.
+REX_EXTERN(__imp__sub_822D3CF8);
+REX_EXTERN(__imp__sub_822D3D40);
+
+REX_HOOK_RAW(sub_822D3CF8)
+{
+    constexpr size_t kAllSuperArts = 63;
+    const auto online = base[kMode] == kOnline ? sf3tsoereborn::rules::OnlineRules() : std::nullopt;
+    if (!online) return __imp__sub_822D3CF8(ctx, base);
+    ctx.r3.u64 = (*online)[kAllSuperArts];
+}
+
+REX_HOOK_RAW(sub_822D3D40)
+{
+    constexpr size_t kSuperArts = 35;
+    const auto online = base[kMode] == kOnline ? sf3tsoereborn::rules::OnlineRules() : std::nullopt;
+    if (!online) return __imp__sub_822D3D40(ctx, base);
+    ctx.r3.u64 = (*online)[kSuperArts] == 0;
+}
+
 // 0x822D4188 turns a 72-byte rule set (r3) into what a fight uses. Every fight goes through it. The game always fills the
 // online set with the arcade rules, so there the agreed ones are put in while it reads them.
 REX_EXTERN(__imp__sub_822D4188);
@@ -90,8 +119,6 @@ REX_EXTERN(__imp__sub_822D4188);
 REX_HOOK_RAW(sub_822D4188)
 {
     constexpr uint32_t kOnlineSet = 0x834403B0;
-    constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
-    constexpr uint8_t kOnline = 2;
 
     using namespace sf3tsoereborn::rules;
     const uint32_t set = ctx.r3.u32;

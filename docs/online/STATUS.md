@@ -174,3 +174,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-27 (Track B): **`match-rules-menu` is merged into `online`**, at the user's request. It brings the dip switches, the
   host's rules in player matches and the fast graphics card fix. **Both players must run setup again**: `kOnlineVersion` is 2, so
   older builds are refused. Track A: please read the changes in `src/online`. Not yet run: a player match with changed rules.
+- 2026-12-27 (Track B): **player matches with changed rules work between the two homes** (user; the host's log, 22:11 to 22:20, four
+  fights with `56=1,57=1,58=1,59=1,60=1,61=1,63=1,64=1`). The other PC's `[rules]` lines haven't been compared yet.
+- 2026-12-27 (Track B): **the Super Art pick now follows the host's rules too**, on `match-rules-menu`. The user found that the
+  switches only took hold after the pick. Character select asks `0x822D3CF8` ("All Super Arts available") and `0x822D3D40` ("Super
+  Arts" off) itself, and the game answers no to both online, because the online set has no "changed" flag at `0x83435538`. Both
+  are hooked to answer from the agreed rules in mode 2. `kOnlineVersion` is 3: both players need this build. Host tests and the
+  compile check pass; **not yet run in a game.**
