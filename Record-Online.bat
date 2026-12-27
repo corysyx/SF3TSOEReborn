@@ -9,7 +9,7 @@ if not defined PY (
   pause
   exit /b 1
 )
-%PY% scripts\run.py --online_log_calls=true
+%PY% scripts\run.py --online_enabled=true --online_log_calls=true
 echo.
 if exist "logs\live_calls.log" (
   echo Saved: %cd%\logs\live_calls.log

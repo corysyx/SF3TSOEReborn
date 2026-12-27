@@ -19,8 +19,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 |------|-------|-----|-------|
 | 1. Baseline build | Both | corysyx done, friend to do | Builds and runs on corysyx's PC, without a title update |
 | 2. Log lines | A | Track A | Done, tests pass |
-| 3. Intercept Live calls | A | Track A | Written and tested against a stand-in. Needs its first real run |
-| 4. Record the calls | A | Track A | Next: corysyx runs `Record-Online.bat` |
+| 3. Intercept Live calls | A | Track A | Done. Works in the real game |
+| 4. Record the calls | A | Track A | First recording: the game turned away at the online menu. Fix added, second recording next |
 | 5. Rules data | B | Track B | Done, merged into `online` |
 | 6. Title update addresses | B | | Dropped, not needed |
 | 7. Change a rule in a real match | B | Track B | **Ready to start.** The default bytes are filled in |
@@ -53,3 +53,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Fixed. Before pushing C++ that has Windows-only parts, compile-check it with real Windows headers:
   `clang++ --target=x86_64-w64-mingw32 -fsyntax-only` (needs `g++-mingw-w64-x86-64-posix`).
 - 2026-12-27 (Track A): a failed build no longer deletes the last working game.
+- 2026-12-27 (Track A): why the online menu turned us away. The game waits for the system notification `0x02000001` with
+  value `0x001510F0` ("connected to Xbox Live"; checked every frame at `0x82474C40`), and the toolkit never sends it. We now
+  send it when the setting `online_enabled` is on. It's off unless you start the game with `Record-Online.bat`.
+- 2026-12-27 (Track A): `Install-DLC.bat` installs DLC you own. It isn't needed for online play or for the match rules.

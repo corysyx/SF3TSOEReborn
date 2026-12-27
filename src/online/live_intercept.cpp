@@ -1,5 +1,6 @@
 // Stands between the game and the toolkit's Xbox Live functions: each function here calls the toolkit's own version and,
-// with online_log_calls on, writes the call to logs/live_calls.log. Nothing the game sees is changed.
+// with online_log_calls on, writes the call to logs/live_calls.log. The one thing the game sees changed, and only with
+// online_enabled on, is the "Xbox Live is connected" notification (live_signal.h).
 //
 // How it works: the game's code calls these functions by name (__imp__...). A definition in the game's program wins over
 // the one in the toolkit's library, as src/xbox_live.cpp already relies on. The library's own version is still there and
@@ -22,8 +23,11 @@
 #include <rex/filesystem.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xnotifylistener.h>
 
 #include "live_log.h"
+#include "live_signal.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -34,6 +38,9 @@
 
 REXCVAR_DEFINE_BOOL(online_log_calls, false, "Online",
                     "Write every Xbox Live call the game makes to logs/live_calls.log");
+
+REXCVAR_DEFINE_BOOL(online_enabled, false, "Online",
+                    "Tell the game that Xbox Live is connected, so its online menus open");
 
 namespace sf3tsoereborn::online {
 
@@ -176,6 +183,20 @@ void Call(PPCFunc* original, const char* name, size_t arg_count, Extra extra, PP
   Log().Write(key.substr(0, key.rfind(" ->")), FormatCall(name, shown, result) + more);
 }
 
+ConnectionSignal& Signal() {
+  static ConnectionSignal signal;
+  return signal;
+}
+
+// Puts the "connected" notification in the listener's queue when it is time; the call that follows finds it.
+void SignalIfDue(uint32_t handle) {
+  if (!REXCVAR_GET(online_enabled) || !Signal().OnLook(handle)) return;
+  if (auto listener = REX_KERNEL_OBJECTS()->LookupObject<rex::system::XNotifyListener>(handle)) {
+    listener->EnqueueNotification(kNotifyLiveConnection, kLiveConnected);
+    REXLOG_INFO("[online] told the game that Xbox Live is connected");
+  }
+}
+
 }  // namespace
 
 bool LoggingCalls() { return REXCVAR_GET(online_log_calls); }
@@ -200,7 +221,17 @@ void LogCall(std::string_view name, std::initializer_list<uint32_t> args, uint32
 SF3_WATCH(XMsgInProcessCall, 4, kMessageSync)
 SF3_WATCH(XMsgStartIORequest, 5, kMessageAsync)
 SF3_WATCH(XMsgCancelIORequest, 2, kNone)
-SF3_WATCH(XNotifyGetNext, 4, kNotify)
+REX_HOOK_RAW(__imp__XNotifyGetNext) {
+  static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XNotifyGetNext");
+  sf3tsoereborn::online::SignalIfDue(ctx.r3.u32);
+  sf3tsoereborn::online::Call(original, "XNotifyGetNext", 4, sf3tsoereborn::online::Extra::kNotify, ctx, base);
+}
+REX_HOOK_RAW(__imp__XamNotifyCreateListener) {
+  static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamNotifyCreateListener");
+  const uint64_t mask = ctx.r3.u64;
+  sf3tsoereborn::online::Call(original, "XamNotifyCreateListener", 2, sf3tsoereborn::online::Extra::kNone, ctx, base);
+  sf3tsoereborn::online::Signal().OnCreate(ctx.r3.u32, mask);
+}
 
 // Players and sessions
 SF3_WATCH(XamUserGetXUID, 3, kNone)
