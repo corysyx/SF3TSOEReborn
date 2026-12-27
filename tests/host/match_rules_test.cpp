@@ -117,8 +117,24 @@ void TestText()
         CHECK(!FromText(bad));
 }
 
+void TestLobbyLine()
+{
+    const auto name = [](size_t i) { return u"Switch" + std::u16string(1, char16_t(u'A' + i)); };
+    const auto value = [](size_t, uint8_t v) { return std::u16string(v ? u"ON" : u"OFF"); };
+    RuleBytes r = DefaultRules();
+    CHECK(ToLobbyLine(r, 90, name, value).empty());
+    r[0] = 0;
+    CHECK(ToLobbyLine(r, 90, name, value) == u"SwitchA: OFF");
+    CHECK(ToLobbyLine(r, 3, name, value) == u"SwitchA: OFF");  // the first always shows
+    r[1] = r[2] = 0;
+    CHECK(ToLobbyLine(r, 90, name, value) == u"SwitchA: OFF, SwitchB: OFF, SwitchC: OFF");
+    CHECK(ToLobbyLine(r, 34, name, value) == u"SwitchA: OFF, SwitchB: OFF +1 more");
+    CHECK(ToLobbyLine(r, 33, name, value) == u"SwitchA: OFF +2 more");
+}
+
 int main()
 {
+    TestLobbyLine();
     TestText();
     TestDefaultsMatchTheGame();
     TestPlanExamples();

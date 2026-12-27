@@ -119,6 +119,31 @@ std::vector<const Switch*> Changed(const RuleBytes& r)
     return changed;
 }
 
+std::u16string ToLobbyLine(const RuleBytes& r, size_t most, const std::function<std::u16string(size_t)>& name,
+                           const std::function<std::u16string(size_t, uint8_t)>& value)
+{
+    const auto all = Switches();
+    std::vector<std::u16string> parts;
+    for (size_t i = 0; i < all.size(); ++i) {
+        const uint8_t v = r[all[i].byte];
+        if (v != all[i].def) parts.push_back(name(i) + u": " + value(i, v));
+    }
+    const auto more = [](size_t count) {
+        std::u16string text = u" +";
+        for (const char c : std::to_string(count)) text += char16_t(c);
+        return text + u" more";
+    };
+    std::u16string line;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const std::u16string next = (i ? u", " : u"") + parts[i];
+        const size_t left = parts.size() - i - 1;
+        // The first one always goes in; a later one only when the "+ more" after it fits as well.
+        if (i && line.size() + next.size() + (left ? more(left).size() : 0) > most) return line + more(left + 1);
+        line += next;
+    }
+    return line;
+}
+
 std::string ToText(const RuleBytes& r)
 {
     std::string text;
