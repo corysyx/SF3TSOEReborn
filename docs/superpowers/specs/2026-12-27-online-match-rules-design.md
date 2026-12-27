@@ -103,7 +103,7 @@ copied, because its AGPL licence would then cover this project.
 - Both read them back and compare checksums. If they differ, the match does not start.
 - Each player's own offline settings are put back afterwards.
 
-**4. Safety checks.** Both players need the same build, title update and game files, or the connection is refused with
+**4. Safety checks.** Both players need the same build and game files, or the connection is refused with
 a plain message. Rules never apply to any mode other than a match between the two connected players.
 
 ## Order of work, and how we know each step is done
@@ -122,7 +122,7 @@ a plain message. Rules never apply to any mode other than a match between the tw
 
 ## Risks
 
-- **Game files.** Nothing can be built without the Xbox 360 version and its title update. The PS3 files don't work.
+- **Game files.** Nothing can be built without the Xbox 360 version. The PS3 files don't work.
 - **The dip switches may be hard to find,** or the game may reset them for online matches. Then we look for that reset.
 - **Rollback in the recompiled game is untested.** It needs both PCs to calculate exactly the same thing.
 - **Extra hidden checks** in the game's online mode may appear only when we get to step 2.

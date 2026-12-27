@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- Base branch is `online`, started from upstream `dev` (v0.2.0-beta). Build with the title update (`--tu`).
-- Title ID `58410B16`; title update `tu00000003_00000000`, media ID `6981678F`.
+- Base branch is `online`, started from upstream `dev` (v0.2.0-beta). Build **without** a title update.
+- Title ID `58410B16`, media ID `6981678F`, `default.xex` SHA-256 `1eb116026b64737a63695977cc25f44104cbfed5d76f11777f34682c26cfab6e`.
 - Never commit game files, `assets/`, `generated/` or a built game. This repository is public.
 - No code from 3SX (AGPL). Code taken from Dwreckgg/doa4-online (MIT) keeps its notice in `THIRD_PARTY_NOTICES.md`.
 - Never connect to Dwreckgg's live server.
@@ -44,10 +44,10 @@
 
 **Files:** none changed.
 
-- [ ] **Step 1:** Put the XBLA package and the title update in the repository folder.
+- [ ] **Step 1:** Unpack the game so that `assets/default.xex` exists. If it is already unpacked, copy that `assets` folder in.
 - [ ] **Step 2:** Run `python scripts/download-sdk.py --pinned`. Expected: `SDK installed to`.
-- [ ] **Step 3:** Run `python scripts/extract_game_xbla.py`, then `python scripts/extract_tu.py`. Expected: `assets/default.xex` and `assets/default.xexp` exist.
-- [ ] **Step 4:** Run `python scripts/build.py --release --tu <path to the title update>`. Expected: exit code 0.
+- [ ] **Step 3:** Check there is no `assets/default.xexp`.
+- [ ] **Step 4:** Run `python scripts/build.py --release`. Expected: exit code 0.
 - [ ] **Step 5:** Run `python scripts/run.py` and finish one offline Versus match. Expected: no crash.
 - [ ] **Step 6:** Write the PC, Windows version, GPU and result in `docs/online/STATUS.md` and commit it.
 
@@ -142,12 +142,11 @@ r = DefaultRules(); r[70] ^= 1; CHECK(!IsValid(r));  // unused byte changed
 - [ ] **Step 3:** Implement, using the byte, name and default columns in `docs/online/dip-switches.md`. `max` is 1, or 3 for parry input time, red parry input time, guard distance and EX move energy.
 - [ ] **Step 4:** Run Step 2 again. Expected: `100% tests passed`. Commit: `feat(rules): dip switch data`.
 
-### Task 6: Find the addresses in the title update version (Track B, needs `default.xexp`)
+### Task 6: Dropped
 
-- [ ] **Step 1:** Apply `default.xexp` to `default.xex` and find each function in the address table again, by matching its instructions and the default rules bytes.
-- [ ] **Step 2:** Add a title update column to the address table in `docs/online/dip-switches.md`. Commit.
+We build without a title update, so the addresses in `docs/online/dip-switches.md` are used as they are.
 
-### Task 7: Change a rule in a real match (Track B, needs Tasks 1, 5 and 6)
+### Task 7: Change a rule in a real match (Track B, needs Tasks 1 and 5)
 
 **Files:** Create `src/rules/rules_hook.cpp`. Modify `CMakeLists.txt`.
 

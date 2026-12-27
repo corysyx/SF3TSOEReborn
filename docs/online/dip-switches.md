@@ -1,7 +1,7 @@
 # Dip switches: what we know
 
 Found on 2026-12-27 by reading `default.xex` (SHA-256 `1eb11602...cfab6e`). **Not tested in the running game yet.**
-All addresses are for the game **without** the title update. The title update moves everything; see "Still to do".
+All addresses are for the game **without** the title update. A title update moves everything.
 
 ## The short version
 
@@ -94,8 +94,22 @@ menu text, so **check each one in the game before showing it to players**.
 | 65 | Air combo skill | 1 |
 | 66 | Missed moves build gauge | 1 |
 
+## The same functions in title update 0.0.3.3
+
+We tried one title update (package SHA-256 `0c46bb68...6f5f77`). It fits this game, but it isn't the update this project's
+`sf3tsoereborn_tu_config.toml` was made for: none of that file's addresses line up with it. We build **without** an
+update, so these are only for later.
+
+| Function | No update | Update 0.0.3.3 |
+|---|---|---|
+| Applies a rule set | `0x82306558` | `0x8232CEF0` |
+| Match setup | `0x8222BF40` | `0x82250408` (92% match) |
+| Turns rules into fight settings | `0x822D3D90` | `0x822FA688` |
+| Reads the 72 bytes | `0x822D4188` | `0x822FAA80` |
+| Online check | `0x82494A18` | `0x824BC1C0` |
+| Starts an online match | `0x821F6180` | not found yet |
+
 ## Still to do
 
-- Find the same functions in the title update version. Needs `default.xexp`, applied to `default.xex`.
 - Confirm in the game that the hook changes an offline match, then an online one.
 - Check whether replays of a match with custom rules play back correctly. They store their own rule set.
