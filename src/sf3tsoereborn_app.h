@@ -27,6 +27,7 @@
 #pragma comment(lib, "winmm.lib")
 #endif
 
+#include "graphics_card.h"
 #include "icon.generated.h"
 #include "settings.h"
 #include "version.generated.h"
@@ -68,6 +69,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   }
 
   bool SetupEnvironment() override {
+    // First of all: this may restart the game once, to get the fast graphics card.
+    sf3tsoereborn::UseFastGraphicsCard();
+
     // Game defaults for SDK cvars must land before the SDK loads any config
     // file, so a saved/CLI/env override still wins.
     sf3tsoereborn::ApplySettingDefaults();

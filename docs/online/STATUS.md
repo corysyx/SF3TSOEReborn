@@ -29,6 +29,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 
 | PC | Windows | GPU | Offline match | Date |
 |----|---------|-----|---------------|------|
+| Second PC (laptop) | 11 or 10, not noted | Intel UHD + NVIDIA Quadro T1000 | Runs smoothly on the NVIDIA card. Full match not confirmed yet | 2026-12-27 |
 
 ## Notes and decisions
 
@@ -77,3 +78,13 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   its session without an error. Next is
   [part 2](../superpowers/plans/2026-12-27-online-2-two-copies-one-pc.md): two copies on one PC. The largest piece is
   receiving packets, which the toolkit doesn't do at all.
+- 2026-12-27 (Track B): **slow, choppy game on PCs with two graphics cards.** On the second PC the log said
+  `Vulkan device 'Intel(R) UHD Graphics'`: Windows had put the game on the weak built-in chip and, on that run, didn't
+  even list the NVIDIA one. Saving `GpuPreference=2;` for `sf3tsoereborn.exe` under
+  `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` fixed it: the next start listed and used the Quadro T1000.
+  - Cause: the toolkit does export `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`, but from a `.dll`.
+    The drivers only look in the `.exe`.
+  - Fix, for everyone: `src/graphics_card.cpp` exports both from the `.exe`, and the first start from a folder saves the
+    Windows choice and restarts the game once. A choice the player already made in Windows is never changed.
+  - Tested: host tests, and the Windows part on its own under Wine. **Not yet built into the game or run on a real PC.**
+  - To check a PC: look for the `Vulkan device '...'` line in the newest file in `logs`.

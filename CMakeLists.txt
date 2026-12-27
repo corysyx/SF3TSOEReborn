@@ -79,6 +79,7 @@ endif()
 set(SF3TSOEREBORN_SOURCES
     src/main.cpp
     src/settings.cpp
+    src/graphics_card.cpp
     src/xbox_live.cpp
     src/online/live_intercept.cpp
     src/online/live_log.cpp
