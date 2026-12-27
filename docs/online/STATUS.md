@@ -119,3 +119,13 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   rules too. It merges with `online` except for one spot in `src/settings.cpp` (both add a section to the F4 menu). Next,
   once agreed: merge it, then part 4, sending the host's rules over the link with an Accept step. That change must raise
   `kOnlineVersion`.
+- 2026-12-27 (Track B): **the same match from the joining PC's log** (Quadro T1000 laptop, 21:39 to 21:43, `online` at 3de0290,
+  DLC moved out). Both logs agree that the match ran to the end with no disconnect.
+  - Join code to "Connected" took under 0.1 s. The first lobby was left after 2 s, the next two searches led to no lobby,
+    and the fourth search joined and stayed.
+  - `XSessionStart` to `XSessionEnd` was 143 s (the fight itself about 2 min 10 s). This PC then left and deleted the session
+    3 s later and went to the main menu.
+  - `XLIVEBASE` messages `0x5800E` and `0x58017` aren't implemented. They failed on joining and at the end, with no visible harm
+    in the log.
+  - Still open: whether the two PCs were on different internet connections, the ping, how it felt, and whether both
+    screens showed the same winner.
