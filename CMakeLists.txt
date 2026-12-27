@@ -80,11 +80,17 @@ set(SF3TSOEREBORN_SOURCES
     src/main.cpp
     src/settings.cpp
     src/xbox_live.cpp
+    src/online/join_code.cpp
+    src/online/link.cpp
+    src/online/link_wire.cpp
     src/online/live_answers.cpp
     src/online/live_intercept.cpp
     src/online/live_log.cpp
     src/online/live_session.cpp
     src/online/live_socket.cpp
+    src/online/play_online.cpp
+    src/online/play_online_menu.cpp
+    src/online/router.cpp
     src/online/session_folder.cpp
     ${SF3TSOEREBORN_ICON_HEADER}
 )
@@ -101,6 +107,24 @@ else()
 endif()
 
 rexglue_setup_target(sf3tsoereborn)
+
+# miniupnpc (BSD-3, see third_party/README.md) opens a port on the home router while hosting online. It is C, so the C
+# compiler that belongs to our clang++ is used, not whatever else is installed.
+if(NOT CMAKE_C_COMPILER AND CMAKE_CXX_COMPILER MATCHES "clang")
+    string(REGEX REPLACE "clang\\+\\+([^/\\\\]*)$" "clang\\1" CMAKE_C_COMPILER "${CMAKE_CXX_COMPILER}")
+endif()
+enable_language(C)
+file(GLOB MINIUPNPC_SOURCES ${CMAKE_SOURCE_DIR}/third_party/miniupnpc/src/*.c)
+add_library(miniupnpc STATIC ${MINIUPNPC_SOURCES})
+target_include_directories(miniupnpc PUBLIC ${CMAKE_SOURCE_DIR}/third_party/miniupnpc/include
+    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/miniupnpc ${CMAKE_SOURCE_DIR}/third_party/miniupnpc/src)
+target_compile_definitions(miniupnpc PUBLIC MINIUPNP_STATICLIB)
+if(WIN32)
+    target_compile_definitions(miniupnpc PRIVATE _WIN32_WINNT=0x0601 _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(miniupnpc PUBLIC ws2_32 iphlpapi)
+endif()
+target_link_libraries(sf3tsoereborn PRIVATE miniupnpc)
+
 # Title-update builds: the achievements bridge hooks the game's XAM thunks by
 # their hardcoded vanilla guest addresses (sub_825D8028 etc.). The title update
 # relocates the whole image, so those addresses don't exist in the patched image

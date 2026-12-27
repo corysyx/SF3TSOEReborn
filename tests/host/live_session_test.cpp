@@ -19,7 +19,7 @@ void Info() {
   const SessionInfo info = MakeSessionInfo(PlayerAddress(2), 0x1122334455667788);
   const std::array<uint8_t, 8> id = {0x80, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};  // 0x80: online, between players
   CHECK(std::equal(id.begin(), id.end(), info.begin()));
-  CHECK(PlayerFromAddress(std::span(info).subspan(8)) == 2);
+  CHECK(IdentityFromAddress(std::span(info).subspan(8)) == 2);
   for (int i = 0; i < 16; ++i) CHECK(info[44 + i] == i);
 }
 
@@ -75,7 +75,7 @@ void Results() {
   CHECK(Load32(buffer, 0) == 2 && Load32(buffer, 4) == 0x40001008);
   for (size_t i = 0; i < 2; ++i) {
     const auto result = std::span<const uint8_t>(buffer).subspan(8 + 92 * i);
-    CHECK(PlayerFromAddress(result.subspan(8)) == (i ? 3 : 1));
+    CHECK(IdentityFromAddress(result.subspan(8)) == uint64_t(i ? 3 : 1));
     CHECK(Load32(result, 60) == 7 && Load32(result, 64) == 0 && Load32(result, 68) == 1 && Load32(result, 72) == 0);
     CHECK(Load32(result, 76) == 2 && Load32(result, 80) == 2);
     const uint32_t properties = Load32(result, 84) - 0x40001000, contexts = Load32(result, 88) - 0x40001000;

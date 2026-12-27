@@ -100,3 +100,14 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   any log yet: a match ending and the return to the lobby.
 - 2026-12-27 (Track A): plan for [part 3](../superpowers/plans/2026-12-27-online-3-internet.md), playing over the internet
   with a join code. The game side stays as it is; a separate link stands in for the other player.
+- 2026-12-27 (Track A): **part 3, playing over the internet, is built; not yet run in the game or between two homes.**
+  - F4 menu, Play Online: Host gives a code, Join takes it. `Online.bat` starts the game with online on.
+  - `link` stands in for the friend at a loopback address, so the game sees the same thing as with two copies on one PC.
+    `join_code`, `link_wire`: codes and packets. `router`: UPnP through `third_party/miniupnpc`. NAT-PMP isn't built; a
+    router without UPnP is handled by the reply code.
+  - Players are now known by a 40-bit identity (`live_player.h`), different on every PC, instead of a player number.
+  - **Raise `kOnlineVersion` in `link_wire.h`** with any change that could make two builds run a match differently, such as
+    the match rules. Two PCs only connect when it's the same.
+  - Tested: 9 host tests, with address and thread checkers; two separate programs joining by code with a pretend game;
+    Windows compile check. Not tested: a real router, real address servers, the menu page itself.
+  - The lobby still shows "PING: ?". The menu page shows the real ping.

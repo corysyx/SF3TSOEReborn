@@ -7,6 +7,7 @@
 
 #include "online/live_intercept.h"
 #include "online/live_player.h"
+#include "online/play_online.h"
 
 // kernel/xam.cpp (or wherever your other XAM stubs live)
 
@@ -65,7 +66,7 @@ uint32_t XamUserGetSigninInfo(uint32_t dwUserIndex, uint32_t dwFlags, XUSER_SIGN
     // sign-in state (0x8247E4C0) and show "Sign In Required" without it. Set only
     // with online_enabled, so normal play still stops at that message.
     pInfo->xuid            = sf3tsoereborn::online::Enabled()
-                                 ? sf3tsoereborn::online::PlayerXuid(sf3tsoereborn::online::ThisPlayer())
+                                 ? sf3tsoereborn::online::PlayerXuid(sf3tsoereborn::online::ThisIdentity())
                                  : 0xE000BABECAFE0001ull;
     pInfo->dwInfoFlags     = sf3tsoereborn::online::Enabled() ? 1 : 0;
     pInfo->UserSigninState = eXUserSigninState_SignedInToLive;

@@ -31,7 +31,7 @@ NativeSocket Open(int player) {
   const auto s = socket(AF_INET, SOCK_DGRAM, 0);
   sockaddr_in address{};
   address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(PlayerIp(player));
+  address.sin_addr.s_addr = htonl(PlaceIp(player));
   address.sin_port = htons(kPort);
   CHECK(bind(s, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
   return NativeSocket(s);
@@ -69,11 +69,11 @@ int main() {
   CHECK(!ReceiveNow(two, buffer));  // nothing yet, and no waiting
 
   // Already here.
-  CHECK(SendPacket(one, Bytes("hello"), {PlayerIp(2), kPort}));
+  CHECK(SendPacket(one, Bytes("hello"), {PlaceIp(2), kPort}));
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   const auto now = ReceiveNow(two, buffer);
   CHECK(now && now->status == Status::kPacket && now->size == 5 && buffer[0] == 'h');
-  CHECK(now && PlayerFromIp(now->from.ip) == 1 && now->from.port == kPort);
+  CHECK(now && PlaceFromIp(now->from.ip) == 1 && now->from.port == kPort);
 
   // Arrives later, quickly, and one packet per request.
   Later first;
@@ -81,8 +81,8 @@ int main() {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   CHECK(first.calls == 0);
   const auto sent = std::chrono::steady_clock::now();
-  SendPacket(one, Bytes("a"), {PlayerIp(2), kPort});
-  SendPacket(one, Bytes("bb"), {PlayerIp(2), kPort});
+  SendPacket(one, Bytes("a"), {PlaceIp(2), kPort});
+  SendPacket(one, Bytes("bb"), {PlaceIp(2), kPort});
   CHECK(first.Wait());
   CHECK(std::chrono::steady_clock::now() - sent < std::chrono::milliseconds(50));
   CHECK(first.received.size == 1 && first.buffer[0] == 'a');
@@ -93,39 +93,39 @@ int main() {
   // Too big: cut to the buffer.
   Later big;
   big.Start(two);
-  SendPacket(one, Bytes("0123456789"), {PlayerIp(2), kPort});
+  SendPacket(one, Bytes("0123456789"), {PlaceIp(2), kPort});
   CHECK(big.Wait() && big.received.status == Status::kTooBig && big.received.size == 8 && big.buffer[7] == '7');
 
   // A packet sent to nobody doesn't end our own receive.
   Later alone;
   alone.Start(two);
-  SendPacket(two, Bytes("x"), {PlayerIp(5), kPort});
+  SendPacket(two, Bytes("x"), {PlaceIp(5), kPort});
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   CHECK(alone.calls == 0);
 
   // Closing ends it, and nothing is written afterwards.
   StopReceiving(two);
   CHECK(alone.calls == 1 && alone.received.status == Status::kClosed);
-  SendPacket(one, Bytes("late"), {PlayerIp(2), kPort});
+  SendPacket(one, Bytes("late"), {PlaceIp(2), kPort});
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   CHECK(alone.calls == 1 && alone.buffer[0] == 0);
 
   // Delayed packets: late, but in order. Closing drops the ones still held.
-  SendPacketLater(one, Bytes("s"), {PlayerIp(1), kPort}, std::chrono::milliseconds(0));
+  SendPacketLater(one, Bytes("s"), {PlaceIp(1), kPort}, std::chrono::milliseconds(0));
   Later slow, next;
   std::array<uint8_t, 8> late{};
   while (ReceiveNow(two, late)) {
   }
   slow.Start(two);
   const auto start = std::chrono::steady_clock::now();
-  SendPacketLater(one, Bytes("1"), {PlayerIp(2), kPort}, std::chrono::milliseconds(50));
-  SendPacketLater(one, Bytes("22"), {PlayerIp(2), kPort}, std::chrono::milliseconds(50));
+  SendPacketLater(one, Bytes("1"), {PlaceIp(2), kPort}, std::chrono::milliseconds(50));
+  SendPacketLater(one, Bytes("22"), {PlaceIp(2), kPort}, std::chrono::milliseconds(50));
   CHECK(slow.Wait() && slow.received.size == 1);
   const auto took = std::chrono::steady_clock::now() - start;
   CHECK(took >= std::chrono::milliseconds(50) && took < std::chrono::milliseconds(120));
   next.Start(two);
   CHECK(next.Wait() && next.received.size == 2);
-  SendPacketLater(one, Bytes("3"), {PlayerIp(2), kPort}, std::chrono::milliseconds(30));
+  SendPacketLater(one, Bytes("3"), {PlaceIp(2), kPort}, std::chrono::milliseconds(30));
   StopReceiving(one);
   std::this_thread::sleep_for(std::chrono::milliseconds(80));
   CHECK(!ReceiveNow(two, late));
@@ -141,7 +141,7 @@ int main() {
     }
     ping.Start(two);
     pong.Start(one);
-    SendPacket(one, Bytes("p"), {PlayerIp(2), kPort});
+    SendPacket(one, Bytes("p"), {PlaceIp(2), kPort});
     if (!ping.Wait()) break;
     SendPacket(two, Bytes("q"), ping.received.from);
     if (!pong.Wait()) break;

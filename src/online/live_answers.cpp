@@ -24,6 +24,7 @@
 #include "live_player.h"
 #include "live_session.h"
 #include "live_socket.h"
+#include "play_online.h"
 #include "session_folder.h"
 
 REXCVAR_DECLARE(int32_t, online_test_delay_ms);  // live_intercept.cpp
@@ -84,7 +85,7 @@ class Sessions {
   void Host(const HostRequest& request, uint8_t* base) {
     const std::lock_guard lock(mutex_);
     HostedSession session;
-    session.info = MakeSessionInfo(PlayerAddress(ThisPlayer()), Random64());
+    session.info = MakeSessionInfo(PlayerAddress(ThisIdentity()), Random64());
     session.public_slots = std::min(request.public_slots, 64u);
     session.private_slots = std::min(request.private_slots, 64u);
     session.contexts = contexts_;
@@ -106,14 +107,18 @@ class Sessions {
     const std::lock_guard lock(mutex_);
     if (!hosted_) return;
     hosted_.reset();
-    Folder().Remove();
+    OfferSession(std::nullopt);
+    if (SeveralCopies()) Folder().Remove();
     REXLOG_INFO("[online] closed our session");
   }
   void Tick() {
     const std::lock_guard lock(mutex_);
-    if (hosted_) Folder().Tick();
+    if (hosted_ && SeveralCopies()) Folder().Tick();
   }
+  // The friend's session while connected to one; else, in a test, those of the other copies.
   std::vector<HostedSession> List() {
+    if (auto session = FriendSession()) return {std::move(*session)};
+    if (!SeveralCopies() || OnlineStatus().state == LinkStatus::State::kConnected) return {};
     const std::lock_guard lock(mutex_);
     return Folder().List();
   }
@@ -125,7 +130,8 @@ class Sessions {
     return *folder_;
   }
   void Publish() {
-    if (!Folder().Publish(*hosted_)) REXLOG_WARN("[online] cannot write to the sessions folder");
+    OfferSession(hosted_);
+    if (SeveralCopies() && !Folder().Publish(*hosted_)) REXLOG_WARN("[online] cannot write to the sessions folder");
   }
 
   std::mutex mutex_;
@@ -208,7 +214,7 @@ void Report(uint8_t* base, const ReceiveTarget& target, const Received& received
 
 void GetXuid(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
   if (ctx.r3.u32 != 0 || !ctx.r5.u32) return original(ctx, base);
-  Write64(base, ctx.r5.u32, PlayerXuid(ThisPlayer()));
+  Write64(base, ctx.r5.u32, PlayerXuid(ThisIdentity()));
   ctx.r3.u64 = 0;
 }
 
@@ -222,22 +228,22 @@ void GetName(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
 }
 
 void GetTitleAddress(PPCFunc*, PPCContext& ctx, uint8_t* base) {
-  const LiveAddress address = PlayerAddress(ThisPlayer());
+  const LiveAddress address = PlayerAddress(ThisIdentity());
   std::copy(address.begin(), address.end(), base + ctx.r4.u32);
   ctx.r3.u64 = 4;  // XNET_GET_XNADDR_STATIC, what the toolkit gives
 }
 
 // (caller, XNADDR*, XNKID*, IN_ADDR* out)
 void AddressToIp(PPCFunc*, PPCContext& ctx, uint8_t* base) {
-  const auto player = PlayerFromAddress(At(base, ctx.r4.u32, kAddressSize));
-  if (player) Write(base, ctx.r6.u32, PlayerIp(*player));
-  ctx.r3.u64 = player ? 0 : 1;
+  const auto identity = IdentityFromAddress(At(base, ctx.r4.u32, kAddressSize));
+  const auto ip = identity ? IpOf(*identity) : std::nullopt;
+  if (ip) Write(base, ctx.r6.u32, *ip);
+  ctx.r3.u64 = ip ? 0 : 1;
 }
 
 // (caller, IN_ADDR, XNADDR* out, XNKID* out)
 void IpToAddress(PPCFunc*, PPCContext& ctx, uint8_t* base) {
-  auto player = PlayerFromIp(ctx.r4.u32);
-  if (ctx.r4.u32 == 0x7F000001) player = ThisPlayer();
+  const auto player = IdentityAt(ctx.r4.u32);
   if (player && ctx.r5.u32) {
     const LiveAddress address = PlayerAddress(*player);
     std::copy(address.begin(), address.end(), base + ctx.r5.u32);
@@ -251,7 +257,7 @@ void IpToAddress(PPCFunc*, PPCContext& ctx, uint8_t* base) {
 
 // (caller, XNADDR*, ULONGLONG* out)
 void AddressToMachine(PPCFunc*, PPCContext& ctx, uint8_t* base) {
-  const auto player = PlayerFromAddress(At(base, ctx.r4.u32, kAddressSize));
+  const auto player = IdentityFromAddress(At(base, ctx.r4.u32, kAddressSize));
   if (player) Write64(base, ctx.r5.u32, PlayerMachine(*player));
   ctx.r3.u64 = player ? 0 : 1;
 }
@@ -317,12 +323,14 @@ void QosLookup(PPCFunc*, PPCContext& ctx, uint8_t* base) {
   }
   const auto bytes = At(base, block, size);
   std::fill(bytes.begin(), bytes.end(), uint8_t{0});
+  const auto ping = uint16_t(std::clamp(OnlineStatus().ping_ms, 1, 999));
   Store32(bytes, 0, count);  // the second word, how many are still being checked, stays 0
   for (uint32_t i = 0; i < count; ++i) {
     const auto entry = bytes.subspan(8 + 24 * i, 24);
     entry[0] = 0x03;               // finished, and the host answered
     entry[3] = entry[5] = 8;       // probes sent, received
-    entry[13] = entry[15] = 10;    // fastest and middle round trip, milliseconds
+    entry[12] = entry[14] = uint8_t(ping >> 8);  // fastest and middle round trip, milliseconds
+    entry[13] = entry[15] = uint8_t(ping);
     Store32(entry, 16, 10000000);  // bits per second, up and down
     Store32(entry, 20, 10000000);
   }
@@ -343,7 +351,7 @@ void TickSessions() { TheSessions().Tick(); }
 void Bind(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
   const uint32_t address = ctx.r5.u32;
   if (!address || Read(base, address + 4) != 0) return original(ctx, base);
-  Write(base, address + 4, PlayerIp(ThisPlayer()));
+  Write(base, address + 4, PlaceIp(ThisPlayer()));
   original(ctx, base);
   Write(base, address + 4, 0);
 }
@@ -425,9 +433,9 @@ void SendTo(PPCFunc*, PPCContext& ctx, uint8_t* base) {
     packet.insert(packet.end(), base + data, base + data + size);
   }
   Sender to{Read(base, address + 4), uint16_t(Read(base, address) & 0xFFFF)};
-  if (to.ip == 0x7F000001) to.ip = PlayerIp(ThisPlayer());  // "this console"
+  if (to.ip == 0x7F000001) to.ip = PlaceIp(ThisPlayer());  // "this console"
   const std::string name = Ip(to.ip, to.port);
-  if (!PlayerFromIp(to.ip)) {  // only copies on this PC for now
+  if (!PlaceFromIp(to.ip)) {  // the game only ever knows places on this PC (live_player.h)
     LogNote("not sent " + name, "  packets to " + name + " are not sent: not one of our players");
     SetError(kErrorReset);
     return;

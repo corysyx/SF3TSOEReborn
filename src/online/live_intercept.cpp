@@ -45,7 +45,7 @@ REXCVAR_DEFINE_BOOL(online_enabled, false, "Online",
                     "Tell the game that Xbox Live is connected, so its online menus open");
 
 REXCVAR_DEFINE_INT32(online_player, 0, "Online",
-                     "For testing with several copies on one PC: this copy's player number, 1 to 8 (0 = off)");
+                     "For testing with several copies on one PC: this copy's player number, 1 to 4 (0 = off)");
 
 REXCVAR_DEFINE_INT32(online_test_delay_ms, 0, "Online",
                      "For testing: hold every packet we send back this long, to act like a slow connection");
@@ -220,7 +220,7 @@ bool Enabled() { return REXCVAR_GET(online_enabled); }
 
 bool SeveralCopies() { return Enabled() && REXCVAR_GET(online_player) > 0; }
 
-int ThisPlayer() { return std::clamp(int(REXCVAR_GET(online_player)), 1, kMaxPlayer); }
+int ThisPlayer() { return std::clamp(int(REXCVAR_GET(online_player)), 1, kMaxCopies); }
 
 std::string ThisPlayerName() {
   return SeveralCopies() ? "Player " + std::to_string(ThisPlayer()) : REXCVAR_GET(user_name);

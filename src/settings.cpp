@@ -3,6 +3,8 @@
 
 #include "settings.h"
 
+#include "online/play_online_menu.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -308,6 +310,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
     }
 
     DrawUpdateSection();
+
+    online::DrawPlayOnline();
+    ImGui::Separator();
 
     DrawFullscreenRow();
     DrawResolutionRow();
