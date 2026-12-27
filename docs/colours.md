@@ -36,3 +36,23 @@ the game. `plNNplm.bin` (16 rows) hasn't been looked at; it may be the pictures 
 
 `data/colours/NN.txt`, one for each fighter, by the game's number (02 is Ryu). The format is in `src/colours/colour_set.h`. They
 only change what this PC shows. The other player online sees the normal colours.
+
+## The colour editor: the plan
+
+The user wants it like the Color Edit in djultra64's UMVC2 (a Marvel vs. Capcom 2 port), in the look of Third Strike. The points below come
+from its player guide. **Ideas only: its code is AGPL-3.0, so none of it may be copied or adapted here**, the same as 3SX.
+
+| What | How it will be here |
+|---|---|
+| Where | "Colour Edit" on the main menu itself. An overlay in the game's look and font, like the lobby menu (`src/lobby`), not Flash |
+| First screen | Pick a fighter, then go through the outfits. Each shows the button that picks it, and Original or Yours |
+| Editing | The fighter twice in the same pose, original and yours. A box, then red, green and blue, or the whole shade lighter or darker |
+| Boxes | Grouped, because there are about 60: for Ryu, gi, skin and headband. The guide's game has 15 to a set |
+| Tools | Copy, Paste, Undo, Restore, Compare (held) and Save |
+| Leaving | With unsaved changes: Save, Discard or Keep Editing |
+| Kept | One design for each fighter and button, in `data/colours/`. Only what's shown changes, never the game's files or the fight |
+| Same colours | Two players must be told apart: when both would look the same, one gets the original |
+| To check | Colours come back after flashing, going dark and changing shape (Twelve). The pictures of the fighters are separate |
+| Online | The other game keeps to the original colours. Here `SF3NetMessage_PlayerColors` may be able to show them to the friend |
+
+Order: 1. a changed colour seen in a fight; 2. Ryu's standing picture drawn twice; 3. the editor for Ryu; 4. the other fighters.

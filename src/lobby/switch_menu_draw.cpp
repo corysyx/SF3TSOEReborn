@@ -22,7 +22,7 @@ public:
     Canvas(ImDrawList& list, const ImVec2& window, const Fonts& fonts)
         : list_(list), scale_(std::min(window.x / 1280.0f, window.y / 720.0f)),
           left_((window.x - 1280.0f * scale_) / 2), top_((window.y - 720.0f * scale_) / 2),
-          font_(scale_ > 1.4f && fonts.large ? fonts.large : fonts.small ? fonts.small : ImGui::GetFont()) {}
+          font_(scale_ > 1.4f && fonts.large ? fonts.large : fonts.normal ? fonts.normal : ImGui::GetFont()) {}
 
     ImVec2 At(float x, float y) const { return {left_ + x * scale_, top_ + y * scale_}; }
     float Width(const std::string& text, float size) const

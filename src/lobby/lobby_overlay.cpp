@@ -57,7 +57,7 @@ std::unique_ptr<rex::ui::ImGuiDialog> CreateOverlay(rex::ui::ImGuiDrawer* drawer
 {
     // The toolkit takes the last font added for its own windows too; those keep the font they had.
     ImGuiIO& io = drawer->GetIO();
-    if (g_fonts.small && !io.Fonts->Fonts.empty()) io.FontDefault = io.Fonts->Fonts.front();
+    if (g_fonts.normal && !io.Fonts->Fonts.empty()) io.FontDefault = io.Fonts->Fonts.front();
     return std::make_unique<Overlay>(drawer);
 }
 

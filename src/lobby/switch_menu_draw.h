@@ -9,9 +9,9 @@ namespace sf3tsoereborn::lobby {
 
 struct View;
 
-// The same font made for small and large windows; either may be null.
+// The same font made for normal and large windows; either may be null.
 struct Fonts {
-    ImFont* small = nullptr;
+    ImFont* normal = nullptr;  // not "small": Windows headers define that word
     ImFont* large = nullptr;
 };
 void Draw(ImDrawList& list, const ImVec2& window, const View& view, const Fonts& fonts);

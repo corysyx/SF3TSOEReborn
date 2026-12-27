@@ -242,3 +242,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     copies on one PC, with address and thread checkers; the drawing on a picture of the real lobby; Windows compile check.
   - Look for in the log: `[rules] the host opened the lobby menu`, `the change is done after ... ms`, and on the other PC
     `[rules] the host changed the switches`. The `fight in mode 2` lines must still be the same on both.
+- 2026-12-27 (Track B): **`online` didn't build on Windows after 6f7c28f**, so setup stopped and the old game kept running (laptop,
+  23:32). `small` is a Windows macro (`rpcndr.h`: `#define small char`), and `lobby::Fonts` had a member with that name. Renamed to
+  `normal`. `near`, `far`, `interface`, `min` and `max` are the same kind of trap. **To catch it before pushing:** compile with
+  `-Dsmall=char`, which now passes for all of `src/lobby`.
+- 2026-12-27 (Track B): the plan for the colour editor is in [colours.md](../colours.md).
