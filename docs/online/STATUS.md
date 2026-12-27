@@ -17,10 +17,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 
 | Task | Track | Who | State |
 |------|-------|-----|-------|
-| 1. Baseline build | Both | Cory done, friend to do | Builds and runs on Cory's PC, without a title update |
+| 1. Baseline build | Both | corysyx done, friend to do | Builds and runs on corysyx's PC, without a title update |
 | 2. Log lines | A | Track A | Done, tests pass |
 | 3. Intercept Live calls | A | Track A | Written and tested against a stand-in. Needs its first real run |
-| 4. Record the calls | A | Track A | Next: Cory runs `Record-Online.bat` |
+| 4. Record the calls | A | Track A | Next: corysyx runs `Record-Online.bat` |
 | 5. Rules data | B | Track B | Done, merged into `online` |
 | 6. Title update addresses | B | | Dropped, not needed |
 | 7. Change a rule in a real match | B | Track B | **Ready to start.** The default bytes are filled in |
