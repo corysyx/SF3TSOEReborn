@@ -4,23 +4,28 @@
 using namespace sf3tsoereborn::online;
 
 int main() {
-  for (int a = 1; a <= kMaxPlayer; ++a) {
-    CHECK(PlayerFromAddress(PlayerAddress(a)) == a);
-    CHECK(PlayerFromIp(PlayerIp(a)) == a);
-    for (int b = a + 1; b <= kMaxPlayer; ++b) {
-      CHECK(PlayerXuid(a) != PlayerXuid(b));
-      CHECK(PlayerMachine(a) != PlayerMachine(b));
-      CHECK(PlayerAddress(a) != PlayerAddress(b));
+  const uint64_t ids[] = {CopyIdentity(1), CopyIdentity(2), 1, 0x0123456789, kIdentityMask};
+  for (const uint64_t a : ids) {
+    CHECK(IdentityFromAddress(PlayerAddress(a)) == a);
+    for (const uint64_t b : ids) {
+      if (a == b) continue;
+      CHECK(PlayerXuid(a) != PlayerXuid(b) && PlayerMachine(a) != PlayerMachine(b));
+      const LiveAddress one = PlayerAddress(a), other = PlayerAddress(b);
+      CHECK(!std::equal(one.begin(), one.begin() + 4, other.begin()));  // the IP address alone differs too
     }
   }
-  CHECK(PlayerIp(1) == 0x7F00000B);           // 127.0.0.11
-  CHECK(!PlayerFromIp(0x7F000001));           // "this console"
-  CHECK(!PlayerFromIp(PlayerIp(kMaxPlayer) + 1));
-  CHECK(!PlayerFromAddress(LiveAddress{}));
-  LiveAddress changed = PlayerAddress(2);
-  changed[0] ^= 1;
-  CHECK(!PlayerFromAddress(changed));
-  CHECK(!PlayerFromAddress(std::span(changed).first(35)));
+  CHECK(!IdentityFromAddress(LiveAddress{}));
+  LiveAddress address = PlayerAddress(ids[3]);
+  CHECK(!IdentityFromAddress(std::span(address).first(35)));
+  for (size_t i = 0; i < kAddressSize; ++i) {
+    address[i] ^= 1;
+    CHECK(!IdentityFromAddress(address));
+    address[i] ^= 1;
+  }
+  CHECK(PlaceIp(1) == 0x7F00000B);  // 127.0.0.11
+  for (int place = 1; place <= kMaxPlace; ++place) CHECK(PlaceFromIp(PlaceIp(place)) == place);
+  CHECK(!PlaceFromIp(0x7F000001) && !PlaceFromIp(PlaceIp(0)) && !PlaceFromIp(PlaceIp(kMaxPlace + 1)));
+  CHECK(LinkPlace(1) == 5 && LinkPlace(kMaxCopies) == kMaxPlace);
   if (!g_failed) std::printf("ok\n");
   return g_failed ? 1 : 0;
 }

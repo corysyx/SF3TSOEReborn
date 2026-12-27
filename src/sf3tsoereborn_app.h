@@ -29,8 +29,8 @@
 
 #include "graphics_card.h"
 #include "icon.generated.h"
-#include "rules/rules_hook.h"
 #include "online/live_intercept.h"
+#include "online/play_online.h"
 #include "settings.h"
 #include "version.generated.h"
 
@@ -86,7 +86,6 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // are loaded last so they win over both.
     if (std::filesystem::exists(user_settings_path()))
       rex::cvar::LoadConfig(user_settings_path());
-    sf3tsoereborn::rules::LoadRulesFromSettings();
 
     // Two copies side by side: both need a window, and the controller should only move the one in front.
     if (sf3tsoereborn::online::SeveralCopies()) {
@@ -149,6 +148,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
         static_cast<rex::input::InputSystem*>(runtime()->input_system()));
   }
 
+  // Says goodbye to the friend and closes the router port we opened.
+  void OnShutdown() override { sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000)); }
+
   // Override virtual hooks for customization:
   // void OnPostInitLogging() override {}
   // void OnPostLoadXexImage() override {}
@@ -157,7 +159,6 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   // std::unique_ptr<rex::ui::ImGuiDialog> CreateAchievementsOverlay() override;
   // std::unique_ptr<rex::ui::AchievementNotificationDialog>
   // CreateAchievementNotificationDialog() override;
-  // void OnShutdown() override {}
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:

@@ -1,0 +1,34 @@
+// Playing with a friend at another home: what the menu shows and does, and what the game's calls need to know.
+// Every function may be called from any thread.
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "link.h"
+#include "live_session.h"
+
+namespace sf3tsoereborn::online {
+
+// For the menu
+void HostOnline();
+std::optional<std::string> JoinOnline(std::string_view code);        // gives what is wrong with the code
+std::optional<std::string> EnterOnlineReply(std::string_view code);  // the same
+void StopOnline(std::chrono::milliseconds wait = std::chrono::milliseconds(0));
+LinkStatus OnlineStatus();
+
+// For the game's calls
+uint64_t ThisIdentity();
+// Where the game finds a player on this PC: this copy, the friend through the link, or another copy in a test.
+std::optional<uint32_t> IpOf(uint64_t identity);
+std::optional<uint64_t> IdentityAt(uint32_t ip);
+// Our open session for the friend to find; nothing = closed.
+void OfferSession(const std::optional<HostedSession>& session);
+// The friend's open session, while connected.
+std::optional<HostedSession> FriendSession();
+
+}  // namespace sf3tsoereborn::online

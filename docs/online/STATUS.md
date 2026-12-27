@@ -23,7 +23,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 | 4. Record the calls | A | Track A | First recording: the game turned away at the online menu. Fix added, second recording next |
 | 5. Rules data | B | Track B | Done, merged into `online` |
 | 6. Title update addresses | B | | Dropped, not needed |
-| 7. Change a rule in a real match | B | Track B | Built, with a menu for every switch. Tested on the game's own function, **not yet in a running game** |
+| 7. Change a rule in a real match | B | Track B | In the game's own Dip Switches screen, with every page open. **Not yet tried in a running game** |
 
 ## Build results
 
@@ -114,3 +114,50 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `0x0005800E` (the other player's profile, app 0xFC) fails with `0x80004005`; neither stopped the match.
 - 2026-12-27 (Track A): `Two-Players-Lag.bat` adds 50 ms each way (`online_test_delay_ms`), to test rollback. Not yet run
   in the game.
+- 2026-12-27 (Track A): **the lag test works in the game.** With 50 ms each way (measured in the log: 106 ms for the first
+  reply), two copies fought for 68 seconds without a disconnect or error, and the user said it played well. Not seen in
+  any log yet: a match ending and the return to the lobby.
+- 2026-12-27 (Track A): plan for [part 3](../superpowers/plans/2026-12-27-online-3-internet.md), playing over the internet
+  with a join code. The game side stays as it is; a separate link stands in for the other player.
+- 2026-12-27 (Track A): **part 3, playing over the internet, is built; not yet run in the game or between two homes.**
+  - F4 menu, Play Online: Host gives a code, Join takes it. `Online.bat` starts the game with online on.
+  - `link` stands in for the friend at a loopback address, so the game sees the same thing as with two copies on one PC.
+    `join_code`, `link_wire`: codes and packets. `router`: UPnP through `third_party/miniupnpc`. NAT-PMP isn't built; a
+    router without UPnP is handled by the reply code.
+  - Players are now known by a 40-bit identity (`live_player.h`), different on every PC, instead of a player number.
+  - **Raise `kOnlineVersion` in `link_wire.h`** with any change that could make two builds run a match differently, such as
+    the match rules. Two PCs only connect when it's the same.
+  - Tested: 9 host tests, with address and thread checkers; two separate programs joining by code with a pretend game;
+    Windows compile check. Not tested: a real router, real address servers, the menu page itself.
+  - The lobby still shows "PING: ?". The menu page shows the real ping.
+- 2026-12-27 (Track A): **two PCs finished an online match with a join code** (user's log, 21:39 to 21:43). Connected,
+  Player Match lobby, a fight of 2 min 15 s, `XSessionEnd`, and both back in the lobby. That is also the first match seen
+  to end. The friend's first join left again after 2 seconds; the second one stayed. Not in the log: the ping, and whether
+  the router port or the reply code made the connection.
+- 2026-12-27 (Track A): read the `match-rules-menu` branch. The hook on `0x822D4188` is the right place for the online
+  rules too. It merges with `online` except for one spot in `src/settings.cpp` (both add a section to the F4 menu). Next,
+  once agreed: merge it, then part 4, sending the host's rules over the link with an Accept step. That change must raise
+  `kOnlineVersion`.
+- 2026-12-27 (Track B): **the same match from the joining PC's log** (Quadro T1000 laptop, 21:39 to 21:43, `online` at 3de0290,
+  DLC moved out). Both logs agree that the match ran to the end with no disconnect.
+  - Join code to "Connected" took under 0.1 s. The first lobby was left after 2 s, the next two searches led to no lobby,
+    and the fourth search joined and stayed.
+  - `XSessionStart` to `XSessionEnd` was 143 s (the fight itself about 2 min 10 s). This PC then left and deleted the session
+    3 s later and went to the main menu.
+  - `XLIVEBASE` messages `0x5800E` and `0x58017` aren't implemented. They failed on joining and at the end, with no visible harm
+    in the log.
+  - From the user: the two PCs were on **different internet connections**, and both screens showed the **same winner**. He said it "ran alright".
+  - Still open: the ping.
+- 2026-12-27 (Track B): **the dip switches are now in the game's own menu, not in F4** (the user's choice). Branch
+  `match-rules-menu`, with `online` merged in. This replaces the F4 "Match Rules" section and its two settings, which are gone.
+  - The game already has the screen: Help & Options, Settings, Dip Switches (`dip.gfx`; `GetDIPData` and `SaveDIPData` in
+    `0x82291530`). It saves all 48 switches with the player's options, at `+0xD0C4` in the profile from `0x8222B5B0`.
+    Offline match setup (`0x8222BF40`) already uses them.
+  - Pages 7 to 10 are locked until you've played enough or have the add-on. `0x822D7408` decides that, so it's hooked to
+    give the last page.
+  - The hook on `0x822D4188` now only logs the rules each fight used, changed switches by byte number.
+  - Checked: the lock test read from the game code, 636 rule and mode cases on the recompiled function, 10 host tests.
+  - Online fights still use the arcade rules, so this branch can play against `online` and `kOnlineVersion` stays 1.
+  - Proposal for part 4, not started: the host's saved switches travel with the session it opens (`HostedSession`), fixed
+    from the moment it's created, and both PCs apply them at `0x822D4188` for set 2. The joiner can't get a match
+    without also getting its rules. It changes `src/online` and `kOnlineVersion`, so both Tracks need to agree.

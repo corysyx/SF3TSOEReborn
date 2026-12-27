@@ -31,11 +31,16 @@ add_host_test(live_player_test live_player_test.cpp)
 add_host_test(live_session_test live_session_test.cpp ${REPO_SRC}/online/live_session.cpp)
 add_host_test(session_folder_test session_folder_test.cpp ${REPO_SRC}/online/session_folder.cpp
               ${REPO_SRC}/online/live_session.cpp)
+add_host_test(link_wire_test link_wire_test.cpp ${REPO_SRC}/online/link_wire.cpp ${REPO_SRC}/online/join_code.cpp)
 find_package(Threads REQUIRED)
 add_host_test(live_socket_test live_socket_test.cpp ${REPO_SRC}/online/live_socket.cpp)
 target_link_libraries(live_socket_test PRIVATE Threads::Threads)
+add_host_test(link_test link_test.cpp ${REPO_SRC}/online/link.cpp ${REPO_SRC}/online/link_wire.cpp
+              ${REPO_SRC}/online/join_code.cpp ${REPO_SRC}/online/live_socket.cpp)
+target_link_libraries(link_test PRIVATE Threads::Threads)
 if(WIN32)
     target_link_libraries(live_socket_test PRIVATE ws2_32)
+    target_link_libraries(link_test PRIVATE ws2_32)
 endif()
 
 # Fast graphics card

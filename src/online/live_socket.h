@@ -9,14 +9,23 @@
 #include <optional>
 #include <span>
 
+#include "join_code.h"
 namespace sf3tsoereborn::online {
 
 using NativeSocket = uint64_t;
 
-struct Sender {
-  uint32_t ip = 0;  // first number in the highest byte
-  uint16_t port = 0;
-};
+using Sender = NetAddress;
+
+// A UDP socket at this address; port 0 takes any free one. Nothing when the address is taken.
+std::optional<NativeSocket> OpenSocket(NetAddress local);
+void ShutSocket(NativeSocket socket);
+uint16_t SocketPort(NativeSocket socket);
+// Waits until one of the sockets has a packet, or the time is up.
+void WaitForPacket(std::span<const NativeSocket> sockets, std::chrono::milliseconds longest);
+// This PC's address in its home network, 0 when it has none. Sends nothing.
+uint32_t HomeIp();
+// Asks the system's name service. May take seconds.
+std::optional<NetAddress> FindServer(const char* name, uint16_t port);
 
 struct Received {
   enum class Status { kPacket, kTooBig, kClosed, kFailed } status = Status::kFailed;

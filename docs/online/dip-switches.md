@@ -15,7 +15,8 @@ When a match is set up, the function at `0x8222BF40` does this:
 So online matches always get the defaults. `0x82306558` copies the buffer to rule sets 1 to 5, and set 2 is the online
 set.
 
-**Update:** the hook went on `0x822D4188` instead; see `src/rules/rules_hook.cpp` and STATUS.md.
+**Update:** the switches are set in the game's own Dip Switches screen, and `0x822D4188` is hooked only to log them; see
+`src/rules/rules_hook.cpp` and STATUS.md.
 
 **The first plan:** hook `0x82306558`. For an online match with agreed rules, write the agreed 72 bytes into the
 buffer, then call the original. Otherwise change nothing.
@@ -27,6 +28,8 @@ buffer, then call the original. Otherwise change nothing.
 | `0x82306558` | Applies a rule set to sets 1 to 5. `r3` = 72-byte rules |
 | `0x8222BF40` | Match setup; picks default or saved rules and calls the function above |
 | `0x821F6180` | Starts an online match (sets mode 2). Its one caller is in `0x82217FB8` |
+| `0x822D7408` | Highest page of switches that is open, 0 to 9. **Hooked** to give 9 |
+| `0x82291530` | The Dip Switches screen: loads and saves the switches |
 | `0x822D3D90` | Turns the rules into what the fight uses. Online reads set 2 |
 | `0x822D4188` | Reads the 72 bytes one by one. **Hooked** in `rules_hook.cpp` |
 | `0x82494A18` | Looks like "is this an online match?" (0 = no). Confirm in the game |

@@ -16,6 +16,7 @@
 #endif
 #else
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <cerrno>
 #include <netinet/in.h>
 #include <poll.h>
@@ -37,6 +38,17 @@ using Length = socklen_t;
 int Poll(pollfd* sockets, size_t count, int milliseconds) { return poll(sockets, nfds_t(count), milliseconds); }
 #endif
 
+// Winsock must be started before use; starting it again does no harm.
+void StartSockets() {
+#ifdef _WIN32
+  static const int started = [] {
+    WSADATA data;
+    return WSAStartup(MAKEWORD(2, 2), &data);
+  }();
+  (void)started;
+#endif
+}
+
 sockaddr_in Native(Sender address) {
   sockaddr_in native{};
   native.sin_family = AF_INET;
@@ -49,10 +61,7 @@ class Waiter {
  public:
   Waiter() {
     // A socket that sends to itself, to wake the thread when the list of sockets changes.
-#ifdef _WIN32
-    WSADATA data;
-    WSAStartup(MAKEWORD(2, 2), &data);
-#endif
+    StartSockets();
     wake_ = socket(AF_INET, SOCK_DGRAM, 0);
     sockaddr_in address = Native({0x7F000001, 0});
     bind(wake_, reinterpret_cast<sockaddr*>(&address), sizeof(address));
@@ -221,6 +230,67 @@ std::optional<Received> ReceiveNow(NativeSocket socket, std::span<uint8_t> buffe
                     too_big ? buffer.size() : size_t(size),
                     {ntohl(from.sin_addr.s_addr), ntohs(from.sin_port)}};
   }
+}
+
+std::optional<NativeSocket> OpenSocket(NetAddress local) {
+  StartSockets();
+  const Socket opened = socket(AF_INET, SOCK_DGRAM, 0);
+  if (opened == Socket(-1)) return std::nullopt;
+  const sockaddr_in address = Native(local);
+  if (bind(opened, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
+    ShutSocket(NativeSocket(opened));
+    return std::nullopt;
+  }
+  return NativeSocket(opened);
+}
+
+void ShutSocket(NativeSocket socket) {
+#ifdef _WIN32
+  closesocket(Socket(socket));
+#else
+  close(Socket(socket));
+#endif
+}
+
+uint16_t SocketPort(NativeSocket socket) {
+  sockaddr_in address{};
+  Length length = sizeof(address);
+  getsockname(Socket(socket), reinterpret_cast<sockaddr*>(&address), &length);
+  return ntohs(address.sin_port);
+}
+
+void WaitForPacket(std::span<const NativeSocket> sockets, std::chrono::milliseconds longest) {
+  std::vector<pollfd> list;
+  for (const NativeSocket socket : sockets) list.push_back({Socket(socket), POLLIN, 0});
+  if (Poll(list.data(), list.size(), int(longest.count())) < 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
+uint32_t HomeIp() {
+  // "Connecting" a UDP socket only picks the way out; no packet is sent.
+  const auto opened = OpenSocket({});
+  if (!opened) return 0;
+  const sockaddr_in outside = Native({0x08080808, 53});
+  sockaddr_in mine{};
+  Length length = sizeof(mine);
+  uint32_t ip = 0;
+  if (connect(Socket(*opened), reinterpret_cast<const sockaddr*>(&outside), sizeof(outside)) == 0 &&
+      getsockname(Socket(*opened), reinterpret_cast<sockaddr*>(&mine), &length) == 0) {
+    ip = ntohl(mine.sin_addr.s_addr);
+  }
+  ShutSocket(*opened);
+  return ip;
+}
+
+std::optional<NetAddress> FindServer(const char* name, uint16_t port) {
+  StartSockets();
+  addrinfo wanted{};
+  wanted.ai_family = AF_INET;
+  wanted.ai_socktype = SOCK_DGRAM;
+  addrinfo* found = nullptr;
+  if (getaddrinfo(name, nullptr, &wanted, &found) != 0 || !found) return std::nullopt;
+  const uint32_t ip = ntohl(reinterpret_cast<const sockaddr_in*>(found->ai_addr)->sin_addr.s_addr);
+  freeaddrinfo(found);
+  return NetAddress{ip, port};
 }
 
 bool SendPacket(NativeSocket socket, std::span<const uint8_t> bytes, Sender to) {
