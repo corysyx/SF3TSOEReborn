@@ -83,8 +83,12 @@ set(SF3TSOEREBORN_SOURCES
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/xbox_live.cpp
+    src/online/live_answers.cpp
     src/online/live_intercept.cpp
     src/online/live_log.cpp
+    src/online/live_session.cpp
+    src/online/live_socket.cpp
+    src/online/session_folder.cpp
     ${SF3TSOEREBORN_ICON_HEADER}
 )
 

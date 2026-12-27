@@ -1,7 +1,6 @@
-// Stands between the game and the toolkit's Xbox Live functions: each function here calls the toolkit's own version and,
-// with online_log_calls on, writes the call to logs/live_calls.log. Three answers differ from the toolkit's, and only
-// with online_enabled on: the "Xbox Live is connected" notification (live_signal.h), the session a host creates
-// (live_session.h), and "listening" for other players' connection checks, which now succeeds.
+// Stands between the game and the toolkit's Xbox Live functions. With online_enabled on, some calls get our own answers
+// (live_answers.h) and the game is told that Xbox Live is connected (live_signal.h); every other call goes to the
+// toolkit's own version. With online_log_calls on, each call is written to logs/live_calls.log.
 //
 // How it works: the game's code calls these functions by name (__imp__...). A definition in the game's program wins over
 // the one in the toolkit's library, as src/xbox_live.cpp already relies on. The library's own version is still there and
@@ -16,7 +15,6 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <random>
 #include <span>
 #include <string>
 #include <system_error>
@@ -28,8 +26,9 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xnotifylistener.h>
 
+#include "live_answers.h"
 #include "live_log.h"
-#include "live_session.h"
+#include "live_player.h"
 #include "live_signal.h"
 
 #ifdef _WIN32
@@ -44,6 +43,11 @@ REXCVAR_DEFINE_BOOL(online_log_calls, false, "Online",
 
 REXCVAR_DEFINE_BOOL(online_enabled, false, "Online",
                     "Tell the game that Xbox Live is connected, so its online menus open");
+
+REXCVAR_DEFINE_INT32(online_player, 0, "Online",
+                     "For testing with several copies on one PC: this copy's player number, 1 to 8 (0 = off)");
+
+REXCVAR_DECLARE(std::string, user_name);  // xbox_live.cpp
 
 namespace sf3tsoereborn::online {
 
@@ -92,7 +96,8 @@ class CallLog {
  private:
   void Open() {
     opened_ = true;
-    const std::filesystem::path path = rex::filesystem::GetExecutableFolder() / "logs" / "live_calls.log";
+    const std::filesystem::path path = rex::filesystem::GetExecutableFolder() / "logs" /
+        (ThisPlayer() > 1 ? "live_calls_" + std::to_string(ThisPlayer()) + ".log" : "live_calls.log");
     std::error_code ignored;
     std::filesystem::create_directories(path.parent_path(), ignored);
     file_.open(path, std::ios::trunc);
@@ -138,6 +143,7 @@ enum class Extra {
   kAddress8,      // argument 6 (r8)
   kAddress9,      // argument 7 (r9)
   kNotify,        // after the call: XNotifyGetNext's notification
+  kQuiet,         // not logged as a call: made for every packet, and the answer logs what matters
 };
 
 std::string Address(const uint8_t* base, uint32_t address) {
@@ -153,15 +159,20 @@ std::string Message(const uint8_t* base, uint32_t app, uint32_t message, uint32_
   return DescribeMessage(app, message, std::span(base + buffer, length));
 }
 
-void Call(PPCFunc* original, const char* name, size_t arg_count, Extra extra, PPCContext& ctx, uint8_t* base) {
-  if (!LoggingCalls() || !original) {
-    if (original) {
-      original(ctx, base);
+void Unknown(PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 120; }  // ERROR_CALL_NOT_IMPLEMENTED
+
+// `answer` is ours, or null for a call that is only watched.
+void Call(PPCFunc* original, Answer* answer, const char* name, size_t arg_count, Extra extra, PPCContext& ctx,
+          uint8_t* base) {
+  if (!original) original = &Unknown;
+  const auto run = [&] {
+    if (answer && Enabled()) {
+      answer(original, ctx, base);
     } else {
-      ctx.r3.u64 = 120;  // ERROR_CALL_NOT_IMPLEMENTED
+      original(ctx, base);
     }
-    return;
-  }
+  };
+  if (!LoggingCalls() || extra == Extra::kQuiet) return run();
   const uint32_t args[8] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32,
                             ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32};
   std::string more;
@@ -173,7 +184,7 @@ void Call(PPCFunc* original, const char* name, size_t arg_count, Extra extra, PP
     case Extra::kAddress9: more = Address(base, args[6]); break;
     default: break;
   }
-  original(ctx, base);
+  run();
   const uint32_t result = ctx.r3.u32;
   if (extra == Extra::kNotify && result) {
     char text[48];
@@ -193,43 +204,30 @@ ConnectionSignal& Signal() {
 
 // Puts the "connected" notification in the listener's queue when it is time; the call that follows finds it.
 void SignalIfDue(uint32_t handle) {
-  if (!REXCVAR_GET(online_enabled) || !Signal().OnLook(handle)) return;
+  if (!Enabled() || !Signal().OnLook(handle)) return;
   if (auto listener = REX_KERNEL_OBJECTS()->LookupObject<rex::system::XNotifyListener>(handle)) {
     listener->EnqueueNotification(kNotifyLiveConnection, kLiveConnected);
     REXLOG_INFO("[online] told the game that Xbox Live is connected");
   }
 }
 
-uint64_t Random64() {
-  std::random_device device;
-  return uint64_t(device()) << 32 | device();
-}
-
-// Fills in what the toolkit's session messages leave empty. Runs before the toolkit reports the message as done, because
-// the game may read the answer as soon as that happens.
-void AnswerSessionMessage(const PPCContext& ctx, uint8_t* base) {
-  const uint32_t message = ctx.r4.u32, buffer = ctx.r6.u32, length = ctx.r7.u32;
-  if (!REXCVAR_GET(online_enabled) || ctx.r3.u32 != kXgiApp || !buffer) return;
-  if (message == kSessionCreate && length == 28) {
-    if (const auto host = ReadHostRequest(std::span<const uint8_t>(base + buffer, length))) {
-      WriteSessionInfo(std::span<uint8_t, kSessionInfoSize>(base + host->info, kSessionInfoSize), Random64());
-      const uint64_t nonce = Random64();
-      for (int i = 0; i < 8; ++i) base[host->nonce + i] = uint8_t(nonce >> (56 - 8 * i));
-      REXLOG_INFO("[online] created a session for the game to host");
-    }
-  } else if (message == kSessionSearchEx && length == 36) {
-    // No other players to find yet: say so, rather than leave whatever was in the game's buffer.
-    const uint32_t size = Read32(base, buffer + 24), results = Read32(base, buffer + 28);
-    if (results && size >= 8) std::fill_n(base + results, 8, uint8_t{0});
-  }
-}
-
-// XNetQosListen: the toolkit always fails it, and the game then says "Failed to host game".
-void ListenAnswer(PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 0; }
-
 }  // namespace
 
+bool Enabled() { return REXCVAR_GET(online_enabled); }
+
+bool SeveralCopies() { return Enabled() && REXCVAR_GET(online_player) > 0; }
+
+int ThisPlayer() { return std::clamp(int(REXCVAR_GET(online_player)), 1, kMaxPlayer); }
+
+std::string ThisPlayerName() {
+  return SeveralCopies() ? "Player " + std::to_string(ThisPlayer()) : REXCVAR_GET(user_name);
+}
+
 bool LoggingCalls() { return REXCVAR_GET(online_log_calls); }
+
+void LogNote(std::string_view key, std::string line) {
+  if (LoggingCalls()) Log().Write(key, std::move(line));
+}
 
 void LogCall(std::string_view name, std::initializer_list<uint32_t> args, uint32_t result) {
   if (!LoggingCalls()) return;
@@ -240,68 +238,70 @@ void LogCall(std::string_view name, std::initializer_list<uint32_t> args, uint32
 
 }  // namespace sf3tsoereborn::online
 
-// Defines __imp__<name>, passing the call on to the toolkit's own version.
-#define SF3_WATCH(name, arg_count, extra)                                                                 \
-  REX_HOOK_RAW(__imp__##name) {                                                                           \
-    static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__" #name);              \
-    sf3tsoereborn::online::Call(original, #name, arg_count, sf3tsoereborn::online::Extra::extra, ctx, base); \
+// Defines __imp__<name> with our own answer, a function of live_answers.h.
+#define SF3_ANSWER(name, arg_count, extra, answer)                                                      \
+  REX_HOOK_RAW(__imp__##name) {                                                                         \
+    static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__" #name);            \
+    sf3tsoereborn::online::Call(original, answer, #name, arg_count, sf3tsoereborn::online::Extra::extra, \
+                                ctx, base);                                                             \
   }
+// Defines __imp__<name>, passing the call on to the toolkit's own version.
+#define SF3_WATCH(name, arg_count, extra) SF3_ANSWER(name, arg_count, extra, nullptr)
 
 // Application messages: every XSession and leaderboard call arrives here.
 SF3_WATCH(XMsgInProcessCall, 4, kMessageSync)
-REX_HOOK_RAW(__imp__XMsgStartIORequest) {
-  static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XMsgStartIORequest");
-  sf3tsoereborn::online::AnswerSessionMessage(ctx, base);
-  sf3tsoereborn::online::Call(original, "XMsgStartIORequest", 5, sf3tsoereborn::online::Extra::kMessageAsync, ctx, base);
-}
+SF3_ANSWER(XMsgStartIORequest, 5, kMessageAsync, sf3tsoereborn::online::StartMessage)
 SF3_WATCH(XMsgCancelIORequest, 2, kNone)
 REX_HOOK_RAW(__imp__XNotifyGetNext) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XNotifyGetNext");
   sf3tsoereborn::online::SignalIfDue(ctx.r3.u32);
-  sf3tsoereborn::online::Call(original, "XNotifyGetNext", 4, sf3tsoereborn::online::Extra::kNotify, ctx, base);
+  sf3tsoereborn::online::TickSessions();  // the game makes this call every frame
+  sf3tsoereborn::online::Call(original, nullptr, "XNotifyGetNext", 4, sf3tsoereborn::online::Extra::kNotify, ctx,
+                              base);
 }
 REX_HOOK_RAW(__imp__XamNotifyCreateListener) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamNotifyCreateListener");
   const uint64_t mask = ctx.r3.u64;
-  sf3tsoereborn::online::Call(original, "XamNotifyCreateListener", 2, sf3tsoereborn::online::Extra::kNone, ctx, base);
+  sf3tsoereborn::online::Call(original, nullptr, "XamNotifyCreateListener", 2, sf3tsoereborn::online::Extra::kNone,
+                              ctx, base);
   sf3tsoereborn::online::Signal().OnCreate(ctx.r3.u32, mask);
 }
 
 // Players and sessions
-SF3_WATCH(XamUserGetXUID, 3, kNone)
-SF3_WATCH(XamUserGetName, 3, kNone)
+SF3_ANSWER(XamUserGetXUID, 3, kNone, sf3tsoereborn::online::GetXuid)
+SF3_ANSWER(XamUserGetName, 3, kNone, sf3tsoereborn::online::GetName)
 SF3_WATCH(XamSessionCreateHandle, 1, kNone)
 SF3_WATCH(XamSessionRefObjByHandle, 2, kNone)
 
 // Addresses, keys and connection quality
 SF3_WATCH(NetDll_XNetStartup, 2, kNone)
-SF3_WATCH(NetDll_XNetGetTitleXnAddr, 2, kNone)
-SF3_WATCH(NetDll_XNetXnAddrToInAddr, 4, kNone)
-SF3_WATCH(NetDll_XNetInAddrToXnAddr, 4, kNone)
+SF3_ANSWER(NetDll_XNetGetTitleXnAddr, 2, kNone, sf3tsoereborn::online::GetTitleAddress)
+SF3_ANSWER(NetDll_XNetXnAddrToInAddr, 4, kNone, sf3tsoereborn::online::AddressToIp)
+SF3_ANSWER(NetDll_XNetInAddrToXnAddr, 4, kNone, sf3tsoereborn::online::IpToAddress)
+SF3_ANSWER(NetDll_XNetXnAddrToMachineId, 3, kNone, sf3tsoereborn::online::AddressToMachine)
+SF3_ANSWER(NetDll_XNetUnregisterInAddr, 2, kNone, sf3tsoereborn::online::Succeed)
 SF3_WATCH(NetDll_XNetServerToInAddr, 4, kNone)
-SF3_WATCH(NetDll_XNetRegisterKey, 3, kNone)
-SF3_WATCH(NetDll_XNetUnregisterKey, 2, kNone)
+SF3_ANSWER(NetDll_XNetRegisterKey, 3, kNone, sf3tsoereborn::online::Succeed)
+SF3_ANSWER(NetDll_XNetUnregisterKey, 2, kNone, sf3tsoereborn::online::Succeed)
 SF3_WATCH(NetDll_XNetCreateKey, 3, kNone)
-SF3_WATCH(NetDll_XNetConnect, 2, kNone)
-SF3_WATCH(NetDll_XNetGetConnectStatus, 2, kNone)
-REX_HOOK_RAW(__imp__NetDll_XNetQosListen) {
-  static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__NetDll_XNetQosListen");
-  PPCFunc* const answer = REXCVAR_GET(online_enabled) ? &sf3tsoereborn::online::ListenAnswer : original;
-  sf3tsoereborn::online::Call(answer, "NetDll_XNetQosListen", 6, sf3tsoereborn::online::Extra::kNone, ctx, base);
-}
-SF3_WATCH(NetDll_XNetQosLookup, 8, kNone)
+SF3_ANSWER(NetDll_XNetConnect, 2, kNone, sf3tsoereborn::online::Succeed)
+SF3_ANSWER(NetDll_XNetGetConnectStatus, 2, kQuiet, sf3tsoereborn::online::ConnectStatus)
+SF3_ANSWER(NetDll_XNetQosListen, 6, kNone, sf3tsoereborn::online::QosListen)
+SF3_ANSWER(NetDll_XNetQosLookup, 8, kNone, sf3tsoereborn::online::QosLookup)
 SF3_WATCH(NetDll_XNetQosRelease, 2, kNone)
 SF3_WATCH(NetDll_XNetGetEthernetLinkStatus, 1, kNone)
 SF3_WATCH(NetDll_XNetDnsLookup, 4, kNone)
 
 // Sockets
 SF3_WATCH(NetDll_socket, 4, kNone)
-SF3_WATCH(NetDll_bind, 4, kAddress5)
+SF3_ANSWER(NetDll_bind, 4, kAddress5, sf3tsoereborn::online::Bind)
 SF3_WATCH(NetDll_getsockname, 4, kNone)
 SF3_WATCH(NetDll_sendto, 7, kAddress8)
 SF3_WATCH(NetDll_recvfrom, 7, kNone)
-SF3_WATCH(NetDll_WSASendTo, 8, kAddress9)
-SF3_WATCH(NetDll_WSARecvFrom, 8, kNone)
-SF3_WATCH(NetDll_WSAGetOverlappedResult, 6, kNone)
+SF3_ANSWER(NetDll_WSASendTo, 8, kQuiet, sf3tsoereborn::online::SendTo)
+SF3_ANSWER(NetDll_WSARecvFrom, 8, kQuiet, sf3tsoereborn::online::ReceiveFrom)
+SF3_ANSWER(NetDll_WSAGetOverlappedResult, 6, kQuiet, sf3tsoereborn::online::OverlappedResult)
+SF3_WATCH(NetDll_connect, 4, kAddress5)
+SF3_WATCH(NetDll_listen, 3, kNone)
 SF3_WATCH(NetDll_WSAEventSelect, 4, kNone)
-SF3_WATCH(NetDll_closesocket, 2, kNone)
+SF3_ANSWER(NetDll_closesocket, 2, kNone, sf3tsoereborn::online::CloseSocket)

@@ -6,10 +6,9 @@
 #include <rex/logging.h>
 
 #include "online/live_intercept.h"
+#include "online/live_player.h"
 
 // kernel/xam.cpp (or wherever your other XAM stubs live)
-
-REXCVAR_DECLARE(bool, online_enabled);  // online/live_intercept.cpp
 
 REXCVAR_DEFINE_STRING(user_name, "Player", "Game",
                       "Display name reported to the game as the signed-in "
@@ -65,12 +64,14 @@ uint32_t XamUserGetSigninInfo(uint32_t dwUserIndex, uint32_t dwFlags, XUSER_SIGN
     // Bit0 = the account can use Xbox LIVE. The online menus test it as well as the
     // sign-in state (0x8247E4C0) and show "Sign In Required" without it. Set only
     // with online_enabled, so normal play still stops at that message.
-    pInfo->xuid            = 0xE000BABECAFE0001ull;
-    pInfo->dwInfoFlags     = REXCVAR_GET(online_enabled) ? 1 : 0;
+    pInfo->xuid            = sf3tsoereborn::online::Enabled()
+                                 ? sf3tsoereborn::online::PlayerXuid(sf3tsoereborn::online::ThisPlayer())
+                                 : 0xE000BABECAFE0001ull;
+    pInfo->dwInfoFlags     = sf3tsoereborn::online::Enabled() ? 1 : 0;
     pInfo->UserSigninState = eXUserSigninState_SignedInToLive;
     pInfo->dwGuestNumber   = 0;
     pInfo->dwSponsorUserIndex = 0;
-    std::string userName = REXCVAR_GET(user_name);
+    std::string userName = sf3tsoereborn::online::ThisPlayerName();
     strncpy(pInfo->szUserName, userName.c_str(), sizeof(pInfo->szUserName) - 1);
 
     return 0;

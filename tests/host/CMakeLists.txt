@@ -31,3 +31,13 @@ add_host_test(live_session_test live_session_test.cpp)
 
 # Fast graphics card
 add_host_test(graphics_card_test graphics_card_test.cpp)
+add_host_test(live_player_test live_player_test.cpp)
+add_host_test(live_session_test live_session_test.cpp ${REPO_SRC}/online/live_session.cpp)
+add_host_test(session_folder_test session_folder_test.cpp ${REPO_SRC}/online/session_folder.cpp
+              ${REPO_SRC}/online/live_session.cpp)
+find_package(Threads REQUIRED)
+add_host_test(live_socket_test live_socket_test.cpp ${REPO_SRC}/online/live_socket.cpp)
+target_link_libraries(live_socket_test PRIVATE Threads::Threads)
+if(WIN32)
+    target_link_libraries(live_socket_test PRIVATE ws2_32)
+endif()

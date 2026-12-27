@@ -30,6 +30,7 @@
 #include "graphics_card.h"
 #include "icon.generated.h"
 #include "rules/rules_hook.h"
+#include "online/live_intercept.h"
 #include "settings.h"
 #include "version.generated.h"
 
@@ -87,6 +88,12 @@ class Sf3tsoerebornApp : public rex::ReXApp {
       rex::cvar::LoadConfig(user_settings_path());
     sf3tsoereborn::rules::LoadRulesFromSettings();
 
+    // Two copies side by side: both need a window, and the controller should only move the one in front.
+    if (sf3tsoereborn::online::SeveralCopies()) {
+      rex::cvar::SetFlagByName("fullscreen", "false");
+      rex::cvar::SetFlagByName("hid_background_input", "false");
+    }
+
     rex::system::GameDataSelectorSettings settings;
     settings.is_xbla = true;
     settings.default_xex_sha256 = "1eb116026b64737a63695977cc25f44104cbfed5d76f11777f34682c26cfab6e";
@@ -104,6 +111,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // SDK destroys and recreates the overlay on every close/open, so without
     // this it re-ran on every single open). See PrewarmSettingsDialogCaches.
     sf3tsoereborn::PrewarmSettingsDialogCaches();
+
+    if (sf3tsoereborn::online::SeveralCopies())
+      window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
 
     window()->SetIcon(sf3tsoereborn::kIconPNG, sf3tsoereborn::kIconPNGSize);
 
