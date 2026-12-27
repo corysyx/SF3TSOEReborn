@@ -1,0 +1,25 @@
+# Tests that run on their own: no game files, no ReXGlue SDK.
+#
+#   cmake -S tests/host -B out/host -G Ninja
+#   cmake --build out/host
+#   ctest --test-dir out/host --output-on-failure
+
+cmake_minimum_required(VERSION 3.25)
+project(sf3tsoereborn_host_tests LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+enable_testing()
+set(REPO_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+
+# add_host_test(<name> <sources>...): one test program, run by ctest.
+function(add_host_test name)
+    add_executable(${name} ${ARGN})
+    target_include_directories(${name} PRIVATE ${REPO_SRC})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+# Dip switch rules (Track B)
+add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rules.cpp)
