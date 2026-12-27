@@ -248,16 +248,35 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     Say(State::kConnected, "Connected.");
   }
 
-  void Disconnect(const char* why_joining, const char* why_hosting) {
+  void ForgetPeer() {
     peer_ = {};
     status_.peer = 0;
     status_.ping_ms = -1;
     peer_session_.clear();
+  }
+
+  // They said goodbye.
+  void Left() {
+    ForgetPeer();
     if (host_) {
       candidates_.clear();
-      Say(State::kHosting, why_hosting);
+      Say(State::kHosting, "Your friend left. The same code still works.");
     } else {
-      Say(State::kFailed, why_joining);
+      Say(State::kFailed, "Your friend left.");
+    }
+  }
+
+  // Nothing heard for a while. Both sides try the addresses that worked until they find each other again.
+  void Lost(Clock::time_point now) {
+    const NetAddress last = peer_;
+    ForgetPeer();
+    if (host_) {
+      candidates_ = {last};
+      Say(State::kHosting, "The connection was lost. Waiting for your friend to come back...");
+    } else {
+      AddCandidate(last);
+      joining_since_ = now;
+      Say(State::kJoining, "The connection was lost. Trying to get it back...");
     }
   }
 
@@ -321,7 +340,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         break;
       }
       case Type::kBye:
-        Disconnect("Your friend left.", "Your friend left. The same code still works.");
+        Left();
         break;
       default:
         break;
@@ -373,7 +392,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
 
     if (status_.state == State::kConnected) {
       if (now - heard_ > options_.lost_after) {
-        Disconnect("The connection was lost.", "The connection was lost. The same code still works.");
+        Lost(now);
         return;
       }
       if (ping_.Due(now)) {

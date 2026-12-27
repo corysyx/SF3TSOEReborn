@@ -60,6 +60,41 @@ class AddressServer {
   std::thread thread_;
 };
 
+// The internet between the joining side and the host, which a test can cut.
+class Wire {
+ public:
+  explicit Wire(NetAddress host)
+      : host_(host), near_(*OpenSocket({kThisPc, 0})), far_(*OpenSocket({kThisPc, 0})), thread_([this] { Run(); }) {}
+  ~Wire() {
+    stop_ = true;
+    thread_.join();
+    ShutSocket(near_);
+    ShutSocket(far_);
+  }
+  NetAddress Address() const { return {kThisPc, SocketPort(near_)}; }
+  std::atomic<bool> cut = false;
+
+ private:
+  void Run() {
+    NetAddress joiner;
+    std::array<uint8_t, 2048> buffer;
+    while (!stop_) {
+      WaitForPacket(std::array{near_, far_}, 20ms);
+      while (const auto received = ReceiveNow(near_, buffer)) {
+        joiner = received->from;
+        if (!cut) SendPacket(far_, std::span<const uint8_t>(buffer).first(received->size), host_);
+      }
+      while (const auto received = ReceiveNow(far_, buffer)) {
+        if (!cut && joiner.Known()) SendPacket(near_, std::span<const uint8_t>(buffer).first(received->size), joiner);
+      }
+    }
+  }
+  NetAddress host_;
+  NativeSocket near_, far_;
+  std::atomic<bool> stop_ = false;
+  std::thread thread_;
+};
+
 struct Side {
   int place;
   NativeSocket game;
@@ -154,7 +189,49 @@ void PlayAndComeBack() {
   CHECK(one.Is(State::kOff));
 }
 
-// Everything between the two goes through here, so a test can cut it or look at it.
+void ComesBackAfterALoss() {
+  AddressServer server;
+  Side one(1), two(2);
+  one.link.SetSession("session of one");
+  auto code = *ReadCode(HostCode(one, one.Options(server.port())));
+  Wire wire(code.home);
+  code.internet = code.home = wire.Address();
+  CHECK(!two.link.Join(WriteCode(code), two.Options(server.port())));
+  const auto both = [&] { return one.Is(State::kConnected) && two.Is(State::kConnected); };
+  CHECK(Until(both));
+
+  wire.cut = true;
+  CHECK(Until([&] { return one.Is(State::kHosting) && two.Is(State::kJoining); }));
+  CHECK(two.link.Status().message.find("lost") != std::string::npos);
+  CHECK(two.link.Status().peer == 0 && two.link.PeerSession().empty());
+  std::this_thread::sleep_for(300ms);
+  CHECK(two.Is(State::kJoining));
+
+  wire.cut = false;  // nobody enters anything
+  CHECK(Until(both));
+  CHECK(Until([&] { return two.link.PeerSession() == "session of one"; }));
+  two.Send("hello again");
+  CHECK(one.Receive() == "hello again");
+
+  // Only one side noticed the loss: the other still thinks they're connected.
+  LinkOptions patient = one.Options(server.port());
+  patient.lost_after = 60s;
+  auto second = *ReadCode(HostCode(one, patient));
+  Wire other(second.home);
+  second.internet = second.home = other.Address();
+  CHECK(!two.link.Join(WriteCode(second), two.Options(server.port())));
+  CHECK(Until(both));
+  other.cut = true;
+  CHECK(Until([&] { return two.Is(State::kJoining); }));
+  CHECK(one.Is(State::kConnected));
+  other.cut = false;
+  CHECK(Until(both));
+
+  // A friend who leaves is gone; that isn't a loss.
+  one.link.Stop();
+  CHECK(Until([&] { return two.Is(State::kFailed); }, 500ms));
+}
+
 void StrangersAndSilence() {
   AddressServer server;
   Side one(1);
@@ -248,6 +325,7 @@ void Router() {
 
 int main() {
   PlayAndComeBack();
+  ComesBackAfterALoss();
   StrangersAndSilence();
   ReplyCode();
   Router();

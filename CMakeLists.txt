@@ -91,6 +91,7 @@ set(SF3TSOEREBORN_SOURCES
     src/online/live_log.cpp
     src/online/live_session.cpp
     src/online/live_socket.cpp
+    src/online/lobby_ping.cpp
     src/online/play_online.cpp
     src/online/play_online_menu.cpp
     src/online/router.cpp

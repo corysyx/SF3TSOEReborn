@@ -181,3 +181,21 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Arts" off) itself, and the game answers no to both online, because the online set has no "changed" flag at `0x83435538`. Both
   are hooked to answer from the agreed rules in mode 2. `kOnlineVersion` is 3: both players need this build. Host tests and the
   compile check pass; **not yet run in a game.**
+- 2026-12-27 (Track A): **read Track B's online changes (up to ab5b7ab) and compared both logs.**
+  - No bugs found by reading: the rules are fixed when hosting, checked on arrival, and taken from the exact session joined.
+  - The other PC's `[rules]` lines for the player matches of 22:11 to 22:20 show the same eight switches in all four fights. That
+    was the open check. Two later fights (22:23, 22:25) had them too, and one at 22:30 also had `0=0` (ground parries off).
+  - `match-rules-menu` (8319775, the lobby's Ruleset line) also looks right and only changes what's shown. It can be merged
+    once someone has seen it in the game.
+- 2026-12-27 (Track A): **a lost connection comes back by itself; not yet run in the game.** At 22:13:32 the link heard nothing
+  for 10 seconds and gave up, and the friend had to join again. Now the joining side keeps trying the addresses that worked, and
+  the host keeps knocking at the friend's last one. A goodbye still ends it. This brings the link back, not a fight that the game
+  has already ended. New test in `link_test`: a wire between the two sides that is cut and mended.
+- 2026-12-27 (Track A): **the lobby's "PING: ?"; not yet run in the game.** The other player's times are at `+0x178` in the lobby
+  object (eight floats in seconds, -1 = "?"). The game sends five pings of its own (`0x824A1E58`), the first after 5 seconds, and
+  updates the row only when all five are answered (`0x82219E18`, `0x82206B90`). So "?" is normal at first; whether the game's own
+  ping ever arrives isn't known. `lobby_ping.cpp` fills in the link's ping until then.
+  - To check: stay in the lobby for 10 seconds, then look for `lobby ping of player` in the log. "from the link" is ours,
+    "measured by the game" is the game's. With two copies on one PC there is no link, so only the second can appear.
+  - `kOnlineVersion` stays 3: packets and fights are unchanged.
+  - Checked: 10 host tests; Windows and Linux compile check (not a full build).
