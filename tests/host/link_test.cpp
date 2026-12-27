@@ -204,12 +204,25 @@ void ComesBackAfterALoss() {
   CHECK(Until([&] { return one.Is(State::kHosting) && two.Is(State::kJoining); }));
   CHECK(two.link.Status().message.find("lost") != std::string::npos);
   CHECK(two.link.Status().peer == 0 && two.link.PeerSession().empty());
+  CHECK(!one.link.PeerHasSession());
   std::this_thread::sleep_for(300ms);
   CHECK(two.Is(State::kJoining));
 
   wire.cut = false;  // nobody enters anything
   CHECK(Until(both));
   CHECK(Until([&] { return two.link.PeerSession() == "session of one"; }));
+  // A change made while nothing gets through: only "arrived" once it has.
+  CHECK(Until([&] { return one.link.PeerHasSession(); }));
+  wire.cut = true;
+  one.link.SetSession("new rules");
+  CHECK(!one.link.PeerHasSession());
+  std::this_thread::sleep_for(300ms);
+  CHECK(!one.link.PeerHasSession() && two.link.PeerSession() == "session of one");
+  wire.cut = false;
+  CHECK(Until([&] { return one.link.PeerHasSession(); }, 400ms));
+  CHECK(two.link.PeerSession() == "new rules");
+  one.link.SetSession("new rules");  // the same again is no change
+  CHECK(one.link.PeerHasSession());
   two.Send("hello again");
   CHECK(one.Receive() == "hello again");
 

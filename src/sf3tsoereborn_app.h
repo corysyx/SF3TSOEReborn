@@ -29,6 +29,7 @@
 
 #include "graphics_card.h"
 #include "icon.generated.h"
+#include "lobby/lobby_overlay.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "settings.h"
@@ -149,19 +150,30 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   }
 
   // Says goodbye to the friend and closes the router port we opened.
-  void OnShutdown() override { sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000)); }
+  void OnShutdown() override {
+    lobby_overlay_.reset();
+    sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
+  }
+
+  // The host's dip switch menu in the online lobby, in the game's own font.
+  void OnConfigureFonts(ImFontAtlas* atlas) override {
+    if (sf3tsoereborn::online::Enabled()) sf3tsoereborn::lobby::AddMenuFont(atlas, game_data_root());
+  }
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    if (sf3tsoereborn::online::Enabled()) lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
+  }
 
   // Override virtual hooks for customization:
   // void OnPostInitLogging() override {}
   // void OnPostLoadXexImage() override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
-  // void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {}
   // std::unique_ptr<rex::ui::ImGuiDialog> CreateAchievementsOverlay() override;
   // std::unique_ptr<rex::ui::AchievementNotificationDialog>
   // CreateAchievementNotificationDialog() override;
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:
+  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_;
   std::atomic<uint64_t> guest_frame_count_{0};
   std::chrono::steady_clock::time_point fps_poll_time_ = std::chrono::steady_clock::now();
   uint64_t fps_poll_frame_count_ = 0;

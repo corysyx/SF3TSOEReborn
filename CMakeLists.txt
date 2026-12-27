@@ -82,6 +82,11 @@ set(SF3TSOEREBORN_SOURCES
     src/graphics_card.cpp
     src/colours/colour_hook.cpp
     src/colours/colour_set.cpp
+    src/lobby/game_font.cpp
+    src/lobby/lobby_overlay.cpp
+    src/lobby/lobby_rules.cpp
+    src/lobby/switch_menu.cpp
+    src/lobby/switch_menu_draw.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/xbox_live.cpp

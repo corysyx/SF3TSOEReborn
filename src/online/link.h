@@ -68,6 +68,8 @@ class Link {
   LinkStatus Status() const;
   // Our own open session, packed; empty = none.
   void SetSession(std::string packed);
+  // True while connected to a friend whose PC has said that it holds exactly what SetSession was last given.
+  bool PeerHasSession() const;
   // The other side's, while connected; empty = none.
   std::string PeerSession() const;
 

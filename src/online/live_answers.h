@@ -3,8 +3,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include <rex/hook.h>
+
+#include "rules/match_rules.h"
 
 namespace sf3tsoereborn::online {
 
@@ -21,5 +24,14 @@ Answer Bind, CloseSocket, ReceiveFrom, OverlappedResult, SendTo;
 
 // Once per frame: keeps an open session listed.
 void TickSessions();
+
+// The rules in our lobby. For the lobby's switch menu (lobby/lobby_rules.h).
+// Ours while we host a player match; nothing otherwise.
+std::optional<rules::RuleBytes> HostedRules();
+void ChangeHostedRules(const rules::RuleBytes& changed);
+// The friend's PC has our session, rules included, as it is now.
+bool FriendHasSession();
+// Joined to someone's match: takes on its rules as they are now. True when that changed something.
+bool FollowHostRules();
 
 }  // namespace sf3tsoereborn::online

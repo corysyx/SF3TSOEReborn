@@ -1,9 +1,10 @@
 #pragma once
 
-// What online play needs to know about the match rules. Both functions may be called from any thread.
+// What online play needs to know about the match rules. The first two functions may be called from any thread.
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include <rex/ppc.h>
 
@@ -17,5 +18,8 @@ std::optional<RuleBytes> SavedRules(const PPCContext& ctx, uint8_t* base);
 
 // The rules for online fights from now on; nothing = arcade rules. Both PCs must set the same ones before a fight starts.
 void SetOnlineRules(const std::optional<RuleBytes>& rules);
+
+// One of the game's own texts about the switches, in the player's language; empty when there is none.
+std::u16string SwitchText(const uint8_t* base, uint32_t number);
 
 }  // namespace sf3tsoereborn::rules

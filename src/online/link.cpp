@@ -22,6 +22,7 @@ using State = LinkStatus::State;
 constexpr milliseconds kKnockEvery{250};
 constexpr milliseconds kPingEvery{500};
 constexpr milliseconds kSessionEvery{1000};
+constexpr milliseconds kSessionAgain{100};  // until the other side has said it arrived
 constexpr milliseconds kAskAddressEvery{500};     // until the first answer
 constexpr milliseconds kKeepAddressEvery{15000};  // then, so that the router keeps our place
 
@@ -44,7 +45,7 @@ class Every {
     next_ = now + time_;
     return true;
   }
-  void Soon() { next_ = {}; }
+  milliseconds Time() const { return time_; }
 
  private:
   milliseconds time_;
@@ -88,8 +89,14 @@ class Link::Run : public std::enable_shared_from_this<Run> {
 
   void SetSession(std::string packed) {
     const std::lock_guard lock(mutex_);
+    if (packed == session_) return;
     session_ = std::move(packed);
     session_changed_ = true;
+    peer_has_session_ = false;
+  }
+  bool PeerHasSession() const {
+    const std::lock_guard lock(mutex_);
+    return status_.state == State::kConnected && peer_has_session_;
   }
   std::string PeerSession() const {
     const std::lock_guard lock(mutex_);
@@ -244,6 +251,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     status_.reply_code.clear();
     peer_session_.clear();
     session_changed_ = true;
+    peer_has_session_ = false;
     heard_ = Clock::now();
     Say(State::kConnected, "Connected.");
   }
@@ -325,6 +333,10 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     switch (packet.type) {
       case Type::kSession:
         peer_session_.assign(packet.body.begin(), packet.body.end());
+        Send(peer_, Type::kSessionSeen, SessionSum(packet.body));
+        break;
+      case Type::kSessionSeen:
+        if (std::ranges::equal(packet.body, SessionSum(Bytes(session_)))) peer_has_session_ = true;
         break;
       case Type::kGame:
         SendPacket(inside_, packet.body, options_.game);
@@ -400,9 +412,15 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         Send(peer_, Packet::Type::kPing,
              std::array{uint8_t(time >> 24), uint8_t(time >> 16), uint8_t(time >> 8), uint8_t(time)});
       }
-      if (session_changed_) send_session_.Soon();
+      if (session_changed_ || (peer_has_session_ && send_session_.Time() == kSessionAgain)) {
+        send_session_ = Every(kSessionEvery);
+      }
       if (send_session_.Due(now)) {
         session_changed_ = false;
+        if (!peer_has_session_) {
+          send_session_ = Every(kSessionAgain);
+          send_session_.Due(now);
+        }
         if (session_.size() <= kMaxBody) Send(peer_, Packet::Type::kSession, Bytes(session_));
       }
       return;
@@ -445,7 +463,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   NetAddress stun_outside_, router_outside_, peer_;
   JoinCode shown_;
   std::string session_, peer_session_;
-  bool session_changed_ = false;
+  bool session_changed_ = false, peer_has_session_ = false;
   Clock::time_point heard_{}, joining_since_{};
   Every ask_address_{kAskAddressEvery}, knock_{kKnockEvery}, ping_{kPingEvery}, send_session_{kSessionEvery};
 };
@@ -504,6 +522,8 @@ void Link::SetSession(std::string packed) {
   session_ = std::move(packed);
   if (run_) run_->SetSession(session_);
 }
+
+bool Link::PeerHasSession() const { return run_ && run_->PeerHasSession(); }
 
 std::string Link::PeerSession() const { return run_ ? run_->PeerSession() : std::string(); }
 

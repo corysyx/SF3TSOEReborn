@@ -16,7 +16,7 @@ namespace sf3tsoereborn::online {
 
 // Two PCs only play together when this is the same on both. Raise it with every change that could make two builds run a
 // match differently or not understand each other: these packets, the match rules, anything that changes the fight.
-inline constexpr uint32_t kOnlineVersion = 3;  // 2: the host's match rules; 3: in character select too
+inline constexpr uint32_t kOnlineVersion = 4;  // 2: the host's match rules; 3: in character select too; 4: changed in the lobby
 
 struct Packet {
   enum class Type : uint8_t {
@@ -29,6 +29,7 @@ struct Packet {
     kPing,       // 4 bytes, to be sent back
     kPong,
     kBye,  // I'm leaving
+    kSessionSeen,  // 4 bytes: the checksum of the last kSession that arrived
   } type;
   std::span<const uint8_t> body;
 };
@@ -40,6 +41,9 @@ inline constexpr size_t kMaxBody = 1400;  // with the headers, still fits one in
 std::vector<uint8_t> WritePacket(uint64_t token, Packet::Type type, std::span<const uint8_t> body = {});
 // Nothing unless the packet is ours and carries this session's token. The body points into `bytes`.
 std::optional<Packet> ReadPacket(std::span<const uint8_t> bytes, uint64_t token);
+
+// Of a packed session, for kSessionSeen.
+std::array<uint8_t, 4> SessionSum(std::span<const uint8_t> session);
 
 struct Greeting {  // the body of Hello and Welcome
   uint32_t version = kOnlineVersion;

@@ -217,3 +217,19 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   tests; **not yet seen in a running game.**
 - 2026-12-27 (Track B): **`colour-edit` is merged into `online`**, at the user's request: from now on there's one version for both
   players. Without files in `data/colours/` the colours part does nothing. `kOnlineVersion` stays 3.
+- 2026-12-27 (Track A): **the host can change the dip switches in the online lobby: RT opens a menu.** The user asked for it. **Not
+  yet built into or run in the game.** `kOnlineVersion` is 4: both players need setup again.
+  - It's our own menu, drawn over the lobby (`src/lobby`), because the game's own screen (`dip.gfx`) replaces the lobby one. Same
+    layout, buttons, names and descriptions, and the game's font, read at start from `assets/zip/font.wad.zip`. In Japanese the
+    names are in English, as that font has no Japanese letters.
+  - Player matches only, host only. It changes this lobby's rules and not the saved switches. RT and LT do nothing in this lobby
+    otherwise (`matchLobby.gfx` uses them for replays only).
+  - No fight can start with different rules: `getReadyStatus` in `matchLobby.gfx` needs every player ready, and the menu opens only
+    while the host isn't, keeps the controller, and closes once the friend's PC has confirmed the change (new packet
+    `kSessionSeen`). The friend's game follows the session it joined every frame (`FollowHostRules`) and says so on screen.
+  - Hooks: `XamInputGetState` and `XamInputGetKeystrokeEx` (the controller), `0x82264070` and `0x82264210` (who is ready). The
+    lobby screen is at `0x82F0F4C8`; the descriptions are texts 302 to 349, listed at `0x82109DB8`.
+  - Checked: 13 host tests; a rehearsal of two programs with a join code and a pretend lobby, 30 changes in a row, also as two
+    copies on one PC, with address and thread checkers; the drawing on a picture of the real lobby; Windows compile check.
+  - Look for in the log: `[rules] the host opened the lobby menu`, `the change is done after ... ms`, and on the other PC
+    `[rules] the host changed the switches`. The `fight in mode 2` lines must still be the same on both.

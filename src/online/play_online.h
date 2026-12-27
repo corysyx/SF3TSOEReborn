@@ -28,6 +28,8 @@ std::optional<uint32_t> IpOf(uint64_t identity);
 std::optional<uint64_t> IdentityAt(uint32_t ip);
 // Our open session for the friend to find; nothing = closed.
 void OfferSession(const std::optional<HostedSession>& session);
+// The friend's PC has it, as last given.
+bool SessionArrived();
 // The friend's open session, while connected.
 std::optional<HostedSession> FriendSession();
 

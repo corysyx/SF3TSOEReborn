@@ -48,3 +48,7 @@ add_host_test(graphics_card_test graphics_card_test.cpp)
 
 # Fighter colours (Track B)
 add_host_test(colour_set_test colour_set_test.cpp ${REPO_SRC}/colours/colour_set.cpp)
+
+# The host's switch menu in the lobby (Track A)
+add_host_test(switch_menu_test switch_menu_test.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)
+add_host_test(game_font_test game_font_test.cpp ${REPO_SRC}/lobby/game_font.cpp)

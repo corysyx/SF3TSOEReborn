@@ -43,6 +43,11 @@ std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(
     return std::nullopt;
 }
 
+std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t*, uint32_t)
+{
+    return {};
+}
+
 #else
 
 namespace {
@@ -51,6 +56,23 @@ constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 train
 constexpr uint8_t kOnline = 2;
 
 }  // namespace
+
+std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t* base, uint32_t number)
+{
+    constexpr uint32_t kTexts = 0x82E3E870, kLanguage = 0x82E2F4A4;  // one table for each language
+    constexpr uint32_t kEntry = 28;  // a wide string: text or its address, then length at 16 and room at 20
+    const auto read = [base](uint32_t at) {
+        return uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    };
+    const uint32_t language = read(kLanguage);
+    const uint32_t table = language < 6 ? read(kTexts + 4 * language) : 0;
+    if (!table || number >= 500) return {};
+    const uint32_t entry = table + kEntry * number;
+    const uint32_t length = std::min(read(entry + 16), 200u), text = read(entry + 20) < 8 ? entry : read(entry);
+    std::u16string out;
+    for (uint32_t i = 0; i < length; ++i) out += char16_t(base[text + 2 * i] << 8 | base[text + 2 * i + 1]);
+    return out;
+}
 
 REX_EXTERN(sub_8222A5F8);  // the list of signed-in players
 REX_EXTERN(sub_8222B5B0);  // (list, player number): that player's saved data, or 0
@@ -122,7 +144,7 @@ REX_EXTERN(__imp__sub_8228C6B0);
 
 REX_HOOK_RAW(sub_8228C6B0)
 {
-    constexpr uint32_t kMenuTexts = 0x82E3E888, kSwitchTexts = 0x82E3E870;  // one table for each language
+    constexpr uint32_t kMenuTexts = 0x82E3E888;  // one table for each language
     constexpr uint32_t kLanguage = 0x82E2F4A4;
     constexpr uint32_t kNames = 0x82109CA0;  // 48 numbers in the switch table, in menu order
     constexpr uint32_t kKinds = 0x82109B88;  // 0: off, on. 1: 1 to 4. 2: 2 or 3
@@ -140,16 +162,9 @@ REX_HOOK_RAW(sub_8228C6B0)
     const auto online = OnlineRules();
     const uint32_t language = read(kLanguage);
     const uint32_t menu = language < 6 ? read(kMenuTexts + 4 * language) : 0;
-    const uint32_t switches = language < 6 ? read(kSwitchTexts + 4 * language) : 0;
-    if (!online || Changed(*online).empty() || !menu || !switches) return __imp__sub_8228C6B0(ctx, base);
+    if (!online || Changed(*online).empty() || !menu) return __imp__sub_8228C6B0(ctx, base);
 
-    const auto words = [&](uint32_t number) {
-        const uint32_t entry = switches + kEntry * number;
-        const uint32_t length = std::min(read(entry + 16), 60u), text = read(entry + 20) < 8 ? entry : read(entry);
-        std::u16string out;
-        for (uint32_t i = 0; i < length; ++i) out += char16_t(base[text + 2 * i] << 8 | base[text + 2 * i + 1]);
-        return out;
-    };
+    const auto words = [base](uint32_t number) { return SwitchText(base, number); };
     const std::u16string line = ToLobbyLine(
         *online, kMost, [&](size_t i) { return words(read(kNames + 4 * uint32_t(i))); },
         [&](size_t i, uint8_t value) {

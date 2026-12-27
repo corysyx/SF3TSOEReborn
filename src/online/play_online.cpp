@@ -131,6 +131,11 @@ void OfferSession(const std::optional<HostedSession>& session) {
   TheLink().SetSession(session ? PackSession(*session) : std::string());
 }
 
+bool SessionArrived() {
+  const std::lock_guard lock(g_mutex);
+  return TheLink().PeerHasSession();
+}
+
 std::optional<HostedSession> FriendSession() {
   std::string packed;
   {

@@ -45,11 +45,20 @@ std::optional<Packet> ReadPacket(std::span<const uint8_t> bytes, uint64_t token)
     case Packet::Type::kBye: right = body.empty(); break;
     case Packet::Type::kSession: right = true; break;
     case Packet::Type::kGame: right = !body.empty(); break;
+    case Packet::Type::kSessionSeen:
     case Packet::Type::kPing:
     case Packet::Type::kPong: right = body.size() == 4; break;
   }
   if (!right) return std::nullopt;
   return Packet{type, body};
+}
+
+std::array<uint8_t, 4> SessionSum(std::span<const uint8_t> session) {
+  uint32_t sum = 2166136261u;  // FNV-1a
+  for (const uint8_t byte : session) sum = (sum ^ byte) * 16777619u;
+  std::array<uint8_t, 4> bytes{};
+  Put(bytes, 0, sum, 4);
+  return bytes;
 }
 
 std::array<uint8_t, 12> WriteGreeting(const Greeting& greeting) {

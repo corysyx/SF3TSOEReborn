@@ -84,7 +84,7 @@ class Sessions {
     properties_[id] = value;
     if (hosted_) hosted_->properties[id] = value;
   }
-  // The host's dip switches go with the session, fixed from this moment. A friend can't find the session without also
+  // The host's dip switches go with the session; only the lobby's menu changes them after this. A friend can't find the session without also
   // getting them, so both PCs always have the same rules. Player matches only: ranked ones keep the arcade rules.
   void Host(const HostRequest& request, const std::optional<rules::RuleBytes>& chosen, uint8_t* base) {
     const std::lock_guard lock(mutex_);
@@ -103,18 +103,19 @@ class Sessions {
     Publish();
     REXLOG_INFO("[online] hosting a session for {} players", hosted_->public_slots + hosted_->private_slots);
   }
-  // Takes on the rules of the session the game is joining, as they were when its search found it.
+  // Takes on the rules of the session the game is joining.
   void Join(const SessionInfo& info) {
-    std::vector<HostedSession> known;
+    const auto same = [&](const HostedSession& session) { return session.info == info; };
+    std::vector<HostedSession> known = List();  // the host may have changed something since the search
+    auto session = std::find_if(known.begin(), known.end(), same);
     {
       const std::lock_guard lock(mutex_);
-      known = found_;
-    }
-    const auto same = [&](const HostedSession& session) { return session.info == info; };
-    auto session = std::find_if(known.begin(), known.end(), same);
-    if (session == known.end()) {
-      known = List();
-      session = std::find_if(known.begin(), known.end(), same);
+      joined_ = info;
+      if (session == known.end()) {
+        known = found_;
+        session = std::find_if(known.begin(), known.end(), same);
+      }
+      joined_rules_ = session == known.end() ? std::string() : session->rules;
     }
     if (session == known.end()) {
       REXLOG_WARN("[rules] joining a match that no search found; using the arcade rules");
@@ -136,8 +137,40 @@ class Sessions {
     Publish();
     REXLOG_INFO("[online] our session now has {} players", hosted_->filled);
   }
+  std::optional<rules::RuleBytes> Rules() {
+    const std::lock_guard lock(mutex_);
+    if (!hosted_ || !PlayerMatch()) return std::nullopt;
+    return chosen_.value_or(rules::DefaultRules());
+  }
+  void ChangeRules(const rules::RuleBytes& changed) {
+    const std::lock_guard lock(mutex_);
+    if (!hosted_) return;
+    chosen_ = changed;
+    if (UseChosenRules()) Publish();
+  }
+  // The host can change the rules while we're in the lobby. The session itself stays the same one.
+  bool Follow() {
+    std::optional<SessionInfo> joined;
+    {
+      const std::lock_guard lock(mutex_);
+      joined = joined_;
+    }
+    if (!joined) return false;
+    for (const HostedSession& session : List()) {
+      if (session.info != *joined) continue;
+      const std::lock_guard lock(mutex_);
+      const auto rules = rules::FromText(session.rules);
+      if (joined_ != joined || session.rules == joined_rules_ || !rules) return false;
+      joined_rules_ = session.rules;
+      rules::SetOnlineRules(rules);
+      REXLOG_INFO("[rules] the host changed the switches: {}", session.rules.empty() ? "none" : session.rules);
+      return true;
+    }
+    return false;
+  }
   void Close() {
     const std::lock_guard lock(mutex_);
+    joined_.reset();
     if (!hosted_) return;
     hosted_.reset();
     OfferSession(std::nullopt);
@@ -157,11 +190,13 @@ class Sessions {
   }
 
  private:
+  bool PlayerMatch() const {
+    const auto type = hosted_->contexts.find(kGameTypeContext);
+    return type != hosted_->contexts.end() && type->second == 1;
+  }
   // Gives our session the chosen rules when it's a player match, and none otherwise. True when that changed something.
   bool UseChosenRules() {
-    const auto type = hosted_->contexts.find(kGameTypeContext);
-    const bool player_match = type != hosted_->contexts.end() && type->second == 1;
-    const std::string text = player_match && chosen_ ? rules::ToText(*chosen_) : std::string();
+    const std::string text = PlayerMatch() && chosen_ ? rules::ToText(*chosen_) : std::string();
     if (text == hosted_->rules) return false;
     hosted_->rules = text;
     rules::SetOnlineRules(rules::FromText(text));
@@ -183,6 +218,8 @@ class Sessions {
   std::optional<HostedSession> hosted_;
   std::optional<rules::RuleBytes> chosen_;  // the dip switches when hosted_ was made
   std::vector<HostedSession> found_;  // by the last search
+  std::optional<SessionInfo> joined_;  // the match we joined
+  std::string joined_rules_;
   std::optional<SessionFolder> folder_;
 };
 
@@ -400,6 +437,11 @@ void Succeed(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 0; }
 void ConnectStatus(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 2; }  // XNET_CONNECT_STATUS_CONNECTED
 
 void TickSessions() { TheSessions().Tick(); }
+
+std::optional<rules::RuleBytes> HostedRules() { return TheSessions().Rules(); }
+void ChangeHostedRules(const rules::RuleBytes& changed) { TheSessions().ChangeRules(changed); }
+bool FriendHasSession() { return SessionArrived(); }
+bool FollowHostRules() { return TheSessions().Follow(); }
 
 // ---- Packets ----
 
