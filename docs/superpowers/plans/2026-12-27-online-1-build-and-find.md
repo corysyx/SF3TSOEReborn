@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Get the unchanged game running on both PCs, record every Xbox Live call it makes, and find where one dip switch lives in memory.
+**Goal:** Get the unchanged game running on both PCs, record every Xbox Live call it makes, and change one dip switch in a real match.
 
-**Architecture:** Two tracks that share no files. Track A (online) adds a call log to the game, made by replacing the toolkit's Xbox Live functions from the game's own code. Track B (dip switches) adds a memory snapshot button and a script that compares snapshots. Sessions, joining and rule syncing get their own plans, written from what these two tracks find.
+**Architecture:** Two tracks that share no files. Track A (online) adds a call log to the game, made by replacing the toolkit's Xbox Live functions from the game's own code. Track B (dip switches) adds the list of rules and puts chosen rules into a match. Sessions, joining and rule syncing get their own plans, written from what these two tracks find.
 
 **Tech Stack:** C++23, CMake 3.25+, Ninja, Clang 18+, ReXGlue SDK `sf3-latest-nightly-20261031-c1cf3fa5`, Python 3.10+ (standard library only).
 
@@ -14,7 +14,7 @@
 
 - Base branch is `online`, started from upstream `dev` (v0.2.0-beta). Build with the title update (`--tu`).
 - Title ID `58410B16`; title update `tu00000003_00000000`, media ID `6981678F`.
-- Never commit game files, `assets/`, `generated/`, memory snapshots or a built game. This repository is public.
+- Never commit game files, `assets/`, `generated/` or a built game. This repository is public.
 - No code from 3SX (AGPL). Code taken from Dwreckgg/doa4-online (MIT) keeps its notice in `THIRD_PARTY_NOTICES.md`.
 - Never connect to Dwreckgg's live server.
 - With the new settings off, the game behaves exactly as it does upstream.
@@ -24,8 +24,8 @@
 - The same call every frame: the log must not grow without limit (Task 2).
 - A log folder that can't be written: the game still starts, with one warning (Task 3).
 - An unknown Xbox Live message: logged by number, never dropped (Task 2).
-- Snapshots of different sizes: a clear error, not a wrong answer (Task 5).
-- A switch changed back to its first value: only addresses that also changed back are kept (Task 5).
+- Rules with a value out of range, or an unused byte changed: refused (Task 5).
+- Rules left on after leaving online: offline matches must not change (Task 7).
 
 ## Files
 
@@ -33,10 +33,10 @@
 |------|-----|-------|
 | `src/online/live_log.h`, `.cpp` | Turn a call into a log line and fold repeats. No toolkit or Windows code | A |
 | `src/online/live_intercept.cpp` | Replace the Live functions, call the originals, write the log | A |
-| `src/rules/mem_snapshot.h`, `.cpp` | Save the game's writable memory to a file | B |
-| `scripts/mem_diff.py` | Compare snapshots | B |
+| `src/rules/match_rules.h`, `.cpp` | The 48 switches, defaults, checks and checksum. No toolkit code | B |
+| `src/rules/rules_hook.cpp` | Put chosen rules into a match | B |
 | `tests/host/CMakeLists.txt`, `tests/host/live_log_test.cpp` | Tests that need no game files | A |
-| `tests/test_mem_diff.py` | Tests that need no game files | B |
+| `tests/host/match_rules_test.cpp` | Tests that need no game files | B |
 
 ---
 
@@ -91,10 +91,10 @@ CHECK(f.Add("d").empty());
 - Consumes: `FormatCall`, `XgiMessageName`, `CallFolder` from Task 2.
 - Produces: `PPCFunc* OriginalImport(const char* name);` and the setting `online_log_calls` (bool, default `false`).
 
-- [ ] **Step 1: Prove the idea with one function.** Replace `__imp__XMsgStartIORequestEx` with `REX_HOOK_RAW`, as `src/xbox_live.cpp` replaces `XamUserGetSigninState`. `OriginalImport` finds the toolkit's own copy with `GetProcAddress` on the loaded `rexruntime` library (Windows) or `dlsym(RTLD_NEXT, name)` (Linux).
+- [ ] **Step 1: Prove the idea with one function.** Replace `__imp__XMsgStartIORequest` with `REX_HOOK_RAW`, as `src/xbox_live.cpp` replaces `XamUserGetSigninState`. `OriginalImport` finds the toolkit's own copy with `GetProcAddress` on the loaded `rexruntime` library (Windows) or `dlsym(RTLD_NEXT, name)` (Linux).
 - [ ] **Step 2:** Build, run, and open the online menu. Expected: the original is found and its call count goes up.
 - [ ] **Decision:** if the original can't be found, stop. Port the `live_hooks` table from Dwreckgg's toolkit fork into our own fork of the toolkit instead, and update this plan.
-- [ ] **Step 3:** Cover the rest the same way: `XMsgInProcessCall`, `XMsgStartIORequest`, `XMsgCancelIORequest`, `XamUserGetXUID`, `XamUserGetName`, `XamSessionCreateHandle`, `XamSessionRefObjByHandle`, `XNotifyGetNext`, and `NetDll_` + `XNetStartup`, `XNetGetTitleXnAddr`, `XNetXnAddrToInAddr`, `XNetInAddrToXnAddr`, `XNetRegisterKey`, `XNetUnregisterKey`, `XNetCreateKey`, `XNetConnect`, `XNetGetConnectStatus`, `XNetQosListen`, `XNetQosLookup`, `XNetQosRelease`, `XNetGetEthernetLinkStatus`, `socket`, `bind`, `sendto`, `recvfrom`, `WSASendTo`, `WSARecvFrom`, `closesocket`. Also log calls to the three functions already replaced in `src/xbox_live.cpp`.
+- [ ] **Step 3:** Cover the rest the same way: `XMsgInProcessCall`, `XMsgCancelIORequest`, `XamUserGetXUID`, `XamUserGetName`, `XamSessionCreateHandle`, `XamSessionRefObjByHandle`, `XNotifyGetNext`, and `NetDll_` + `XNetStartup`, `XNetGetTitleXnAddr`, `XNetXnAddrToInAddr`, `XNetInAddrToXnAddr`, `XNetRegisterKey`, `XNetUnregisterKey`, `XNetCreateKey`, `XNetConnect`, `XNetGetConnectStatus`, `XNetQosListen`, `XNetQosLookup`, `XNetQosRelease`, `XNetGetEthernetLinkStatus`, `socket`, `bind`, `sendto`, `recvfrom`, `WSASendTo`, `WSARecvFrom`, `closesocket`. Also log calls to the three functions already replaced in `src/xbox_live.cpp`.
 - [ ] **Step 4:** Write the log to `logs/live_calls.log`, 20,000 lines at most. If it can't be opened, write one warning to the normal log and carry on.
 - [ ] **Step 5:** Run with `online_log_calls = false`. Expected: no log file, and an offline match plays as in Task 1.
 - [ ] **Step 6:** Commit: `feat(online): log the game's Xbox Live calls`.
@@ -108,59 +108,55 @@ CHECK(f.Add("d").empty());
 - [ ] **Step 3:** Mark each call: works, must be answered, or not needed for a two-player match.
 - [ ] **Step 4:** Commit. This file is the input for Part 2, "two copies on one PC".
 
-### Task 5: Compare memory snapshots (Track B, needs no game files)
+> Tasks 5 to 7 replace the memory search first planned here. The switches were found by reading the game file; see
+> `docs/online/dip-switches.md`.
 
-**Files:** Create `scripts/mem_diff.py`, `tests/test_mem_diff.py`
+### Task 5: Rules data (Track B, needs no game files)
 
-**Interfaces:**
-- Snapshot file format: 8 bytes `SF3SNAP1`, then for each region a big-endian `u32` address, a big-endian `u32` length, and that many bytes.
-- Produces: `load_snapshot(path) -> dict[int, bytes]` and `find_toggles(snaps: list[dict[int, bytes]], states: list[int]) -> list[tuple[int, dict[int, int]]]`, giving an address and the byte seen for each state.
+**Files:** Create `src/rules/match_rules.h`, `src/rules/match_rules.cpp`, `tests/host/match_rules_test.cpp`. Add the test to `tests/host/CMakeLists.txt` (create that file if Track A hasn't yet).
+
+**Interfaces:** in namespace `sf3tsoereborn::rules`:
+- `using RuleBytes = std::array<uint8_t, 72>;`
+- `struct Switch { uint8_t byte; const char* name; uint8_t def; uint8_t max; };` and `std::span<const Switch> Switches();` (48 entries)
+- `const RuleBytes& DefaultRules();`
+- `bool IsValid(const RuleBytes& r);` every listed switch is within 0 to `max`, every other byte is the default
+- `uint32_t Checksum(const RuleBytes& r);` CRC-32
+- `std::vector<const Switch*> Changed(const RuleBytes& r);`
 
 - [ ] **Step 1: Write the failing tests**
 
-```python
-A = {0x1000: bytes([5, 1, 9])}
-B = {0x1000: bytes([6, 0, 9])}
-C = {0x1000: bytes([7, 1, 9])}
-
-def test_keeps_only_bytes_that_follow_the_switch(self):
-    self.assertEqual(find_toggles([A, B, C], [1, 0, 1]), [(0x1001, {1: 1, 0: 0})])
-
-def test_rejects_different_layouts(self):
-    with self.assertRaisesRegex(ValueError, "different memory layout"):
-        find_toggles([A, {0x1000: b"\x00"}], [1, 0])
-
-def test_needs_both_states(self):
-    with self.assertRaisesRegex(ValueError, "at least two states"):
-        find_toggles([A, C], [1, 1])
+```cpp
+CHECK(Switches().size() == 48);
+CHECK(DefaultRules()[0] == 1);                 // ground parry on
+CHECK(IsValid(DefaultRules()));
+CHECK(Changed(DefaultRules()).empty());
+RuleBytes r = DefaultRules(); r[0] = 0;
+CHECK(IsValid(r));
+CHECK(Changed(r).size() == 1 && std::string_view(Changed(r)[0]->name) == "Ground parry");
+CHECK(Checksum(r) != Checksum(DefaultRules()));
+r[0] = 9;  CHECK(!IsValid(r));                 // out of range
+r = DefaultRules(); r[70] ^= 1; CHECK(!IsValid(r));  // unused byte changed
 ```
 
-- [ ] **Step 2:** Run `python -m unittest tests.test_mem_diff -v`. Expected: import error.
-- [ ] **Step 3:** Implement both functions, and a command line: `python scripts/mem_diff.py on1.snap=1 off1.snap=0 on2.snap=1`. Print the count, then the first 200 addresses in hex.
-- [ ] **Step 4:** Run the command from Step 2. Expected: `OK`.
-- [ ] **Step 5:** Commit: `feat(rules): compare memory snapshots`.
+- [ ] **Step 2:** Run `cmake -S tests/host -B out/host -G Ninja && cmake --build out/host && ctest --test-dir out/host --output-on-failure`. Expected: build fails, header not found.
+- [ ] **Step 3:** Implement, using the byte, name and default columns in `docs/online/dip-switches.md`. `max` is 1, or 3 for parry input time, red parry input time, guard distance and EX move energy.
+- [ ] **Step 4:** Run Step 2 again. Expected: `100% tests passed`. Commit: `feat(rules): dip switch data`.
 
-### Task 6: Snapshot button (Track B, needs Task 1)
+### Task 6: Find the addresses in the title update version (Track B, needs `default.xexp`)
 
-**Files:** Create `src/rules/mem_snapshot.h`, `src/rules/mem_snapshot.cpp`. Modify `src/settings.cpp` (Advanced section), `CMakeLists.txt`, `.gitignore` (add `*.snap`).
+- [ ] **Step 1:** Apply `default.xexp` to `default.xex` and find each function in the address table again, by matching its instructions and the default rules bytes.
+- [ ] **Step 2:** Add a title update column to the address table in `docs/online/dip-switches.md`. Commit.
 
-**Interfaces:**
-- Produces: `bool SaveSnapshot(const std::filesystem::path& file, std::string* error);`
+### Task 7: Change a rule in a real match (Track B, needs Tasks 1, 5 and 6)
 
-- [ ] **Step 1:** Save the game image's writable sections and its committed heap pages, in the Task 5 format.
-- [ ] **Step 2:** Add an F4 Advanced button, **Save memory snapshot**, that writes `snapshots/<number>.snap` and shows the file name or the error.
-- [ ] **Step 3:** Take two snapshots without touching anything and load them with `load_snapshot`. Expected: both load with the same regions.
-- [ ] **Step 4:** Commit: `feat(rules): save memory snapshots`.
+**Files:** Create `src/rules/rules_hook.cpp`. Modify `CMakeLists.txt`.
 
-### Task 7: Find ground parry (Track B, needs Tasks 5 and 6)
+**Interfaces:** `void SetRulesOverride(std::optional<RuleBytes> r);` and a test setting `rules_test_ground_parry_off` (bool, default `false`).
 
-**Files:** Create `docs/online/dip-switches.md`
-
-- [ ] **Step 1:** In the dip switch menu, save snapshots with ground parry on, off, on, off. Compare all four.
-- [ ] **Step 2:** Repeat after a restart and keep the addresses found both times.
-- [ ] **Step 3:** Change ground parry once more and check the remaining addresses follow it.
-- [ ] **Step 4:** Repeat with guard and forward dash. Settings close together point to one block; write down its start, its order and the values.
-- [ ] **Step 5:** Commit. This file is the input for the match rules plan.
+- [ ] **Step 1:** Hook the "applies a rule set" function. With an override set and valid, copy it over the guest's 72 bytes, then call the original. With none set, only call the original.
+- [ ] **Step 2:** Turn the test setting on and play offline Versus. Expected: ground parry doesn't work, and air parry still does.
+- [ ] **Step 3:** Turn it off. Expected: the game is unchanged.
+- [ ] **Step 4:** Check the remaining switches one at a time and record each result in `docs/online/dip-switches.md`. Commit.
 
 ---
 
@@ -170,4 +166,4 @@ def test_needs_both_states(self):
 |------|-------|
 | 2. Two copies on one PC finish a match | Task 4's list of calls |
 | 3. Join codes and playing over the internet | Part 2 |
-| 4. Match rules: screen, Accept, sync, checksum | Task 7's addresses, and Part 2 |
+| 4. Match rules: screen, Accept, sync, checksum | Task 7, and Part 2 |
