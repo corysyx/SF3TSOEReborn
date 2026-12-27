@@ -14,6 +14,7 @@ import sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 XEX_PATH = os.path.join(ROOT, "assets", "default.xex")
 FALLBACK_ICON_PATH = os.path.join(ROOT, "assets", "Gameicon.png")
+PROJECT_ICON_PATH = os.path.join(ROOT, "resources", "icon.png")
 OUT_PATH = os.path.join(ROOT, "src", "icon.generated.h")
 OUT_ICO_PATH = os.path.join(ROOT, "src", "icon.generated.ico")
 
@@ -304,12 +305,12 @@ def load_icon_png():
     except RuntimeError as exc:
         if "unsupported XEX compression type" not in str(exc):
             raise
-        if not os.path.exists(FALLBACK_ICON_PATH):
-            raise RuntimeError(
-                f"{exc}; fallback icon not found at {os.path.relpath(FALLBACK_ICON_PATH, ROOT)}"
-            ) from exc
-        with open(FALLBACK_ICON_PATH, "rb") as f:
-            return f.read(), f"loaded fallback {os.path.relpath(FALLBACK_ICON_PATH, ROOT)} ({exc})"
+        # assets/Gameicon.png if the player has one, else the project's own icon.
+        path = next((p for p in (FALLBACK_ICON_PATH, PROJECT_ICON_PATH) if os.path.exists(p)), None)
+        if path is None:
+            raise RuntimeError(f"{exc}; no fallback icon found") from exc
+        with open(path, "rb") as f:
+            return f.read(), f"loaded fallback {os.path.relpath(path, ROOT)} ({exc})"
 
 def write_ico(png_data, out_path):
     """Wraps the PNG in a minimal single-image .ico container so it can be
