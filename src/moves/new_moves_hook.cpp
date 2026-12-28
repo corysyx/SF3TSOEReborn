@@ -52,7 +52,7 @@ void Choose(uint8_t* base)
         const auto i = size_t(player);
         fighters[i] = base[kFighterOf + i];
         const auto custom = g_allowed ? moves::ChosenBy(base, player) : moves::Custom{};
-        wanted[i] = custom.added;
+        wanted[i] = fighters[i] == moves::kAkuma ? 0 : custom.added;  // his are only in the plan
         if (auto plan = moves::PlanOf(fighters[i], custom); plan != g_plans[i]) {
             g_plans[i] = std::move(plan);
             REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], g_plans[i].off);

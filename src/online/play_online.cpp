@@ -17,6 +17,7 @@
 #include "live_player.h"
 #include "meeting_place.h"
 #include "router.h"
+#include "../colours/pack_looks.h"
 #include "../moves/move_screen.h"
 
 REXCVAR_DEFINE_STRING(online_server, "https://sf3-online.syxofficial.workers.dev", "Online",
@@ -104,6 +105,7 @@ LinkOptions Options() {
   options.port = uint16_t(options.port + ThisPlayer() - 1);
   options.open_port = &OpenRouterPort;
   options.moves = moves::PackedCustoms();
+  options.packs = uint8_t(colours::PacksHere());
   return options;
 }
 
@@ -367,6 +369,13 @@ std::optional<TwoMoves> SharedMoves() {
   auto both = TheLink().Moves();
   if (!both) return std::nullopt;
   return TwoMoves{std::move(both->first), std::move(both->second)};
+}
+
+std::optional<TwoPacks> SharedPacks() {
+  const std::lock_guard lock(g_mutex);
+  const auto both = TheLink().Packs();
+  if (!both) return std::nullopt;
+  return TwoPacks{both->first, both->second};
 }
 
 }  // namespace sf3tsoereborn::online

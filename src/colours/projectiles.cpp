@@ -187,7 +187,7 @@ std::string PackLook(const SentLook& look)
             PackColours(colours == look.swaps.colours.end() ? std::map<int, Colour>{} : colours->second));
     }
     for (const auto& [row, colours] : look.effects)
-        if (row >= kFirstEffect && IsRow(row) && !colours.empty()) add(char(row) + PackColours(colours));
+        if (IsEffectRow(row) && IsRow(row) && !colours.empty()) add(char(row) + PackColours(colours));
     return packed;
 }
 
@@ -195,7 +195,7 @@ std::optional<SentLook> UnpackLook(std::string_view packed)
 {
     if (packed.size() < 2 || packed.size() > kMostSent || packed[0] != kLookMessage) return std::nullopt;
     SentLook look{uint8_t(packed[1]), {}, {}};
-    if (look.fighter < 1 || look.fighter >= kFighters) return std::nullopt;
+    if (look.fighter < 0 || look.fighter >= kFighters) return std::nullopt;
     packed.remove_prefix(2);
     const auto take = [&] {
         const int value = uint8_t(packed.front());
@@ -206,7 +206,7 @@ std::optional<SentLook> UnpackLook(std::string_view packed)
         const int what = take();
         if (what < kFirstSentSwap) {
             auto colours = TakeColours(packed);
-            if (!colours || colours->empty() || what < kFirstEffect || !IsRow(what) || !look.effects.emplace(what, std::move(*colours)).second) return std::nullopt;
+            if (!colours || colours->empty() || !IsEffectRow(what) || !IsRow(what) || !look.effects.emplace(what, std::move(*colours)).second) return std::nullopt;
             continue;
         }
         if (packed.size() < 2) return std::nullopt;
@@ -249,16 +249,18 @@ std::optional<ButtonSwaps> SwapsFromText(std::string_view text, int fighter, std
     int button = -1;   // -1: from before the buttons had their own; it's for all of them
     const auto keep = [&] {
         if (button >= 0) all[size_t(button)] = swaps;
-        else all.fill(swaps);
+        else std::fill_n(all.begin(), kLooksEach, swaps);  // there were no packs then
         swaps = {};
     };
     const auto thrown_all = AllThrown();
     const auto looks = ProjectileLooks();
     const auto read = [&](std::string_view line) {
         if (line.starts_with("outfit ")) {
-            if (line.size() != 8 || line[7] < '0' || line[7] >= '0' + kButtons) return false;
+            int which = -1;
+            const auto [end, error] = std::from_chars(line.data() + 7, line.data() + line.size(), which);
+            if (error != std::errc() || end != line.data() + line.size() || which < 0 || which >= kLooks) return false;
             keep();
-            button = line[7] - '0';
+            button = which;
             return true;
         }
         const size_t equals = line.find(" = ");

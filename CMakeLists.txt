@@ -88,6 +88,10 @@ set(SF3TSOEREBORN_SOURCES
     src/colours/fighter_picture.cpp
     src/colours/life_bars.cpp
     src/colours/menu_row.cpp
+    src/colours/pack_looks.cpp
+    src/colours/pick_look.cpp
+    src/colours/pick_look_draw.cpp
+    src/colours/pick_look_hook.cpp
     src/colours/projectile_hook.cpp
     src/colours/projectiles.cpp
     src/colours/tints.cpp

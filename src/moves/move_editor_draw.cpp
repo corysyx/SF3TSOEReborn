@@ -67,10 +67,10 @@ void Motion(Canvas& canvas, float right, float y, const char* motion, ImU32 colo
 
 void DrawFighters(Canvas& canvas, const MoveEditor& editor, bool lit)
 {
-    constexpr float kStep = 25.6f;
+    constexpr float kStep = 24.4f;
     Panel(canvas, 60, kTop, 320, kBottom, lit);
-    for (int i = 1; i < kFighterCount; ++i) {
-        const float y = 149 + kStep * float(i - 1);
+    for (int i = 0; i < kFighterCount; ++i) {
+        const float y = 149 + kStep * float(i);
         const bool at = i == editor.Fighter();
         if (at && lit) Bar(canvas, 60, 320, y, 25);
         else if (at) canvas.Box(61, y - 12.5f, 319, y + 12.5f, kBlack, kBlack);
@@ -187,7 +187,7 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
         const Move& move = *rows[i];
         if (int(move.kind) != last) {
             last = move.kind;
-            canvas.Text(80, y, 15, kDim, kKinds[last]);
+            canvas.Text(80, y, 15, kDim, move.kind == Move::kEffect && editor.Fighter() == kAkuma ? "EX MOVES" : kKinds[last]);
             y += step * 0.8f;
         }
         const bool at = int(i) == editor.Row(), has = Has(editor.Now(), move);
@@ -197,7 +197,7 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
         if (at) Bar(canvas, 60, 820, y, step);
         canvas.Text(90, y, 21, colour, move.name);
         Motion(canvas, 690, y, MotionOf(editor.Fighter(), editor.Now(), move).c_str(), !at && has && !own ? kChanged : colour);
-        canvas.Text(804, y, 17, others || move.choice ? kChanged : has ? kText : kOff, others ? OwnerName(editor, move) : move.choice ? "ADDED" : has ? "ON" : "TAKEN OFF", 1);
+        canvas.Text(804, y, 17, has && (others || move.choice) ? kChanged : has ? kText : kOff, others ? OwnerName(editor, move) : move.kind == Move::kEffect ? (has ? "ON" : "OFF") : move.choice ? "ADDED" : has ? "ON" : "TAKEN OFF", 1);
         y += step;
     }
     if (editor.OnAdd()) Bar(canvas, 60, 820, y, step);
@@ -207,10 +207,11 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
     const bool has = move && Has(editor.Now(), *move);
     canvas.Text(1030, 584, 22, kSelected, move ? move->name : "ADD A MOVE", 0.5f);
     const bool changed = has && (DonorOf(editor.Fighter(), editor.Now(), *move) || !HasOwnInput(editor.Fighter(), editor.Now(), *move));
-    if (move) canvas.Text(1030, 612, 18, move->choice || changed ? kChanged : has ? kDim : kOff, move->choice ? "ADDED" : changed ? "CHANGED" : has ? "ORIGINAL MOVE" : "TAKEN OFF", 0.5f);
+    if (move) canvas.Text(1030, 612, 18, has && (move->choice || changed) ? kChanged : has ? kDim : kOff, move->kind == Move::kEffect ? (has ? "ON" : "OFF") : move->choice ? "ADDED" : changed ? "CHANGED" : has ? "ORIGINAL MOVE" : "TAKEN OFF", 0.5f);
     const std::string owner = has ? OwnerName(editor, *move) : "";
+    if (move && move->kind == Move::kEffect) canvas.Text(1030, 638, 17, kText, move->from, 0.5f);
     if (!owner.empty()) canvas.Text(1030, 638, 17, kText, owner + " VERSION:   " + AboutVersion(editor.Fighter(), editor.Now(), *move), 0.5f);
-    float x = canvas.Button(60, 660, "A", kGreen, editor.OnAdd() ? "SEE WHAT THERE IS" : has ? "TAKE IT OFF" : "PUT IT BACK", kSelected);
+    float x = canvas.Button(60, 660, "A", kGreen, editor.OnAdd() ? "SEE WHAT THERE IS" : move->kind == Move::kEffect ? (has ? "TURN IT OFF" : "TURN IT ON") : has ? "TAKE IT OFF" : "PUT IT BACK", kSelected);
     if (has && CanMove(editor.Fighter(), *move)) x = canvas.Button(x, 660, "X", kBlue, "CHANGE INPUT");
     if (!owner.empty()) canvas.Button(x, 660, "Y", kYellow, "OTHER VERSION");
     x = canvas.Button(60, 694, "B", kRed, "SAVE AND GO BACK");
@@ -260,7 +261,7 @@ void DrawAdd(Canvas& canvas, const MoveEditor& editor)
     Panel(canvas, 60, kTop, 820, kBottom, true);
     const auto rows = editor.New();
     if (rows.empty()) {
-        const bool any = std::ranges::any_of(MovesOf(editor.Fighter()), [](const Move& move) { return move.choice != 0; });
+        const bool any = std::ranges::any_of(MovesOf(editor.Fighter()), [](const Move& move) { return move.choice != 0 && move.kind != Move::kEffect; });
         canvas.Text(440, 360, 26, kText, any ? "EVERY NEW MOVE IS IN ALREADY" : "NO NEW MOVES FOR THIS FIGHTER YET", 0.5f);
         if (!any) canvas.Text(440, 396, 18, kDim, "RYU, KEN AND SEAN HAVE THE FIRST ONES", 0.5f);
     }
@@ -269,7 +270,7 @@ void DrawAdd(Canvas& canvas, const MoveEditor& editor)
         const bool at = int(i) == editor.Row();
         if (at) Bar(canvas, 60, 820, y, 68);
         canvas.Text(92, y - 13, 25, at ? kSelected : kText, rows[i]->name);
-        canvas.Text(92, y + 15, 16, kDim, std::string(rows[i]->kind == Move::kEffect ? "FOR:  " : "FROM:  ") + rows[i]->from);
+        canvas.Text(92, y + 15, 16, kDim, std::string("FROM:  ") + rows[i]->from);
         Motion(canvas, 804, y, rows[i]->motion, at ? kSelected : kText);
     }
     if (const Move* const move = editor.Shown()) canvas.Text(1030, 584, 22, kSelected, move->name, 0.5f);

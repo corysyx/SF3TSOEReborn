@@ -24,7 +24,7 @@ struct Move {
     std::span<const Shot> shots;
 };
 inline constexpr int kFighterCount = 20;
-std::span<const Move> MovesOf(int fighter);  // by the game's number; none for Gill
+std::span<const Move> MovesOf(int fighter);  // by the game's number
 
 struct Custom {
     bool used = false;
@@ -75,6 +75,7 @@ inline constexpr int kVersions = 4;
 std::optional<Version> VersionOf(int fighter, int place);
 int OwnerOf(int fighter, const Custom& custom, const Move& move);  // whose it is now, by the game's number, or 0 when there's only one
 int DonorOf(int fighter, const Custom& custom, const Move& move);  // the same, but 0 as well when it's his own
+int ExOf(int fighter, const Custom& custom, const Move& move);  // Akuma's: whose EX move it has with two buttons, or 0 for none
 void NextVersion(int fighter, Custom& custom, const Move& move);
 std::string AboutVersion(int fighter, const Custom& custom, const Move& move);  // what's different about it, or nothing
 std::vector<Shot> ShotsOf(int fighter, const Custom& custom, const Move& move);  // how it looks

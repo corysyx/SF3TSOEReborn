@@ -14,6 +14,7 @@
 #include "colours/colour_set.h"
 #include "colours/fighter_picture.h"
 #include "colours/projectiles.h"
+#include "colours/tints.h"
 #include "lobby/switch_menu.h"
 
 namespace sf3tsoereborn::colours {
@@ -43,7 +44,8 @@ struct Look {
     bool only_shown = false;                 // only the colours that are in the picture; others in this row belong to something else
     int thrown = -1, like = -1;              // a projectile that can look like another one, and which it does (projectiles.h)
     std::shared_ptr<const Look> normal;      // the same without that
-    bool IsEffect() const { return row >= kFirstEffect; }
+    bool there = true;                       // false: an outfit that he doesn't have, such as a colour pack's without the pack
+    bool IsEffect() const { return IsEffectRow(row); }
     bool Has(int colour) const { return colour > 0 && (!only_shown || !picture || picture->dots[size_t(colour)] > 0); }
 };
 
@@ -68,7 +70,7 @@ struct TryOut {
 
 // What the menu needs of a fighter, from the player's own files.
 struct FighterFiles {
-    std::vector<Look> looks;  // the buttons in the game's order, then the effects
+    std::vector<Look> looks;  // the outfits, each at its number of the kLooks, then the effects
     Changes changes;                         // the player's own, as saved
     std::vector<LikeChoice> choices;         // when he has projectiles
     ButtonSwaps swaps;                       // what each button does to his projectiles
@@ -97,7 +99,7 @@ class Editor {
 public:
     enum class Screen { kPick, kBoxes, kSliders, kLeave, kLikes, kTry, kPieces, kGi };
     enum class Wish { kNothing, kClose, kLoad, kSave, kSaveShow, kSaveLike, kSaveLikeAndTry, kSaveLook, kTry };  // what the caller has to do now
-    enum Slider { kTint, kRed, kGreen, kBlue, kShade, kSliders_ };
+    enum Slider { kTint, kRed, kGreen, kBlue, kShade, kSaturation, kSliders_ };
     static constexpr int kLikeColumns = 5, kGiColumns = 2;
     static constexpr std::array<const char*, 3> kLeaving{"SAVE", "DISCARD", "KEEP EDITING"};
 
@@ -108,8 +110,9 @@ public:
     void Try(TryOut out);             // after kTry
     Wish Press(uint32_t buttons, uint32_t held);
 
-    // A button is a whole look: his colours, and his projectiles with theirs.
+    // An outfit is a whole look: his colours, and his projectiles with theirs. By its number of the kLooks: its button, and its colour pack.
     int Button() const { return button_; }
+    bool HasLook(int look) const;
     const Swaps& Swapped() const { return files_.swaps[size_t(button_)]; }
     const ButtonSwaps& AllSwaps() const { return files_.swaps; }
     // Between Ryu, Ken, Sean and Akuma only the suit goes over: each keeps his own skin, hair and projectiles.
@@ -129,6 +132,9 @@ public:
     struct Tones { int light, shadow; bool operator==(const Tones&) const = default; };  // -1: the original colours, -2: some others
     const Tones& PieceTones() const { return tones_; }  // of the piece that's picked
     bool OnShadow() const { return on_shadow_; }    // the chart is for the shadows only
+    // Under the chart are two sliders. Which one the arrows are on: 0 the chart, 1 brightness, 2 saturation.
+    int OnAdjust() const { return on_adjust_; }
+    Adjust PieceAdjust() const { return adjust_; }
     double PieceFor(double now) const { return now - (piece_from_ < 0 ? piece_from_ = now : piece_from_); }  // since it was picked
 
     Screen On() const { return screen_; }
@@ -171,12 +177,12 @@ public:
 private:
     void TakeLook();
     void FindPieces();
-    Tones TonesOf(const Piece& piece) const;
     void PickButton(int button);
     void OpenPieces();
     Changes& ChangesOf(int row) { return row >= kFirstSwap ? files_.swaps[size_t(button_)].colours : files_.changes; }
     const Changes& ChangesOf(int row) const { return row >= kFirstSwap ? Swapped().colours : files_.changes; }
     void PickPiece(int piece);
+    void DyePiece();
     Wish PressPieces(uint32_t buttons);
     Wish PressGi(uint32_t buttons);
     void Remember();
@@ -207,10 +213,13 @@ private:
     TryOut try_;
     Step step_ = Step::kFighter;
     int button_ = 0;
-    struct WholeLook { int fighter; std::map<int, Colour> colours; Swaps swaps; Palette suit; };
+    struct WholeLook { int fighter; Palette colours; Swaps swaps; };
     std::optional<WholeLook> copy_;
     Tones tones_{-1, -1};
     bool on_shadow_ = false;
+    Adjust adjust_;
+    int on_adjust_ = 0;
+    std::vector<Colour> piece_start_;  // what the sliders start from when it's in colours of the player's own
     int gi_ = 0;
     std::vector<int> order_;
     std::vector<Piece> pieces_;

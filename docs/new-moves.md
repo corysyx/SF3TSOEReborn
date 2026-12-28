@@ -62,9 +62,11 @@ Ken's in every frame, height, box and hit, without the fire, on the motion of th
 
 ## Move Edit (`src/moves/move_list.*`, `move_editor*`, `move_screen.*`)
 
-A row on the main menu, under COLOUR & PROJECTILE. For each fighter but Gill the player makes up to five versions: any special move or Super Art taken off, any of the new moves added, and a name.
+A row on the main menu, under COLOUR & PROJECTILE. For each fighter the player makes up to five versions: any special move or Super Art taken off, any of the new moves added, and a name.
 
 - `move_table.inc` has every fighter's moves: which of his 56 commands each one is, its motion, and the pictures and times of its animation for the preview. All of it was read from the game. The names of the Super Arts are the game's; which command belongs to which Super Art comes from `sub_822C22F8`.
+- Gill has his four special moves and two of his Super Arts. His Resurrection isn't there: it comes by itself, and what the game does without it isn't known. All six were tried in the emulator: on, off, and the special
+  moves with each other's motions.
 - Taking a move off: its command gets the game's own mark for one that the fighter doesn't have (0xFFFF), each time before `sub_8233AA40` reads his inputs. Tried in the emulator for nearly every move of all 19: the move is gone, and what else its motion can be (a Shoryuken in a double quarter circle) comes out as before.
 - Kept in `data/custom-moves.txt`. The first time Ryu, Ken and Sean have one called NEW MOVES, with all of theirs.
 - One motion does one move: turning a move on turns off another one that has the same motion at that time (Sean's Shoryuken and his Dragon Smash).
@@ -90,18 +92,21 @@ Each comes out with whatever Super Art was picked: `sub_82358658` (may a Super A
 
 Ken's air Hadokens, EX too, have the shape of Akuma's. With Fire on they're in the shades of his fire (`InShades`), else in blue. There's no electricity in Ryu's hands any more while he charges the Shinku Hadoken: the user didn't like it.
 
-## Another motion, another version (`src/moves/versions.*`)
+## Another input, another version (`src/moves/versions.*`)
 
-Both are in Move Edit: X trades a special move's motion with another one's, Y goes through the versions. Asked for by the user of Track B.
+Both are in Move Edit: X on a move opens the list of inputs, Y goes through the versions. Asked for by the user of Track B.
 
-**Motions.** Special moves only, on the ground with others on the ground and in the air with others in the air. Two moves trade, so every motion
-always belongs to one move, also when that one is taken off.
+**Inputs.** Any special move of any fighter can be done with any of nine motions, with a punch or a kick; the first six in the air. "Its own input" is what everybody
+starts with. When another move has the input already, the menu asks: swap, or take the other one off. Super Arts and Akuma's Teleport keep theirs.
 
-- For each player the game keeps what each command's place leads to (at the fighter's `+0x390`): the move's number for four strengths at `+0xF6`, the
-  buttons and the EX flag at `+0x1D6`. `sub_82358F90(fighter)` goes through the places and starts the first one that's done. Before it, `Arrange` puts
-  the other move's numbers at the motion's place; after it, `Settle` corrects the line at `+0x3C8`, which leads to the animation. The game's
-  lists don't change, so two players with the same fighter can have it differently.
-- A punch's motion on a kicking move makes it a punch: the strength is that of the button.
+- Every motion is somebody's in the game already (`kWithMotion`: addresses of commands). `sub_8233AA40` reads the inputs of the player at `0x834366F8`, for each frame. Only while it
+  runs, `OwnInputs` puts those commands in the fighter's list. So two players with the same fighter can have it differently, and nothing of it is left behind.
+- The game remembers for each place how far it is in the command (`0x83436720 + 28 * (56 * player + place)`). When that's in another command than the one to read, `ToStart` sets
+  the step to 0 and the hook has the game make the command ready again (`sub_8233A768`).
+- `sub_82358F90(fighter)` goes through the places and starts the first one that's done. Before it, `Arrange` writes what the command does: the move's number for four strengths
+  (at the fighter's `+0x390`, then `+0xF6`), the EX flag (`+0x1D6`), the buttons (`+0x246`). After it, `Settle` corrects the line at `+0x3C8`, which leads to the animation.
+- The first one that's done wins, and a Shoryuken's motion has a Hadoken's in it when the stick rolls on. When a changed input would hide behind another one, `PutInOrder` moves them.
+- Twelve's N.D.L. is two commands; with another input it's one.
 
 **Versions.** The Hadoken, Shoryuken and Tatsumaki (ground and air) of Ryu, Ken and Akuma, each for each of the three; Sean's two new ones too.
 
@@ -112,7 +117,9 @@ always belongs to one move, also when that one is taken off.
   runs (`sub_82462F08`, `sub_82467A50`, `sub_824656C0`).
 - `sub_822FB778` takes in a step of the animation. Right after it the picture's number is made the fighter's own, and Ken's flames go. `sub_822FBCF0`
   says which sound: his own voice. Ken's Shoryuken doesn't burn from anybody else.
-- Akuma has no EX moves: his versions don't take any gauge, and he gets none with the versions of the others.
+- Akuma has no EX moves of his own: his versions don't take any gauge from the others.
+- **EX moves for Akuma** are a choice in Move Edit: off, Ryu's or Ken's (`ExOf`). They're for the Hadoken, the Shoryuken and both Tatsumakis, and take gauge like theirs. A move that has
+  another one's version always has that one's EX. Two punches after a Shoryuken's motion are the game's own Teleport too: with EX moves on that takes all three punches, or two kicks as before.
 
 - **Outside the move's own code.** While a hit freezes the fight and while he lands, the game goes on with the animation itself (`sub_822F7888`, `sub_822FB778`, `sub_822FBD60`).
   He borrowed nothing then, so the numbers of the other fighter's pictures came through, which aren't loaded: he flashed, up to 22 frames. Now it goes by whose
@@ -127,6 +134,9 @@ same in every frame (step, place, height, hit, boxes' numbers). Tackle and Roll,
 And in whole fights, hitting and blocked: the other one's flight, the times and the pictures are the same, but for 1 or 2 dots sideways and 1 to 3 points of life.
 Those 2 dots can decide whether somebody just out of reach still blocks. **Not checked: the running game.**
 
-`kOnlineVersion` is 18. A version is still nine bytes when it's sent. In the file a line can have `=motions:versions` before the name.
+The inputs: 392 picked at random over all fighters, from the pressed buttons on. The right move came each time, but for 23 full circles that were pressed too slowly (Hugo's own needs to be as
+fast). Akuma's EX moves: each of the four, Ryu's, Ken's and off, and the Teleport: the right one starts. **Not checked: the running game, and those EX moves to their end.**
+
+`kOnlineVersion` is 20. A version is ten bytes when it's sent. In the file a line can have `~inputs:versions` before the name; the older `=motions:versions` is still read.
 
 When Sean lands from his Shoryuken without holding down, his chewing-gum pose (811 and 812) showed for four frames. It's 330 and 409 now.

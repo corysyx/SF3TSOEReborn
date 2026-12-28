@@ -72,9 +72,8 @@ struct Swaps {
 inline constexpr int kSmallest = 30, kBiggest = 150, kSizeStep = 10;
 int FittingSize(int thrown, int look);  // so that it's about as big as the projectile was; never bigger than it is
 int SizeOf(const std::map<int, int>& sizes, int thrown, int look);
-// By the button that a fighter is picked with, so that each is a whole look: kPicked in fighters.h.
-inline constexpr int kButtons = 7;
-using ButtonSwaps = std::array<Swaps, kButtons>;
+// By the look that a fighter is picked in, so that each is a whole one: kPicked in fighters.h, for the original and for each colour pack.
+using ButtonSwaps = std::array<Swaps, kLooks>;
 std::string SwapsToText(const ButtonSwaps& swaps);
 std::optional<ButtonSwaps> SwapsFromText(std::string_view text, int fighter, std::string* problem = nullptr);
 

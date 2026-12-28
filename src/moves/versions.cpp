@@ -4,6 +4,7 @@
 #include <bit>
 
 #include "moves/new_moves.h"
+#include "moves/plates.h"
 
 namespace sf3tsoereborn::moves {
 namespace {
@@ -119,7 +120,7 @@ void PutInOrder(int fighter, const Custom& custom, std::vector<const Move*> grou
             wrong |= Covers(input(group[j]), input(group[i])) && !(HasOwnInput(fighter, custom, *group[i]) && HasOwnInput(fighter, custom, *group[j]));
     if (wrong) std::ranges::stable_sort(group, {}, [&](const Move* move) { return RankOf(input(move)); });
     for (size_t i = 0; i < group.size(); ++i)
-        out.push_back({place(group[i]), slots[i], 0, HasOwnInput(fighter, custom, *group[i]) ? Input{} : input(group[i])});
+        out.push_back({place(group[i]), slots[i], 0, 0, HasOwnInput(fighter, custom, *group[i]) ? Input{} : input(group[i])});
 }
 
 }  // namespace
@@ -134,7 +135,7 @@ Plan PlanOf(int fighter, const Custom& custom)
     std::vector<Plan::Change> all;
     for (auto& group : groups) {
         for (const Move* move : group)  // the ones that PutInOrder leaves out
-            if (InputOf(fighter, custom, *move).motion < 0) all.push_back({PlaceOf(fighter, *move), PlaceOf(fighter, *move), 0, {}});
+            if (InputOf(fighter, custom, *move).motion < 0) all.push_back({PlaceOf(fighter, *move), PlaceOf(fighter, *move), 0, 0, {}});
         for (const bool kick : {false, true}) {  // a punch is never in a kick's way
             std::vector<const Move*> same;
             for (const Move* move : group)
@@ -146,8 +147,9 @@ Plan PlanOf(int fighter, const Custom& custom)
     for (Plan::Change& change : all) {
         const Move* const move = *std::ranges::find_if(movable, [&](const Move* each) { return PlaceOf(fighter, *each) == change.place; });
         change.donor = DonorOf(fighter, custom, *move);
+        change.ex = ExOf(fighter, custom, *move);
         if (change.input.motion >= 0) plan.off |= move->places & ~(uint64_t(1) << change.place);  // a second command for the same
-        if (change.slot != change.place || change.donor || change.input.motion >= 0) plan.changes.push_back(change);
+        if (change.slot != change.place || change.donor || change.ex || change.input.motion >= 0) plan.changes.push_back(change);
     }
     std::ranges::sort(plan.changes, {}, &Plan::Change::place);
     return plan;
@@ -209,7 +211,14 @@ void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan)
         }
         uint32_t flags = Half(base, move + kCommandFlags);
         if (change.donor == kAkuma) flags &= ~kHasEx;  // he has no EX ones, so nobody pays for one
+        if (change.ex) flags |= kHasEx;
         PutHalf(base, input + kFlags + 2 * slot, flags);
+    }
+    // Akuma's Teleport is a Shoryuken with two punches, which is his EX one now. With all three it's still the Teleport, and with kicks.
+    if (std::ranges::any_of(plan.changes, [](const Plan::Change& change) { return change.ex != 0; })) {
+        constexpr uint32_t kTeleport = 28, kAllPunches = 0x70, kTwoPunches = 0x13, kTwoKicks = 0x17;
+        const bool all = (Half(base, input) & kAllPunches) == kAllPunches;  // held
+        for (uint32_t strength = 0; strength < 2; ++strength) PutHalf(base, input + kButtons + kButtonsSize * kTeleport + 2 * strength, all ? kTwoPunches : kTwoKicks);
     }
 }
 
@@ -220,7 +229,8 @@ void Settle(uint8_t* base, uint32_t fighter, const Plan& plan)
         const uint32_t lines = Word(base, kSteps + 16 * number + 4 * GroupOf(change.slot)), first = lines + kLinesSize * uint32_t(change.slot - FirstOf(change.slot));
         if (line < first || line >= first + kLinesSize) continue;
         uint32_t to = lines + kLinesSize * uint32_t(change.place - FirstOf(change.place));
-        if (const Donor* const donor = DonorOf(change.donor))
+        const bool ex = change.ex && line - first == 3 * kLineSize;
+        if (const Donor* const donor = DonorOf(ex ? change.ex : change.donor))
             if (const auto version = VersionOf(int(number), change.place)) to = donor->Line(*version);
         PutWord(base, fighter + kLine, to + line - first);
         return;

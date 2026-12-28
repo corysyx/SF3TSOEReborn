@@ -157,6 +157,70 @@ std::optional<std::pair<int, int>> FindTones(std::span<const Colour> shades, std
     return std::nullopt;
 }
 
+Colour Adjusted(Colour colour, Adjust by)
+{
+    if (by == Adjust{}) return colour;
+    double parts[] = {colour.red / 31.0, colour.green / 31.0, colour.blue / 31.0};
+    const double grey = 0.3125 * parts[0] + 0.5625 * parts[1] + 0.125 * parts[2];  // as Brightness
+    const double saturation = by.saturation < 0 ? 1 + by.saturation / double(kMostAdjust) : 1 + 1.5 * by.saturation / kMostAdjust;
+    const double brightness = by.brightness / double(kMostAdjust);
+    uint8_t out[3];
+    for (int i = 0; i < 3; ++i) {
+        double part = std::clamp(grey + (parts[i] - grey) * saturation, 0.0, 1.0);
+        // Down to a fifth. Up: more light, and what's full of it already goes towards white.
+        if (brightness < 0) part *= 1 + 0.8 * brightness;
+        else part = std::min(1.0, part * (1 + 0.6 * brightness)), part += (1 - part) * 0.45 * brightness * std::min(1.0, 4 * grey);
+        out[i] = uint8_t(std::clamp(int(std::lround(31 * part)), 0, 31));
+    }
+    return {out[0], out[1], out[2]};
+}
+
+std::vector<Colour> Dyed(std::span<const Colour> shades, const Dye& dye, bool glows)
+{
+    auto out = dye.light < 0 ? std::vector(shades.begin(), shades.end()) : TwoTone(shades, dye.light, dye.shadow, glows);
+    for (Colour& each : out) each = Adjusted(each, dye.adjust);
+    return out;
+}
+
+std::optional<Dye> FindDye(std::span<const Colour> shades, std::span<const Colour> now, bool glows)
+{
+    if (shades.empty() || shades.size() != now.size()) return std::nullopt;
+    if (std::ranges::equal(shades, now)) return Dye{};
+    if (const auto found = FindTones(shades, now, glows)) return Dye{found->first, found->second, {}};
+    // The smallest move of the sliders that does it, and without a tint before one with
+    std::vector<Adjust> all;
+    for (int b = -kMostAdjust; b <= kMostAdjust; ++b)
+        for (int s = -kMostAdjust; s <= kMostAdjust; ++s) all.push_back({b, s});
+    std::ranges::stable_sort(all, {}, [](Adjust a) { return std::abs(a.brightness) + std::abs(a.saturation); });
+    const auto fits = [&](std::span<const Colour> dyed, Adjust by) { return std::ranges::equal(dyed, now, [&](Colour a, Colour b) { return Adjusted(a, by) == b; }); };
+    for (const Adjust by : all)
+        if (fits(shades, by)) return Dye{-1, -1, by};
+    // As FindTones: which tints could be the one in the light, and which the one in the shadows
+    const auto lit = InTheLight(shades);
+    std::vector<std::vector<Colour>> dyed;
+    for (int tint = 0; tint < kTints; ++tint) dyed.push_back(TintedPart(shades, tint, glows));
+    std::optional<Dye> two;
+    for (const Adjust by : all) {
+        std::vector<int> lights, shadows;
+        for (int tint = 0; tint < kTints; ++tint) {
+            bool light = true, shadow = true;
+            for (size_t i = 0; i < now.size() && (light || shadow); ++i) {
+                if ((lit[i] != 1 || !light) && (lit[i] != 0 || !shadow)) continue;
+                if (Adjusted(dyed[size_t(tint)][i], by) == now[i]) continue;
+                (lit[i] == 1 ? light : shadow) = false;
+            }
+            if (light && shadow && fits(dyed[size_t(tint)], by)) return Dye{tint, tint, by};
+            if (light) lights.push_back(tint);
+            if (shadow) shadows.push_back(tint);
+        }
+        if (two || lights.size() * shadows.size() > 400) continue;  // too many: that says nothing
+        for (const int light : lights)
+            for (const int shadow : shadows)
+                if (!two && fits(TwoTone(shades, light, shadow, glows), by)) two = Dye{light, shadow, by};
+    }
+    return two;
+}
+
 std::array<Colour, kColours> InGi(const std::array<Colour, kColours>& original, const std::array<Colour, kColours>& now, const Gi& gi)
 {
     auto out = now;

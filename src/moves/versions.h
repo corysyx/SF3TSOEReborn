@@ -17,6 +17,7 @@ struct Plan {
     struct Change {
         int place = 0, slot = 0;  // of the move's own command, and where it's read. Those differ when the game has to look for it earlier or later
         int donor = 0;            // whose version, or 0: his own
+        int ex = 0;               // Akuma's: whose with two buttons, or 0: as with one
         Input input{};            // what it's done with, or motion -1: as its own command says
         bool operator==(const Change&) const = default;
     };

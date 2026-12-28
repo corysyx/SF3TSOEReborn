@@ -375,6 +375,12 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **the crash with a borrowed move is fixed** (`Unhandled guest access violation: read of guest 0x0000012C` and `0x00000690`), found in the user's logs: version 17 gave the hit
   to Akuma or Ken, whose flight paths aren't loaded unless he's in the fight (`BringFlightPaths`, see the end of docs/new-moves.md). `kOnlineVersion` is **18**, so that nobody plays with 17.
   Seen by the user in the real game with 17: the lobby's pictures, the window modes and an online match with changed projectiles work. **Not yet seen: the borrowed moves.** Dujean's track goes on with those.
+- 2026-12-28 (Track A): **the colour menu after picking a fighter** with all colour packs at once, their looks in Colour Edit, **7 custom looks** for every fighter, **brightness and saturation sliders**, and **Gill** in Colour Edit and Move Edit. See
+  docs/colours.md. `kOnlineVersion` is 19: both need this build. To see in the real game: the menu for one and two players and online, a pack's look in a fight, Gill turning around in new colours.
 - 2026-12-28 (Track A): **add-ons**, see docs/add-ons.md: colour packs, match packs, Gill and dip switches install with `Install-DLC.bat`. The crash of 2026-12-27 is most likely the game deleting its
   list of packs while they're being read; fixed in `src/menu/add_ons_hook.cpp`, **not yet seen in the real game**. Music packs stay out (they need the title update). `kOnlineVersion` stays 18. To check:
   starting with the packs and pressing Start, each pack in its menu, an online match with only one side having packs, and Gill online.
+- 2026-12-28 (Track B): **custom inputs and EX moves for Akuma**, on `new-moves`, not in `online` until the user has tried them. In Move Edit any special move of any fighter can have any input (it was: trade with another
+  move), and Akuma can have Ryu's or Ken's EX moves. See docs/new-moves.md. `kOnlineVersion` is **20** there. New hook: `0x8233AA40`.
+  Seen by the user in the real game with version 18: Ryu with Ken's Shoryuken and Tatsumaki and with Akuma's Tatsumaki (he can combo after it), Ken and Akuma with each other's moves, Sean's
+  Shoryuken: all worked, no crash. **Not yet seen:** every version of the Hadoken (hits, colours, strengths, air), borrowed moves blocked, parried and against a jumping opponent, online with them.

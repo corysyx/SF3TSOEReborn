@@ -51,13 +51,18 @@ void GiveBack(int fighter, Custom& custom, const Move& move)
 }
 void TakeOffSame(int fighter, Custom& custom, const Move& move)
 {
-    for (const Move& other : MovesOf(fighter)) {
-        if (&other == &move || !Has(custom, other) || !SameMotion(fighter, custom, move, other)) continue;
-        if (other.choice) {
-            custom.added &= ~other.choice;
-            GiveBack(fighter, custom, other);
-        } else {
-            custom.off |= other.places;
+    // A new one that goes gives its motion back, and so one that was fine before can be the next to have the same. Each time one goes.
+    for (bool again = true; again;) {
+        again = false;
+        for (const Move& other : MovesOf(fighter)) {
+            if (&other == &move || !Has(custom, other) || !SameMotion(fighter, custom, move, other)) continue;
+            again = true;
+            if (other.choice) {
+                custom.added &= ~other.choice;
+                GiveBack(fighter, custom, other);
+            } else {
+                custom.off |= other.places;
+            }
         }
     }
 }
@@ -69,6 +74,7 @@ Custom Checked(int fighter, Custom custom)
         if (!move.choice && (custom.off & move.places)) off |= move.places;
     custom.off = off;
     custom.added &= NewOf(fighter);
+    if (fighter == kAkuma && custom.added == (kRyusExMoves | kKensExMoves)) custom.added = kRyusExMoves;
 
     const auto movable = Movable(fighter);
     uint64_t inputs = custom.inputs;
@@ -98,7 +104,7 @@ Custom Checked(int fighter, Custom custom)
 std::span<const Move> MovesOf(int fighter)
 {
     static constexpr std::array<std::span<const Move>, size_t(kFighterCount)> kAll{
-        std::span<const Move>{}, kMoves1, kMoves2, kMoves3, kMoves4, kMoves5, kMoves6, kMoves7, kMoves8, kMoves9,
+        kMoves0, kMoves1, kMoves2, kMoves3, kMoves4, kMoves5, kMoves6, kMoves7, kMoves8, kMoves9,
         kMoves10, kMoves11, kMoves12, kMoves13, kMoves14, kMoves15, kMoves16, kMoves17, kMoves18, kMoves19};
     return fighter >= 0 && fighter < kFighterCount ? kAll[size_t(fighter)] : std::span<const Move>{};
 }
@@ -110,6 +116,7 @@ void Toggle(int fighter, Custom& custom, const Move& move)
     const bool on = !Has(custom, move);
     if (move.choice) custom.added = on ? custom.added | move.choice : custom.added & ~move.choice;
     else custom.off = on ? custom.off & ~move.places : custom.off | move.places;
+    if (on && fighter == kAkuma && move.choice) custom.added = move.choice;  // one or the other
     if (on) return TakeOffSame(fighter, custom, move);
     if (!move.choice) return;
     // What had to go for it comes back: Sean's Shoryuken has the motion of his Dragon Smash.
@@ -230,6 +237,13 @@ int DonorOf(int fighter, const Custom& custom, const Move& move)
     return owner == OwnOwner(fighter) ? 0 : owner;
 }
 
+int ExOf(int fighter, const Custom& custom, const Move& move)
+{
+    if (fighter != kAkuma || !(custom.added & (kRyusExMoves | kKensExMoves)) || !OwnerOf(fighter, custom, move)) return 0;
+    const int donor = DonorOf(fighter, custom, move);
+    return donor ? donor : custom.added & kKensExMoves ? kKen : kRyu;  // a version brings its own
+}
+
 void NextVersion(int fighter, Custom& custom, const Move& move)
 {
     const int owner = OwnerOf(fighter, custom, move);
@@ -249,9 +263,15 @@ std::string AboutVersion(int fighter, const Custom& custom, const Move& move)
     };
     const int owner = OwnerOf(fighter, custom, move);
     if (!owner) return "";
-    std::string about = kAbout[owner == kRyu ? 0 : owner == kKen ? 1 : 2][int(*VersionOf(fighter, PlaceOf(fighter, move)))];
-    // Akuma has no EX moves, with anybody's version.
-    if (const size_t ex = about.find(",  EX"); fighter == kAkuma && ex != std::string::npos) about.replace(ex, std::string::npos, ",  NO EX");
+    const auto about_of = [&](int of) { return std::string(kAbout[of == kRyu ? 0 : of == kKen ? 1 : 2][int(*VersionOf(fighter, PlaceOf(fighter, move)))]); };
+    std::string about = about_of(owner);
+    if (fighter != kAkuma) return about;
+    // Akuma's EX moves go by a choice of their own.
+    const int ex = ExOf(fighter, custom, move);
+    if (const size_t at = about.find(",  "); at != std::string::npos) about.erase(at);
+    if (!ex) return about + ",  NO EX";
+    const std::string whose = about_of(ex);
+    if (const size_t at = whose.find(",  EX"); at != std::string::npos) about += whose.substr(at);
     return about;
 }
 

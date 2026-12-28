@@ -29,6 +29,9 @@
 #include "colours/fighters.h"
 #include "colours/life_bars.h"
 #include "colours/menu_row.h"
+#include "colours/pack_looks.h"
+#include "colours/pick_look.h"
+#include "colours/pick_look_draw.h"
 #include "colours/throws.h"
 #include "lobby/game_font.h"
 #include "lobby/lobby_overlay.h"
@@ -105,6 +108,15 @@ Palette Row(const Bytes& colours, int row)
     return palette;
 }
 
+// One of the kLooks before the player changed it. Nothing when he hasn't got it.
+std::optional<Palette> OutfitColours(const Bytes& file, int fighter, int look)
+{
+    if (look % kLooksEach >= LooksOf(fighter, look / kLooksEach)) return std::nullopt;
+    auto palette = look < kLooksEach || IsCustom(look) ? Row(file, OutfitOf(fighter, look)) : PackPalette(fighter, look);
+    if (palette && fighter == 2) (*palette)[size_t(kBelt)] = (*palette)[size_t(kBlack)];  // the packs don't know that colour either
+    return palette;
+}
+
 // A fighter's pictures. Ryu's have a colour of its own for his belt; that takes a moment, so it's done once.
 const Bytes& Pictures(const std::filesystem::path& game_files, int fighter)
 {
@@ -175,10 +187,15 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
     std::snprintf(name, sizeof(name), "pl%02dpl.bin", who.file);
     const Bytes colours = ReadFile(game_files / "Colors" / name), shared = ReadFile(game_files / "Colors" / "default.bin");
     if (colours.size() < size_t(kEndEffects) * kColours * 2) REXLOG_WARN("[colours] no colours in {}", name);
-    for (int outfit = 0; outfit < int(kPicked.size()); ++outfit) {
-        files.looks.push_back({outfit, kPicked[size_t(outfit)].button, kPicked[size_t(outfit)].what, Row(colours, outfit), pose, true, false, {}, -1, false});
-        if (fighter == 2) files.looks.back().original[size_t(kBelt)] = files.looks.back().original[size_t(kBlack)];
+    for (int number = 0; number < kLooks; ++number) {
+        const auto palette = OutfitColours(colours, fighter, number);
+        Look look{RowOfLook(number), kPicked[size_t(number % kLooksEach)].button, LookName(fighter, number), palette.value_or(Palette{}), pose, true, false, {}, -1, false};
+        look.there = palette.has_value();
+        if (fighter == kGill) look.parts = {{17, 31, "FIRE SIDE"}, {1, 15, "ICE SIDE"}, {33, 41, "HAIR"}, {42, 47, "LOINCLOTH"}, {16, 16, "EYES"}};
+        files.looks.push_back(std::move(look));
     }
+    files.changes = LoadChanges(fighter);
+    if (fighter == kGill) return files;  // his effects are twice in his file as well; not yet
     for (const Effect& effect : EffectsOf(fighter)) {
         const bool flash = effect.pictures.size() == 1 && effect.pictures[0].picture == who.pose;
         auto shown = flash ? pose : Together(effect.pictures, in);
@@ -186,7 +203,6 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
         if (shown) files.looks.push_back({effect.row, "", effect.name, original, std::move(shown), flash, true, {}, effect.also, !flash});
         else REXLOG_WARN("[colours] no picture for {}", effect.name);
     }
-    files.changes = LoadChanges(fighter);
 
     // Projectiles that can look like another one
     const auto all = AllThrown();
@@ -245,7 +261,7 @@ TryOut LoadTryOut(const std::filesystem::path& game_files, const Editor& editor)
     out.hurt = read(other, kHurtPose);
     for (const Pose& pose : kBurst) out.burst.push_back(read(sparks, pose.picture));
     out.fighter = editor.Looks()[size_t(editor.Button())].original;
-    if (const auto changed = editor.AllChanges().find(editor.Button()); changed != editor.AllChanges().end())
+    if (const auto changed = editor.AllChanges().find(RowOfLook(editor.Button())); changed != editor.AllChanges().end())
         for (const auto& [number, colour] : changed->second) out.fighter[size_t(number)] = colour;
     out.target = colours(target);
     out.sparks = BuiltInSparks()[0];
@@ -293,6 +309,28 @@ bool SaveChanges(int fighter, Changes changes)
 }
 bool SaveSwaps(int fighter, const ButtonSwaps& swaps) { return SaveText(SwapsPath(fighter), fighter, SwapsToText(swaps)); }
 
+// Everything that the menu after picking a fighter shows, with the player's own changes.
+PickLooks LoadPickLooks(const std::filesystem::path& game_files, int fighter)
+{
+    PickLooks out;
+    out.fighter = fighter;
+    if (fighter < 0 || fighter >= kFighters) return out;
+    char name[16];
+    std::snprintf(name, sizeof(name), "pl%02dpl.bin", kRoster[size_t(fighter)].file);
+    const Bytes file = ReadFile(game_files / "Colors" / name);
+    const Changes changes = LoadChanges(fighter);
+    for (int look = 0; look < kLooks; ++look) {
+        out.colours[size_t(look)] = OutfitColours(file, fighter, look).value_or(Palette{});
+        const auto changed = changes.find(RowOfLook(look));
+        if (changed == changes.end()) continue;
+        out.own[size_t(look)] = true;
+        for (const auto& [number, colour] : changed->second) out.colours[size_t(look)][size_t(number)] = colour;
+    }
+    out.picture = ReadPicture(Pictures(game_files, fighter), size_t(kRoster[size_t(fighter)].pose));
+    if (out.picture) out.shown = ShownColours(*out.picture, out.colours);
+    return out;
+}
+
 class Overlay final : public rex::ui::ImGuiDialog {
 public:
     explicit Overlay(rex::ui::ImGuiDrawer* drawer) : ImGuiDialog(drawer) {}
@@ -305,7 +343,18 @@ private:
         // The list behind all windows, so F4 stays on top.
         if (state.editor)
             colours::Draw(*ImGui::GetBackgroundDrawList(), io.DisplaySize, *state.editor, lobby::MenuFonts(), ImGui::GetTime());
+        const auto views = PickViews();
+        for (int player = 0; player < 2; ++player) {
+            const PickView& view = views[size_t(player)];
+            if (!view.on) continue;
+            Picking& picking = picking_[size_t(player)];
+            if (!view.secret && (picking.start != view.start || picking.looks.fighter != view.fighter)) picking = {view.start, LoadPickLooks(state.game_files, view.fighter)};
+            DrawPick(*ImGui::GetBackgroundDrawList(), io.DisplaySize, view, picking.looks, player, lobby::MenuFonts());
+        }
     }
+
+    struct Picking { uint32_t start = 0; PickLooks looks; };
+    std::array<Picking, 2> picking_;
 };
 
 }  // namespace
@@ -386,10 +435,11 @@ bool TakePad(const lobby::Pad& pad)
     }
     case Editor::Wish::kSaveLook: {
         Changes all = LoadChanges(editor.Fighter());
-        if (const auto found = editor.AllChanges().find(editor.Button()); found != editor.AllChanges().end()) all[editor.Button()] = found->second;
-        else all.erase(editor.Button());
+        const int row = RowOfLook(editor.Button());
+        if (const auto found = editor.AllChanges().find(row); found != editor.AllChanges().end()) all[row] = found->second;
+        else all.erase(row);
         const bool saved = SaveChanges(editor.Fighter(), all) && SaveSwaps(editor.Fighter(), editor.AllSwaps());
-        REXLOG_INFO("[colours] fighter {}, a whole look on button {}: {}", editor.Fighter(), editor.Button(), saved ? "saved" : "NOT saved");
+        REXLOG_INFO("[colours] fighter {}, a whole look on {}: {}", editor.Fighter(), LookName(editor.Fighter(), editor.Button()), saved ? "saved" : "NOT saved");
         editor.Saved(saved);
         break;
     }

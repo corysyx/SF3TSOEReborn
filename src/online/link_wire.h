@@ -17,9 +17,10 @@ namespace sf3tsoereborn::online {
 
 // Two PCs only play together when this is the same on both. Raise it with every change that could make two builds run a
 // match differently or not understand each other: these packets, the match rules, anything that changes the fight.
-inline constexpr uint32_t kOnlineVersion = 19;
+inline constexpr uint32_t kOnlineVersion = 20;
 // 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block;
-// 7: the extra switches for health, gauges and stun work; 8: custom combo; 9: it stops the fight, its shadows hit; 10: it starts in the air too
+// 7: the extra switches for health, gauges and stun work; 8: custom combo; 9: it stops the fight, its shadows hit; 10: it starts in the air too;
+// 19: the colour menu after picking a fighter
 
 struct Packet {
   enum class Type : uint8_t {
@@ -69,6 +70,7 @@ struct Greeting {  // the body of Hello and Welcome
   // The sender's versions of the fighters (moves/move_list.h), packed. They come with the greeting so that nobody is ever connected
   // without them: a fight needs the same ones on both PCs.
   std::string moves;
+  uint8_t packs = 0;  // the sender's colour packs (colours/pack_looks.h): both PCs go through the same menu for each fighter
 };
 std::vector<uint8_t> WriteGreeting(const Greeting& greeting);
 std::optional<Greeting> ReadGreeting(std::span<const uint8_t> body);

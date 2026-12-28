@@ -26,7 +26,7 @@ std::vector<const Move*> MoveEditor::Rows() const
 {
     std::vector<const Move*> rows;
     for (const Move& move : MovesOf(fighter_))
-        if (!move.choice || Has(now_, move)) rows.push_back(&move);
+        if (!move.choice || move.kind == Move::kEffect || Has(now_, move)) rows.push_back(&move);
     return rows;
 }
 
@@ -34,7 +34,7 @@ std::vector<const Move*> MoveEditor::New() const
 {
     std::vector<const Move*> rows;
     for (const Move& move : MovesOf(fighter_))
-        if (move.choice && !Has(now_, move)) rows.push_back(&move);
+        if (move.choice && move.kind != Move::kEffect && !Has(now_, move)) rows.push_back(&move);
     return rows;
 }
 
@@ -70,7 +70,7 @@ MoveEditor::Wish MoveEditor::PressFighters(uint32_t buttons)
         screen_ = Screen::kSlots;
         return Wish::kNothing;
     }
-    fighter_ = 1 + Step(buttons, fighter_ - 1, kFighterCount - 1);  // without Gill
+    fighter_ = Step(buttons, fighter_, kFighterCount);
     slot_ = 0;
     return Wish::kNothing;
 }
@@ -180,7 +180,7 @@ void MoveEditor::SayWhatElse(const Custom& before, const Move* pressed)
 {
     for (const Move& move : MovesOf(fighter_)) {
         if (&move == pressed || Has(before, move) == Has(now_, move)) continue;
-        notice_ = std::string(move.name) + (Has(now_, move) ? " IS BACK" : " TAKEN OFF:  SAME INPUT");
+        notice_ = std::string(move.name) + (Has(now_, move) ? " IS BACK" : move.kind == Move::kEffect ? " OFF" : " TAKEN OFF:  SAME INPUT");
     }
 }
 

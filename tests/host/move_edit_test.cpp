@@ -24,10 +24,10 @@ static const Move& Named(int fighter, std::string_view name)
 
 static void List()
 {
-    CHECK(MovesOf(0).empty() && MovesOf(-1).empty() && MovesOf(20).empty());
-    for (int fighter = 1; fighter < kFighterCount; ++fighter) {
+    CHECK(MovesOf(-1).empty() && MovesOf(20).empty());
+    for (int fighter = 0; fighter < kFighterCount; ++fighter) {
         const auto moves = MovesOf(fighter);
-        CHECK(moves.size() >= 7 && moves.size() <= 13);
+        CHECK(moves.size() >= 6 && moves.size() <= 15);
         uint64_t places = 0;
         int supers = 0;
         for (const Move& move : moves) {
@@ -37,7 +37,7 @@ static void List()
             for (std::string word; words >> word;)
                 CHECK(std::ranges::contains(std::initializer_list<std::string>{"d", "df", "f", "db", "b", "u", "P", "K", "PP", "PPP", "JUMP", "CHARGE", "360", "720"}, word));
         }
-        CHECK(supers >= 3 && !(places & ((uint64_t(1) << 20) - 1)) && places < uint64_t(1) << 56);
+        CHECK(supers >= (fighter ? 3 : 2) && !(places & ((uint64_t(1) << 20) - 1)) && places < uint64_t(1) << 56);
         CHECK(std::ranges::is_sorted(moves, {}, [](const Move& move) { return move.kind == Move::kSuper ? 1 : move.kind == Move::kEffect ? 2 : 0; }));
     }
 }
@@ -82,8 +82,8 @@ static void Keeping()
     CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 10 * 5);
     for (auto& fighter : all)
         for (Custom& each : fighter) each.used = true;
-    CHECK(Pack(all).size() <= 1300);
-    CHECK(Unpack("short") == Customs{} && Unpack(std::string(10, '\xFF')) == Customs{} && Unpack(std::string(10, '\0')) == Customs{});
+    CHECK(Pack(all).size() <= 1300);  // of what fits a greeting
+    CHECK(Unpack("short") == Customs{} && Unpack(std::string(10, '\xFF')) == Customs{});
 
     const auto file = std::filesystem::temp_directory_path() / "move_edit_test" / "custom-moves.txt";
     std::filesystem::remove_all(file.parent_path());
@@ -104,7 +104,7 @@ static void Motions()
     CHECK(!UserOf(kSean, sean, tackle, kBackPunch) && UserOf(kSean, {}, tackle, kBackPunch) == &roll);
     SetInput(kSean, sean, tackle, kBackPunch, false);
     CHECK(MotionOf(kSean, sean, tackle) == "d db b P" && ChangesOf(kSean, sean).motions == 1);
-    CHECK(PlanOf(kSean, sean).off == uint64_t(1) << 31 && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{28, 28, 0, kBackPunch}});
+    CHECK(PlanOf(kSean, sean).off == uint64_t(1) << 31 && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{28, 28, 0, 0, kBackPunch}});
     Toggle(kSean, sean, roll);  // back again: the tackle is in its way
     CHECK(Has(sean, roll) && !Has(sean, tackle));
     Toggle(kSean, sean, tackle);
@@ -130,18 +130,18 @@ static void Motions()
     SetInput(19, remy, Named(19, "RISING RAGE FLASH"), {kDragon, true}, false);
     SetInput(19, remy, Named(19, "LIGHT OF VIRTUE HIGH"), {kQuarterForward, false}, false);
     CHECK(MotionOf(19, remy, Named(19, "RISING RAGE FLASH")) == "f d df K" && MotionOf(19, remy, Named(19, "LIGHT OF VIRTUE HIGH")) == "d df f P" && remy.off == 0);
-    CHECK(PlanOf(19, remy).changes == std::vector<Plan::Change>({{28, 28, 0, {kDragon, true}}, {29, 29, 0, {kQuarterForward, false}}}));
+    CHECK(PlanOf(19, remy).changes == std::vector<Plan::Change>({{28, 28, 0, 0, {kDragon, true}}, {29, 29, 0, 0, {kQuarterForward, false}}}));
 
     // A Shoryuken motion has a Hadoken's in it when the stick rolls on, so it's looked for first.
     Custom ryu;
     SetInput(kRyu, ryu, Named(kRyu, "SHORYUKEN"), {kQuarterForward, false}, true);
     const auto order = PlanOf(kRyu, ryu).changes;
-    CHECK(order.size() == 2 && order[0] == (Plan::Change{28, 29, 0, {kQuarterForward, false}}) && order[1] == (Plan::Change{29, 28, 0, {kDragon, false}}));
+    CHECK(order.size() == 2 && order[0] == (Plan::Change{28, 29, 0, 0, {kQuarterForward, false}}) && order[1] == (Plan::Change{29, 28, 0, 0, {kDragon, false}}));
 
     // Twelve's N.D.L. is two commands; with another input it's one.
     Custom twelve;
     SetInput(18, twelve, Named(18, "N.D.L."), {kDragon, true}, false);
-    CHECK(PlanOf(18, twelve).off == uint64_t(1) << 30 && PlanOf(18, twelve).changes == std::vector<Plan::Change>{{29, 29, 0, {kDragon, true}}});
+    CHECK(PlanOf(18, twelve).off == uint64_t(1) << 30 && PlanOf(18, twelve).changes == std::vector<Plan::Change>{{29, 29, 0, 0, {kDragon, true}}});
 
     // With another input the Dragon Smash can stay beside the Shoryuken.
     Custom two;
@@ -161,7 +161,7 @@ static void Motions()
     // the file or the friend.
     uint32_t next = 7;
     const auto random = [&](size_t below) { next = next * 1103515245 + 12345; return size_t(next >> 16) % below; };
-    for (int fighter = 1; fighter < kFighterCount; ++fighter) {
+    for (int fighter = 0; fighter < kFighterCount; ++fighter) {
         Custom custom;
         custom.used = true;
         const auto moves = MovesOf(fighter);
@@ -196,11 +196,23 @@ static void Motions()
 
 static void Versions()
 {
+    {
+        // Akuma's EX moves: Ryu's or Ken's, or none.
+        Custom akuma;
+        const Move &ryus = Named(kAkuma, "RYU'S EX MOVES"), &kens = Named(kAkuma, "KEN'S EX MOVES");
+        CHECK(PlanOf(kAkuma, akuma).changes.empty());
+        Toggle(kAkuma, akuma, ryus);
+        CHECK(Has(akuma, ryus) && PlanOf(kAkuma, akuma).changes.size() == 4 && PlanOf(kAkuma, akuma).changes[0].ex == kRyu);
+        Toggle(kAkuma, akuma, kens);
+        CHECK(!Has(akuma, ryus) && Has(akuma, kens) && PlanOf(kAkuma, akuma).changes[0].ex == kKen && PlanOf(kAkuma, akuma).changes[0].donor == 0);
+        Toggle(kAkuma, akuma, kens);
+        CHECK(akuma == Custom{});
+    }
     Custom ryu;
     const Move &dragon = Named(kRyu, "SHORYUKEN"), &elbow = Named(kRyu, "JOUDAN SIDE KICK"), &air = Named(kRyu, "AIR TATSUMAKI");
     CHECK(OwnerOf(kRyu, ryu, dragon) == kRyu && !DonorOf(kRyu, ryu, dragon) && !OwnerOf(kRyu, ryu, elbow) && !OwnerOf(1, {}, MovesOf(1)[0]));
     NextVersion(kRyu, ryu, dragon);
-    CHECK(DonorOf(kRyu, ryu, dragon) == kKen && PlanOf(kRyu, ryu).changes == std::vector<Plan::Change>{{28, 28, kKen, {}}} && ChangesOf(kRyu, ryu).versions == 1);
+    CHECK(DonorOf(kRyu, ryu, dragon) == kKen && PlanOf(kRyu, ryu).changes == std::vector<Plan::Change>{{28, 28, kKen, 0, {}}} && ChangesOf(kRyu, ryu).versions == 1);
     NextVersion(kRyu, ryu, air);
     CHECK(ShotsOf(kRyu, ryu, air)[0].picture == 864 && MovesOf(kKen)[3].shots[0].picture == 880);
     NextVersion(kRyu, ryu, dragon);
@@ -211,12 +223,15 @@ static void Versions()
     Custom akuma;
     NextVersion(kAkuma, akuma, Named(kAkuma, "GOU SHORYUKEN")), NextVersion(kAkuma, akuma, Named(kAkuma, "GOU SHORYUKEN"));
     CHECK(AboutVersion(kAkuma, akuma, Named(kAkuma, "GOU SHORYUKEN")) == "UP TO 1 - 2 - 3 HITS,  NO EX");
+    Toggle(kAkuma, akuma, Named(kAkuma, "RYU'S EX MOVES"));
+    CHECK(AboutVersion(kAkuma, akuma, Named(kAkuma, "GOU SHORYUKEN")) == "UP TO 1 - 2 - 3 HITS,  EX 4" && ExOf(kAkuma, akuma, Named(kAkuma, "GOU SHORYUKEN")) == kKen);
+    CHECK(AboutVersion(kAkuma, akuma, Named(kAkuma, "TATSUMAKI")) == "UP TO 1 - 4 - 7 HITS,  EX 5");
     Custom sean;
     const Move& uppercut = Named(kSean, "SHORYUKEN");
     Toggle(kSean, sean, uppercut);
     CHECK(OwnerOf(kSean, sean, uppercut) == kKen && !DonorOf(kSean, sean, uppercut));
     NextVersion(kSean, sean, uppercut), NextVersion(kSean, sean, uppercut);
-    CHECK(DonorOf(kSean, sean, uppercut) == kRyu && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{33, 33, kRyu, {}}});
+    CHECK(DonorOf(kSean, sean, uppercut) == kRyu && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{33, 33, kRyu, 0, {}}});
     CHECK(PictureOf(kSean, kRyu, 486) == 330 && PictureOf(kKen, kAkuma, 487) == 812 && PictureOf(kAkuma, kKen, 882) == 914 && PictureOf(kRyu, kKen, 693) == 693);
     // An older file, and one with nonsense
     const Customs old = FromText("12 1 20000000 2 OLD ONE\n2 1 0 0 =21:8 MINE\n2 2 0 0 =ffffffff:ff BAD\n2 3 0 0 =3:0\n");
@@ -230,18 +245,20 @@ static void Menu()
     MoveEditor menu({}, kRyu);
     const auto press = [&](std::initializer_list<uint32_t> buttons) { Wish wish = Wish::kNothing; for (const uint32_t button : buttons) wish = menu.Press(button); return wish; };
     press({P::kUp, P::kUp});
+    CHECK(menu.Fighter() == 0);
+    press({P::kUp});
     CHECK(menu.Fighter() == 19);
-    press({P::kDown, P::kDown, P::kA, P::kDown, P::kA});
-    CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 8 && menu.New().size() == 4);
+    press({P::kDown, P::kDown, P::kDown, P::kA, P::kDown, P::kA});
+    CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 9 && menu.New().size() == 3);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kSlots && !menu.At(1).used);  // nothing done, nothing made
     press({P::kA, P::kA});  // his Hadouken off
-    CHECK(!Has(menu.Now(), Named(kRyu, "HADOUKEN")) && menu.Rows().size() == 8);
+    CHECK(!Has(menu.Now(), Named(kRyu, "HADOUKEN")) && menu.Rows().size() == 9);
     press({P::kUp});
     CHECK(menu.OnAdd() && !menu.Shown());
     press({P::kA});
     CHECK(menu.On() == Screen::kAdd && menu.Shown() == &Named(kRyu, "AIR HADOUKEN"));
     press({P::kA});
-    CHECK(menu.On() == Screen::kMoves && menu.Shown() == &Named(kRyu, "AIR HADOUKEN") && menu.Rows().size() == 9 && menu.New().size() == 3);
+    CHECK(menu.On() == Screen::kMoves && menu.Shown() == &Named(kRyu, "AIR HADOUKEN") && menu.Rows().size() == 10 && menu.New().size() == 2);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kName);
     press({P::kA, P::kRight, P::kA, P::kY, P::kA, P::kX, P::kA});
     CHECK(menu.Typed() == "AB B");

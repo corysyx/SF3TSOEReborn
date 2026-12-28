@@ -20,6 +20,14 @@ inline constexpr int kFirstEffect = 16, kEndEffects = 26;  // rows of the same f
 // Rows of the game's table of colours in use, from assets/Colors/default.bin: effects that both players share.
 inline constexpr int kFirstShared = 32, kEndShared = 64;
 inline constexpr int kColours = 64;    // in one outfit; 0 is see-through
+// The looks a fighter can be picked in, in rows of seven: his own, those of each colour pack (DLC), all by the game's order of the buttons,
+// and the player's custom ones, which start from his own. Changes keeps all but the first in rows of their own, which no file has.
+inline constexpr int kLooksEach = 7, kPacks = 3, kCustomPack = kPacks, kLookRows = kPacks + 1, kLooks = kLooksEach * kLookRows;  // kPacks: with the original as number 0
+constexpr bool IsCustom(int look) { return look / kLooksEach == kCustomPack; }
+inline constexpr int kFirstPackRow = 100, kEndPackRows = kFirstPackRow + kLooks - kLooksEach;
+constexpr int RowOfLook(int look) { return look < kLooksEach ? look : kFirstPackRow + look - kLooksEach; }
+constexpr bool IsPackRow(int row) { return row >= kFirstPackRow && row < kEndPackRows; }
+constexpr bool IsEffectRow(int row) { return row >= kFirstEffect && !IsPackRow(row); }
 
 struct Colour {  // each 0 to 31, all the game can show
     uint8_t red = 0, green = 0, blue = 0;
@@ -42,7 +50,7 @@ void ApplyFull(const std::map<int, Colour>& colours, std::span<uint8_t> set);
 using Changes = std::map<int, std::map<int, Colour>>;
 
 // As a text file, and back:
-//   outfit 0
+//   outfit 0          (100 to 106 are the first colour pack's, 107 to 113 the second's, 114 to 120 custom)
 //   2 = 31 28 10
 //   effect 20
 //   1 = 31 31 31
@@ -53,7 +61,14 @@ std::optional<Changes> FromText(std::string_view text, std::string* problem = nu
 // Puts the changes into a fighter's colour file, as the game has it in memory. A file too short for an outfit is left alone.
 void Apply(const Changes& changes, std::span<uint8_t> file);
 
-// Whether a fighter's file, or the shared one, can have changes in this row.
+// Gill's file has his rows twice, the second time with the fire and the ice on the other side, for when he turns around. What a change
+// of his is there: the two sides trade places, and everything else stays.
+inline constexpr int kGillTurned = 28;  // so many rows further on
+inline constexpr size_t kGillFile = 7168;  // twice as long as the others'
+constexpr int OnTurnedGill(int colour) { return colour >= 1 && colour <= 15 ? colour + 16 : colour >= 17 && colour <= 31 ? colour - 16 : colour; }
+Changes WithTurnedGill(const Changes& changes);  // his outfits' changes, for both
+
+// Whether a fighter's file, the shared one or a colour pack can have changes in this row.
 bool IsRow(int row);
 
 }  // namespace sf3tsoereborn::colours
