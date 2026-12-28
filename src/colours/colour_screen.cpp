@@ -1,5 +1,6 @@
 #include "colours/colour_screen.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -46,6 +47,8 @@ State& TheState()
     return state;
 }
 
+std::atomic<bool> g_shows_other{true};  // read from the disk as the game starts
+
 Bytes ReadFile(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -58,6 +61,8 @@ std::filesystem::path ChangesPath(int fighter)
     std::snprintf(name, sizeof(name), "%02d.txt", fighter);
     return rex::filesystem::GetExecutableFolder() / "data" / "colours" / name;
 }
+
+std::filesystem::path ShowPath() { return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "hide-other-player.txt"; }
 
 FighterFiles Load(const std::filesystem::path& game_files, int fighter)
 {
@@ -132,6 +137,8 @@ Changes LoadChanges(int fighter)
     return changes.value_or(Changes{});
 }
 
+bool ShowsOther() { return g_shows_other; }
+
 std::unique_ptr<rex::ui::ImGuiDialog> CreateColourOverlay(rex::ui::ImGuiDrawer* drawer)
 {
     return std::make_unique<Overlay>(drawer);
@@ -164,6 +171,17 @@ bool TakePad(const lobby::Pad& pad)
         editor.Saved(saved);
         break;
     }
+    case Editor::Wish::kSaveShow: {
+        std::error_code error;
+        g_shows_other = editor.ShowsOther();
+        if (editor.ShowsOther()) {
+            std::filesystem::remove(ShowPath(), error);
+        } else {
+            std::filesystem::create_directories(ShowPath().parent_path(), error);
+            std::ofstream(ShowPath()) << "While this file is here, online matches show the other player in the original colours.\n";
+        }
+        break;
+    }
     case Editor::Wish::kClose:
         state.last_fighter = editor.Fighter();
         state.editor.reset();
@@ -190,7 +208,7 @@ bool OnScreenMessage(std::string_view name)
     const std::lock_guard lock(state.mutex);
     if (state.editor) return true;
     REXLOG_INFO("[colours] the colour menu was opened");
-    state.editor.emplace(state.last_fighter);
+    state.editor.emplace(state.last_fighter, ShowsOther());
     state.editor->Loaded(Load(state.game_files, state.last_fighter));
     return true;
 }
@@ -202,6 +220,8 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
         const std::lock_guard lock(state.mutex);
         state.game_files = game_files;
     }
+    std::error_code none;
+    g_shows_other = !std::filesystem::exists(ShowPath(), none);
     const auto changed = AddMenuRowToZip(ReadFile(game_files / "zip" / "screens.zip"));
     if (!changed) {
         REXLOG_WARN("[colours] the main menu's file isn't as expected; no Colour Edit row");

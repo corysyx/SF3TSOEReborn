@@ -64,6 +64,30 @@ File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 i
 
 If the row is missing, the log says why (`[colours] ...`).
 
+## Online: both players see each other's colours
+
+The game does it by itself. When a fighter is picked, `0x8222D838` fills in that player's full set, online only for our own player
+(`0x82219EF8`), and sends it: `SF3NetMessage_PlayerColors`, 64 colours of four bytes and the player's place (`0x8220A000`; it arrives
+in `0x822041D8`). Both take the set from `0x821E66B0` (all sets, fighter, colour pack, outfit, out). **Hooked**: our own colours go in
+there, so they're on this screen and in the message. No packet of ours, so `kOnlineVersion` doesn't change.
+
+- As a fight loads, `OwnSide` tells which fighter is ours. Our files never colour the other player's fighter.
+- The file's 15-bit colours of the other fighter are changed to match the set that came, for the effects that use them.
+- "Other player's colours: off" puts the original ones in the set. It's kept as `data/colours/hide-other-player.txt`.
+- Checked with the game's own functions above, run as two PCs that exchange the message: the painted strips and the 15-bit colours
+  are the same on both, for both fighters. Not yet seen between two real PCs.
+
+The list of players: `*0x83358608`, eight places from `+0x18`. A player: `+4` side in the fight, `+0x2A8` has a set, `+0x2AC` the set,
+`+0x3AC` outfit, `+0x294` + fighter: colour pack.
+
+## Projectiles, hit sparks, life bars: found, not built
+
+- `assets/Effect/ef07_*.bin` are fireballs, `ef06.bin` has the hit sparks: the same format as the fighters' pictures. Fireballs are
+  painted with rows 16 to 25 of the fighter's own colour file; sparks with rows of `assets/Colors/default.bin`. Which picture goes
+  with which row was matched by eye only.
+- The life bars and gauges are `hirez/hud/main.dds` in `assets/zip/hirez.wad.zip`, 1280 by 1232, DXT5.
+- Agreed with the user: projectiles go with the fighter and online too; sparks and life bars only on the player's own screen.
+
 ## The colour editor: the plan it was made from
 
 The user wants it like the Color Edit in djultra64's UMVC2 (a Marvel vs. Capcom 2 port), in the look of Third Strike. The points below come

@@ -298,3 +298,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **plan, not started:** colours for the life and S.A. bars, next to Colour Edit (**Track B, say so here before
   starting, so that we don't both do it**); a build with the title update and DLC. The update we have (0.0.3.3) isn't the one in
   `sf3tsoereborn_tu_config.toml`: none of its addresses fit, and all of ours would have to be found again.
+- 2026-12-28 (Track B): **both players see each other's colours**, by the game's own `PlayerColors` message, and Colour Edit has 60
+  ready-made tints. The user asked for both. See [colours.md](../colours.md). `kOnlineVersion` stays as it is. Tested as two PCs with the
+  game's real functions; **to check between the two homes**: the log says `for the other player too` when picking, and
+  `N colours changed by the other player` as the fight loads, on both PCs.

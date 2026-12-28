@@ -81,4 +81,14 @@ void Apply(const Changes& changes, std::span<uint8_t> file)
     }
 }
 
+void ApplyFull(const std::map<int, Colour>& colours, std::span<uint8_t> set)
+{
+    if (set.size() < kFullSize) return;
+    for (const auto& [number, colour] : colours) {
+        if (number < 1 || number >= kColours) continue;
+        uint8_t* const at = &set[4 * size_t(number)];
+        at[0] = 0xFF, at[1] = ToFull(colour.red), at[2] = ToFull(colour.green), at[3] = ToFull(colour.blue);
+    }
+}
+
 }  // namespace sf3tsoereborn::colours

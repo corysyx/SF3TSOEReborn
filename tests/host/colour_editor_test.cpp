@@ -5,6 +5,7 @@
 
 #include "colours/colour_editor.h"
 #include "colours/menu_row.h"
+#include "colours/tints.h"
 
 using namespace sf3tsoereborn::colours;
 using P = Presses;
@@ -42,8 +43,10 @@ int main()
     CHECK(e.On() == Editor::Screen::kBoxes && e.Selected().first == 2 && e.Selected().last == 15);
     // A tint changes the whole part, keeps light and dark in order, and one undo takes all of it back.
     press(P::kA);
-    for (int i = 0; i < 6; ++i) press(P::kRight);
-    CHECK(e.SliderText(Editor::kTint) == "GREEN");
+    CHECK(e.Tint() == -1 && !e.Unsaved());
+    for (int i = 0; i < 6; ++i) press(P::kRight);  // the first press goes into the chart
+    press(P::kDown);
+    CHECK(e.SliderText(Editor::kTint) == "BRIGHT GREEN");
     CHECK(e.Own()[2].green > e.Own()[2].red && Brightness(e.Own()[2]) > Brightness(e.Own()[15]) && e.Own()[34] == e.Original()[34]);
     CHECK(e.Unsaved() && e.CanUndo());
     press(P::kRB);
@@ -51,7 +54,17 @@ int main()
     press(0);
     CHECK(!e.Comparing());
     press(P::kLB);
-    CHECK(!e.Unsaved() && !e.CanUndo());
+    CHECK(!e.Unsaved() && !e.CanUndo() && e.Tint() == -1);
+    // The chart: around the sides, and down out of it to the sliders and back.
+    press(P::kLeft);
+    press(P::kLeft);
+    CHECK(e.Tint() == kTintColumns - 1);
+    for (int i = 0; i < kTintRows; ++i) press(P::kDown);
+    CHECK(e.SliderAt() == Editor::kRed && e.SliderText(Editor::kTint) == "BRONZE");
+    press(P::kUp);
+    CHECK(e.SliderAt() == Editor::kTint && e.SliderText(Editor::kTint) == "BRONZE");
+    press(P::kLB);
+    CHECK(!e.Unsaved());
     // There and back on a slider loses nothing.
     press(P::kDown);
     for (int i = 0; i < 40; ++i) press(P::kRight);
@@ -87,6 +100,29 @@ int main()
     CHECK(e.On() == Editor::Screen::kPick && e.HasOwn() && !e.Unsaved());
     CHECK(press(P::kDown) == Editor::Wish::kLoad && e.Fighter() == 3);
     CHECK(press(P::kB) == Editor::Wish::kClose);
+
+    // Every tint has a name of its own, keeps the order of light and dark, and WHITE and BLACK are what they say.
+    std::vector<std::string> names;
+    for (int tint = 0; tint < kTints; ++tint) {
+        names.push_back(TintName(tint));
+        int last = 32;
+        for (int light = 31; light >= 0; --light) {
+            const auto part = uint8_t(light);
+            const int now = Brightness(Tinted({part, part, part}, tint));
+            CHECK(now <= last);
+            last = now;
+        }
+    }
+    std::ranges::sort(names);
+    CHECK(std::ranges::adjacent_find(names) == names.end());
+    CHECK(Tinted({31, 0, 0}, 48).red == Tinted({31, 0, 0}, 48).green && TintName(48) == "WHITE");
+    CHECK(Brightness(Tinted({31, 31, 31}, 58)) < 14 && TintName(58) == "BLACK");
+
+    // The switch for the other player's colours
+    Editor g(2, false);
+    g.Loaded(Files());
+    CHECK(!g.ShowsOther() && press(0) == Editor::Wish::kNothing);
+    CHECK(g.Press(P::kX, P::kX) == Editor::Wish::kSaveShow && g.ShowsOther());
 
     // Boxes: from any box, any direction ends on a real box.
     Editor f(3);
