@@ -126,6 +126,14 @@ void SetFight(uint8_t* base, const std::optional<sf3tsoereborn::rules::RuleBytes
 
 }  // namespace
 
+bool sf3tsoereborn::moves::NewMovesAllowed(const uint8_t* base)
+{
+    using namespace sf3tsoereborn::rules;
+    if (base[kArcadeRules]) return false;
+    if (const auto agreed = base[kMode] == kOnline ? OnlineRules() : std::nullopt) return (*agreed)[kNewMoves] != 0;
+    return SavedExtras()[kNewMoves] != 0;
+}
+
 std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t* base, uint32_t number)
 {
     constexpr uint32_t kTexts = 0x82E3E870, kLanguage = 0x82E2F4A4;  // one table for each language

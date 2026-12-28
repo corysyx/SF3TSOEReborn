@@ -245,7 +245,7 @@ bool Make(uint8_t* base, const Fighter& f)
 
 }  // namespace
 
-bool SetNewMoves(uint8_t* base, bool on)
+bool SetNewMoves(uint8_t* base, bool on, bool sean)
 {
     if (!Known(base)) return false;
     if (on)
@@ -257,7 +257,7 @@ bool SetNewMoves(uint8_t* base, bool on)
         for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(f.place)), on ? made.command : kNoCommand);
         PutWord(base, kSteps + 16 * uint32_t(f.number) + 4 * uint32_t(f.group), on ? made.lines : OwnLines(f));
         if (f.number == kSean)
-            for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(kTackle)), on ? made.tackle : kOwnTackle);
+            for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(kTackle)), on && sean ? made.tackle : kOwnTackle);
     }
     KeepAnimations(base, on);
     return true;

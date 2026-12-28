@@ -49,3 +49,12 @@ is followed by a change to that one fireball (`FireballOf`). The number of hits 
 The game's own code in an emulator, frame by frame: Sean's four against Ken's, the air ones of Ryu and Ken against Akuma's (states, timing,
 path, projectile, gauge, landing), and their old moves with and without the new ones. Not checked there: hits, which are the game's own
 from the projectile on, and the computer as an opponent, which never uses the new moves.
+
+## Choosing them (`src/moves/pick_moves.*`, `pick_overlay.*`)
+
+- `sub_822DCF90` is one frame of picking a fighter, for each player. While the cursor is on Ryu, Ken or Sean, a box on that player's side says whether the new moves are on, and Back (Select) changes it. The game doesn't see that button there. The choice is kept in `new-moves-off.txt` and fixed for the fight as the fighter is picked.
+- `HasNewMoves(player)`: the lists are shared by both fighters, so what differs between them is asked for each player: whether the new command is made ready, and the fireballs. It's decided when the fight's settings are made and again each time that a fighter is set up (`sub_8232F210`).
+- Online the box is only for one's own player. The choice travels in the first colour of the full set, which is never drawn: "NM" and 0 or 1. Both PCs read it from there for both players. `kOnlineVersion` is 12 because of it.
+- To do: put the choice where the Super Arts are picked, on the same plates. With "All Super Arts" that step is skipped (`sub_822DC0F0`, by `sub_822D3CF8` and `sub_822D3D40`). `sub_822DDF18` reads the buttons there; the row is at `0x834357FC`, the plates are objects of type 0x4F, and sharp pictures are drawn by `sub_821FDC60(object, entry)`, where the entries at `0x82E59D38` (0x8C bytes each) are the names.
+
+While Ryu charges the Shinku Hadoken there's electricity in his hands (`ChargingPictures` in `src/colours/projectile_hook.cpp`).

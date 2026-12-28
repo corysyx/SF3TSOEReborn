@@ -291,7 +291,7 @@ bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
 {
     constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C, kBlink = 0x233, kSide = 0x0A;
     constexpr int kAttacks = 4, kAirHadoken = 25, kShinku = 19;
-    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves()) return false;
+    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters)) return false;
     const int fighter = Half(base, object + kNumber), move = Half(base, object + kMove);
     if ((fighter != 2 && fighter != 11) || Half(base, object + kState) != kAttacks) return false;
     const uint16_t picture = Half(base, object + kPicture);
@@ -351,7 +351,7 @@ std::map<int, Colour> InBlue(const ProjectileLook& look)
 // The fireballs that are lightning or fire with the new moves on. The colours are the fighter's own: his row stays.
 std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
 {
-    if (!moves::HasNewMoves() || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
+    if (!moves::HasNewMoves(Half(base, object + kPlayer) & 1) || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
     const uint32_t at = Word(base, object + kRecord) - kRecords;
     if (at >= kRecordCount * kRecordSize) return {};
     const int fighter = Half(base, object + kFighter), record = int(at / kRecordSize);

@@ -12,7 +12,7 @@ inline constexpr int kRyu = 2, kKen = 11, kSean = 12, kAkuma = 14;
 
 // Puts the new moves in the game's lists, or its own back. Between fights only: it changes what a fight reads all the time.
 // False: these aren't the lists that it knows, and nothing was changed.
-bool SetNewMoves(uint8_t* base, bool on);
+bool SetNewMoves(uint8_t* base, bool on, bool sean = true);  // `sean`: somebody plays him with his; without, his tackle stays the game's own
 // The game copies a fighter's animations' addresses to another list as he loads. Puts ours there; wanted before each use of it.
 void KeepAnimations(uint8_t* base, bool on);
 

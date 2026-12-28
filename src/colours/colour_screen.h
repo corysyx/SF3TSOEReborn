@@ -43,4 +43,9 @@ bool OnScreenMessage(std::string_view name);
 bool TakePad(const lobby::Pad& pad);
 bool PadTaken();
 
+// Online: which of the two fighters is played on this PC, 0 or 1 (colour_hook.cpp). Nothing offline.
+std::optional<uint32_t> OwnPlayer(const uint8_t* base);
+// Online: whether that player picked his fighter with the new moves, as his colours came with it. Nothing offline.
+std::optional<bool> OnlineChoice(uint8_t* base, int player);
+
 }  // namespace sf3tsoereborn::colours

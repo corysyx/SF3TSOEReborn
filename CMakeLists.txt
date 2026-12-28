@@ -104,6 +104,8 @@ set(SF3TSOEREBORN_SOURCES
     src/video/filter_row.cpp
     src/moves/new_moves.cpp
     src/moves/new_moves_hook.cpp
+    src/moves/pick_moves.cpp
+    src/moves/pick_overlay.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/rules/custom_combo.cpp
