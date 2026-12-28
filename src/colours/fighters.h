@@ -35,14 +35,17 @@ inline constexpr std::array<Outfit, 7> kPicked{{
     {"RT", "HEAVY KICK"}, {"X+B+RB", "ALL THREE"},
 }};
 inline constexpr int kGill = 0, kGillLooks = 2;  // he has one for the punches and one for the kicks, and the packs have none for him
-constexpr int LooksOf(int fighter) { return fighter == kGill ? kGillLooks : kLooksEach; }
-constexpr const char* PackName(int pack) { return pack == 0 ? "ORIGINAL" : pack == 1 ? "PACK 1" : "PACK 2"; }
+constexpr int LooksOf(int fighter, int pack = 0) { return pack == kCustomPack || fighter != kGill ? kLooksEach : pack == 0 ? kGillLooks : 0; }
+// The game's outfit that a look goes by, in one of its rows; the custom ones start from it.
+constexpr int OutfitOf(int fighter, int look) { return look % kLooksEach % LooksOf(fighter); }
+constexpr const char* PackName(int pack) { return pack == 0 ? "ORIGINAL" : pack == 1 ? "PACK 1" : pack == 2 ? "PACK 2" : "CUSTOM"; }
 constexpr const char* ButtonOf(int fighter, int look)
 {
     return fighter == kGill ? look % kLooksEach ? "KICKS" : "PUNCHES" : kPicked[size_t(look % kLooksEach)].what;
 }
 inline std::string LookName(int fighter, int look)
 {
+    if (IsCustom(look)) return std::string(PackName(kCustomPack)) + " " + std::to_string(look % kLooksEach + 1);
     return (look < kLooksEach ? "" : std::string(PackName(look / kLooksEach)) + "   ") + ButtonOf(fighter, look);
 }
 

@@ -111,8 +111,8 @@ Palette Row(const Bytes& colours, int row)
 // One of the kLooks before the player changed it. Nothing when he hasn't got it.
 std::optional<Palette> OutfitColours(const Bytes& file, int fighter, int look)
 {
-    if (look % kLooksEach >= LooksOf(fighter) || (fighter == kGill && look >= kLooksEach)) return std::nullopt;
-    auto palette = look < kLooksEach ? Row(file, look) : PackPalette(fighter, look);
+    if (look % kLooksEach >= LooksOf(fighter, look / kLooksEach)) return std::nullopt;
+    auto palette = look < kLooksEach || IsCustom(look) ? Row(file, OutfitOf(fighter, look)) : PackPalette(fighter, look);
     if (palette && fighter == 2) (*palette)[size_t(kBelt)] = (*palette)[size_t(kBlack)];  // the packs don't know that colour either
     return palette;
 }
@@ -327,7 +327,7 @@ PickLooks LoadPickLooks(const std::filesystem::path& game_files, int fighter)
         for (const auto& [number, colour] : changed->second) out.colours[size_t(look)][size_t(number)] = colour;
     }
     out.picture = ReadPicture(Pictures(game_files, fighter), size_t(kRoster[size_t(fighter)].pose));
-    if (out.picture) out.shown = ShownColours(*out.picture, out.colours, LooksOf(fighter));
+    if (out.picture) out.shown = ShownColours(*out.picture, out.colours);
     return out;
 }
 

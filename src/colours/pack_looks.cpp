@@ -7,6 +7,8 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
+#include "colours/fighters.h"
+
 namespace sf3tsoereborn::colours {
 namespace {
 
@@ -55,6 +57,13 @@ std::optional<int> PackOfSlot(uint8_t* base, uint32_t table, int fighter, uint32
     for (int pack = 1; pack < kPacks; ++pack)
         if (SlotOfPack(base, table, fighter, pack) == slot) return pack;
     return std::nullopt;
+}
+
+int LookOfSlot(uint8_t* base, uint32_t table, int fighter, uint32_t slot, int outfit)
+{
+    if (slot >= kCustomSlot) return slot < kCustomSlot + uint32_t(kLooksEach) ? kCustomPack * kLooksEach + int(slot - kCustomSlot) : -1;
+    const auto pack = PackOfSlot(base, table, fighter, slot);
+    return pack && outfit < LooksOf(fighter, *pack) ? *pack * kLooksEach + outfit : -1;
 }
 
 Palette TablePalette(uint8_t* base, uint32_t table, int fighter, uint32_t slot, int outfit)

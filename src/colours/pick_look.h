@@ -24,11 +24,13 @@ bool IsPickingLook(uint16_t kept);
 uint16_t KeepPicking(const PickingLook& now);
 PickingLook KeptPicking(uint16_t kept);
 
-// Which looks a player can have: how many in a row, and which colour packs (bit 1 the first, bit 2 the second).
+// Which looks a player can have: how many original ones, and which colour packs (bit 1 the first, bit 2 the second). The custom ones are
+// always all there, also when they're empty: which are isn't known to the other PC.
 struct LooksThere {
     int columns = kLooksEach;
     uint32_t packs = 0;
-    bool Has(int pack) const { return pack == 0 || (packs >> pack & 1); }
+    bool Has(int pack) const { return pack == 0 || pack == kCustomPack || (packs >> pack & 1); }
+    int Columns(int pack) const { return pack == kCustomPack ? kLooksEach : columns; }
 };
 void MovePick(PickingLook& now, uint32_t buttons, const LooksThere& there);
 // The look itself, or when it's taken (-1: none is) the next one that's free.

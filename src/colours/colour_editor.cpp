@@ -455,15 +455,18 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         return Wish::kSaveLook;
     }
     if (step_ == Step::kButton) {
-        // A row for the original and for each colour pack; up and down go to the next one that there is.
+        // A row for the original, for each colour pack and for the custom ones; up and down go to the next one that there is.
         int to = button_;
         if (buttons & (Presses::kLeft | Presses::kRight)) {
-            const int first = to / kLooksEach * kLooksEach, count = LooksOf(fighter_);
+            const int first = to / kLooksEach * kLooksEach, count = LooksOf(fighter_, to / kLooksEach);
             to = first + (to - first + (buttons & Presses::kRight ? 1 : count - 1)) % count;
         }
         if (buttons & (Presses::kUp | Presses::kDown))
-            do to = (to + (buttons & Presses::kDown ? kLooksEach : kLooks - kLooksEach)) % kLooks;
-            while (!HasLook(to) && to != button_);
+            for (int row = button_ / kLooksEach, tries = kLookRows; tries > 0; --tries) {
+                row = (row + (buttons & Presses::kDown ? 1 : kLookRows - 1)) % kLookRows;
+                to = row * kLooksEach + std::min(button_ % kLooksEach, std::max(LooksOf(fighter_, row) - 1, 0));  // Gill has only two of his own
+                if (HasLook(to)) break;
+            }
         if (to != button_ && HasLook(to)) PickButton(to);
         if (buttons & Presses::kA) step_ = Step::kThing;
         return Wish::kNothing;

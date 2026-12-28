@@ -14,6 +14,11 @@ uint32_t PacksHere();  // bit 1: the first colour pack, bit 2: the second
 // The colours of one of the kLooks that belongs to a pack. Nothing without it.
 std::optional<Palette> PackPalette(int fighter, int look);
 
+// A custom look isn't in the game's table. While one is set, this is in the place of the pack: from here on, and its column.
+inline constexpr uint32_t kCustomSlot = 0xC0;
+// Which of the kLooks a set in the table is, for this outfit; -1: one of the game's that isn't one of them.
+int LookOfSlot(uint8_t* base, uint32_t table, int fighter, uint32_t slot, int outfit);
+
 // In the game's table at this address: a pack's place for a fighter, or the other way round. Nothing when it isn't there.
 std::optional<uint32_t> SlotOfPack(uint8_t* base, uint32_t table, int fighter, int pack);
 std::optional<int> PackOfSlot(uint8_t* base, uint32_t table, int fighter, uint32_t slot);

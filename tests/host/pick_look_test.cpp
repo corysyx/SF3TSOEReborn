@@ -16,7 +16,7 @@ int main()
     // Kept in two bytes that the plates of the Super Arts use afterwards: neither may take the other's for its own, nor the game's.
     for (int art = 0; art < 3; ++art) {
         CHECK(!IsPickingLook(uint16_t(art)));
-        for (int pack = 0; pack < kPacks; ++pack)
+        for (int pack = 0; pack < kLookRows; ++pack)
             for (int column = 0; column < kLooksEach; ++column) {
                 const PickingLook now{art, column, pack};
                 const uint16_t kept = KeepPicking(now);
@@ -30,10 +30,12 @@ int main()
         return now.Look();
     };
     const LooksThere all{7, 6}, none{7, 0}, second{7, 4}, gill{2, 0};
-    CHECK(go({}, {kPickRight, kPickDown}, all) == 8 && go({}, {kPickUp}, all) == 14 && go({}, {kPickLeft}, all) == 6);
-    CHECK(go({0, 3, 0}, {kPickDown}, none) == 3 && go({0, 3, 0}, {kPickUp}, none) == 3);  // without packs there's nowhere to go
-    CHECK(go({}, {kPickDown}, second) == 14 && go({}, {kPickDown, kPickDown}, second) == 0);
+    CHECK(go({}, {kPickRight, kPickDown}, all) == 8 && go({}, {kPickUp}, all) == 21 && go({}, {kPickUp, kPickUp}, all) == 14 && go({}, {kPickLeft}, all) == 6);
+    CHECK(go({0, 3, 0}, {kPickDown}, none) == 24 && go({0, 3, 0}, {kPickDown, kPickDown}, none) == 3);  // without packs there are the custom ones
+    CHECK(go({}, {kPickDown}, second) == 14 && go({}, {kPickDown, kPickDown, kPickDown}, second) == 0);
     CHECK(go({}, {kPickRight}, gill) == 1 && go({}, {kPickRight, kPickRight}, gill) == 0);
+    CHECK(go({}, {kPickDown, kPickLeft}, gill) == 27 && go({}, {kPickDown, kPickLeft, kPickDown}, gill) == 1);  // seven custom ones, two of his own
+    CHECK(OutfitOf(kGill, 27) == 0 && OutfitOf(kGill, 26) == 1 && OutfitOf(3, 26) == 5 && LookName(3, 23) == "CUSTOM 3" && IsCustom(21) && !IsCustom(20));
     CHECK(FreeLook({0, 6, 1}, 13, all).Look() == 7 && FreeLook({0, 6, 1}, 6, all).Look() == 13 && FreeLook({0, 0, 0}, 0, gill).Look() == 1);
 
     // The fire goes where the ice was, and back. In his file the turned rows are changed, in anybody else's nothing but the outfits.
@@ -47,7 +49,7 @@ int main()
     CHECK(at(1, 3) == (Colour{1, 2, 3}) && at(29, 19) == (Colour{1, 2, 3}) && at(29, 3) == Colour{} && at(29, 4) == (Colour{4, 5, 6}));
 
     const Changes packs{{0, {{1, {1, 1, 1}}}}, {20, {{1, {2, 2, 2}}}}, {RowOfLook(9), {{5, {3, 4, 5}}}}, {RowOfLook(20), {{5, {6, 7, 8}}}}};
-    CHECK(FromText(ToText(packs)) == packs && !FromText("outfit 114\n1 = 1 1 1\n") && !FromText("effect 100\n1 = 1 1 1\n"));
+    CHECK(FromText(ToText(packs)) == packs && FromText("outfit 120\n1 = 1 1 1\n") && !FromText("outfit 121\n1 = 1 1 1\n") && !FromText("effect 100\n1 = 1 1 1\n"));
     std::vector<uint8_t> other(3584);
     Apply({{RowOfLook(9), {{5, {3, 4, 5}}}}}, other);
     CHECK(other == std::vector<uint8_t>(3584));

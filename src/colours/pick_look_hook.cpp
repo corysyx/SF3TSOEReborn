@@ -8,6 +8,7 @@
 #include <array>
 #include <chrono>
 #include <mutex>
+#include <optional>
 
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -119,13 +120,14 @@ void Start(uint8_t* base, uint32_t player, uint32_t row_at)
 void Take(const PPCContext& ctx, uint8_t* base, uint32_t player, const PickingLook& now)
 {
     const uint32_t fighter = base[kFighterOf + player], who = PlayerOn(base, player);
-    base[kOutfitOf + player] = uint8_t(now.column);
+    const auto outfit = uint8_t(OutfitOf(int(fighter), now.Look()));
+    base[kOutfitOf + player] = outfit;
     g_chose[player] = now.Look();
     if (!who) {
         REXLOG_WARN("[colours] player {} isn't in the game's list; only the outfit is changed", player + 1);
         return;
     }
-    *rex::memory::GuestPtr<uint8_t*>(base, who + kOutfit) = uint8_t(now.column);
+    *rex::memory::GuestPtr<uint8_t*>(base, who + kOutfit) = outfit;
 
     PPCContext call = ctx;
     const auto again = [&] { call.r1.u64 = ctx.r1.u32 - 0x100; };
@@ -136,7 +138,7 @@ void Take(const PPCContext& ctx, uint8_t* base, uint32_t player, const PickingLo
     call.r3.u64 = list, call.r4.u64 = number;
     sub_8222B5B0(call, base);
     const uint32_t user = call.r3.u32, table = user ? Read(base, user + kTableOf) : TableHere(base);
-    const auto slot = SlotOfPack(base, table, int(fighter), now.pack);
+    const auto slot = now.pack == kCustomPack ? std::optional(kCustomSlot + uint32_t(now.column)) : SlotOfPack(base, table, int(fighter), now.pack);
     uint8_t* const setting = rex::memory::GuestPtr<uint8_t*>(base, who + kPackOf + fighter);
     const uint8_t was = *setting;
     *setting = uint8_t(slot.value_or(0));

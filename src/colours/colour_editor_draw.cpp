@@ -104,8 +104,7 @@ void DrawPick(Canvas& canvas, const Editor& editor)
 
     // What he has, the projectiles first
     Panel(canvas, 340, 130, 820, 632, !on_fighters);
-    if (fighter && !on_list) {  // each is a whole look: a row for the original ones, and for each colour pack
-        const int columns = LooksOf(editor.Fighter());
+    if (fighter && !on_list) {  // each is a whole look: a row for the original ones, for each colour pack, and for the custom ones
         const Look& first = editor.Looks()[0];
         std::vector<Palette> palettes(kLooks);
         for (int i = 0; i < kLooks; ++i) {
@@ -114,27 +113,29 @@ void DrawPick(Canvas& canvas, const Editor& editor)
             if (const auto changed = editor.AllChanges().find(RowOfLook(i)); changed != editor.AllChanges().end())
                 for (const auto& [number, colour] : changed->second) palettes[size_t(i)][size_t(number)] = colour;
         }
-        const auto shown = first.picture ? ShownColours(*first.picture, palettes, columns) : std::array<int, 3>{1, 2, 3};
+        const auto shown = first.picture ? ShownColours(*first.picture, palettes) : std::array<int, 3>{1, 2, 3};
         bool any = false;
         int row = 0;
-        for (int pack = 0; pack < kPacks; ++pack) {
+        for (int pack = 0; pack < kLookRows; ++pack) {
             if (!editor.HasLook(pack * kLooksEach)) continue;
-            const float top = 176 + 156 * float(row++);
-            canvas.Text(358, top - 18, 17, !on_fighters && editor.Button() / kLooksEach == pack ? kSelected : kDim, pack ? "COLOUR " + std::string(PackName(pack)) : "ORIGINAL");
-            for (int column = 0; column < columns; ++column) {
+            const float top = 174 + 119 * float(row++);
+            canvas.Text(358, top - 17, 17, !on_fighters && editor.Button() / kLooksEach == pack ? kSelected : kDim,
+                        pack == 0 ? "ORIGINAL" : pack == kCustomPack ? "CUSTOM: MAKE YOUR OWN" : "COLOUR " + std::string(PackName(pack)));
+            for (int column = 0; column < LooksOf(editor.Fighter(), pack); ++column) {
                 const int number = pack * kLooksEach + column;
                 const float left = 358 + 64.5f * float(column);
                 const bool at = number == editor.Button() && !on_fighters, own = editor.HasOwnLook(number);
-                if (at) canvas.Box(left - 6, top - 6, left + 63, top + 82, kBlack, kBlack), canvas.Box(left - 4, top - 4, left + 61, top + 80, kSelected, kSelected);
-                DrawChip(canvas, left, top, left + 57, top + 76, palettes[size_t(number)], shown, own);
+                if (at) canvas.Box(left - 6, top - 6, left + 63, top + 64, kBlack, kBlack), canvas.Box(left - 4, top - 4, left + 61, top + 62, kSelected, kSelected);
+                if (pack == kCustomPack && !own) DrawEmpty(canvas, left, top, left + 57, top + 58, 0);
+                else DrawChip(canvas, left, top, left + 57, top + 58, palettes[size_t(number)], shown, own && pack != kCustomPack);
                 const std::string_view button = kPicked[size_t(column)].button;
-                canvas.Text(left + 28, top + 97, 15, at ? kSelected : kText,
-                            editor.Fighter() == kGill ? ButtonOf(kGill, number) : button.contains('+') ? "ALL 3" : menu::ButtonName(kPicked[size_t(column)].button), 0.5f);
-                any |= own;
+                canvas.Text(left + 28, top + 76, 15, at ? kSelected : kText,
+                            pack == kCustomPack ? std::to_string(column + 1) : editor.Fighter() == kGill ? ButtonOf(kGill, number) : button.contains('+') ? "ALL 3" : menu::ButtonName(kPicked[size_t(column)].button), 0.5f);
+                any |= own && pack != kCustomPack;
             }
         }
-        if (editor.Fighter() == kGill) canvas.Text(358, 330, 18, kDim, "The colour packs have no looks for Gill.", 0, 440);
-        else if (row == 1) canvas.Text(358, 330, 18, kDim, "Colour packs add 7 more looks each. Close the game and run Install-DLC.bat to add yours.", 0, 440);
+        if (editor.Fighter() == kGill) canvas.Text(358, 430, 18, kDim, "The colour packs have no looks for Gill.", 0, 440);
+        else if (row == 2) canvas.Text(358, 430, 18, kDim, "Colour packs add 7 more looks each. Close the game and run Install-DLC.bat to add yours.", 0, 440);
         if (any) {
             const std::string yours = "CHANGED BY YOU";
             const float left = 804 - canvas.Width(yours, 15) - 22;
@@ -181,7 +182,7 @@ void DrawPick(Canvas& canvas, const Editor& editor)
     if (look.like >= 0 && look.normal) DrawSizes(canvas, editor);
     else DrawFighter(canvas, 840, 130, 1220, 560, look, editor.Own());
     canvas.Text(1030, 584, 22, kSelected, look.IsEffect() || !fighter ? look.what : LookName(editor.Fighter(), editor.Button()), 0.5f);
-    canvas.Text(1030, 612, 18, editor.HasOwn() ? kChanged : kDim, editor.HasOwn() ? "YOUR COLOURS" : "ORIGINAL COLOURS", 0.5f);
+    canvas.Text(1030, 612, 18, editor.HasOwn() ? kChanged : kDim, editor.HasOwn() ? "YOUR COLOURS" : IsCustom(editor.Button()) && !look.IsEffect() && fighter ? "EMPTY: STARTS FROM THESE" : "ORIGINAL COLOURS", 0.5f);
 
     const bool projectile = on_list && editor.CanLookLike();
     float x = canvas.Button(60, 660, "A", kGreen, !on_list ? "NEXT" : projectile ? "WHICH PROJECTILE" : "CHANGE THE COLOURS", kSelected);

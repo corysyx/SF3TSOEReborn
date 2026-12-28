@@ -102,7 +102,7 @@ int main()
     CHECK(!ryu.at(0).contains(kBelt) && ryu.at(0).size() == 2 && ryu.at(1).contains(kBelt) && ryu.at(2).contains(kBelt) && ryu.at(19).size() == 2);
     std::string problem;
     const std::string row = std::to_string(SwapRow(hadoken, 9));
-    for (const std::string& bad : std::initializer_list<std::string>{"HADOKEN = DAN", "KIKOKEN = SEAN SUPER", "HADOKEN", "colour 19 5 = 1 2 3", "size 19 = 70", "size " + row + " = 20", "outfit 21", "outfit", "outfit -1", "outfit 1x", "size " + row + " = 7x", "size " + row + " = ", "colour " + row + " 0 = 1 2 3",
+    for (const std::string& bad : std::initializer_list<std::string>{"HADOKEN = DAN", "KIKOKEN = SEAN SUPER", "HADOKEN", "colour 19 5 = 1 2 3", "size 19 = 70", "size " + row + " = 20", "outfit 28", "outfit", "outfit -1", "outfit 1x", "size " + row + " = 7x", "size " + row + " = ", "colour " + row + " 0 = 1 2 3",
                                   "colour " + row + " 5 = 1 2", "colour " + row + " 5 = 1 2 32", "colour " + row + " 5 = 1 2 3 4", "colour 99999 5 = 1 2 3", "colour " + row + " 5 = 1 -2 3"})
         CHECK(!SwapsFromText("# one\n" + bad, 11, &problem) && problem == "line 2");
     CHECK(!SwapsFromText(SwapsToText(swaps), 2));  // Ryu's own rows are others

@@ -111,8 +111,10 @@ static void Looks()
     press(P::kA), press(P::kRight), press(P::kRight), press(P::kDown);
     CHECK(e.Button() == 16 && e.Row() == RowOfLook(16) && IsPackRow(e.Row()) && !e.Current().IsEffect() && !e.HasOwnLook(16));
     press(P::kDown);
+    CHECK(e.Button() == 23 && IsCustom(e.Button()) && !e.HasOwnLook(23));
+    press(P::kDown);
     CHECK(e.Button() == 2);
-    press(P::kUp), press(P::kLeft), press(P::kLeft), press(P::kLeft);
+    press(P::kUp), press(P::kUp), press(P::kLeft), press(P::kLeft), press(P::kLeft);
     CHECK(e.Button() == 20);
     // The sliders, below the chart: down from its last row, or from ORIGINAL
     press(P::kA), press(P::kA), press(P::kDown);
@@ -138,10 +140,10 @@ static void Looks()
     Editor c(3);
     c.Loaded(files);
     for (const uint32_t b : {P::kA, P::kDown, P::kBack, P::kDown, P::kRight}) c.Press(b, b);
-    CHECK(c.Button() == 1 && c.Press(P::kStart, P::kStart) == Editor::Wish::kSaveLook && c.Own() == files.looks[14].original);
+    CHECK(c.Button() == 22 && !c.HasOwnLook(22) && c.Press(P::kStart, P::kStart) == Editor::Wish::kSaveLook && c.Own() == files.looks[14].original && c.HasOwnLook(22) && c.AllChanges().contains(RowOfLook(22)));
 
     Editor gill(0);
-    for (size_t i = 2; i < files.looks.size(); ++i) files.looks[i].there = false;
+    for (size_t i = 2; i < size_t(kPacks * kLooksEach); ++i) files.looks[i].there = false;
     gill.Loaded(files);
     gill.Press(P::kA, 0);
     gill.Press(P::kRight, 0);
@@ -149,7 +151,11 @@ static void Looks()
     gill.Press(P::kRight, 0);
     CHECK(gill.Button() == 0);
     gill.Press(P::kDown, 0);
-    CHECK(gill.Button() == 0);
+    CHECK(gill.Button() == 21);
+    gill.Press(P::kLeft, 0);
+    CHECK(gill.Button() == 27);
+    gill.Press(P::kDown, 0);
+    CHECK(gill.Button() == 1);
 }
 
 int main()

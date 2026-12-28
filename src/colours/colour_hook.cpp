@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -110,8 +111,8 @@ REX_HOOK_RAW(sub_82221AB0)
     constexpr uint32_t kPackSet = 0x294, kOutfitSet = 0x3AC;
     const uint32_t player = ctx.r3.u32, fighter = ctx.r4.u32 & 0xFF;
     const int outfit = *rex::memory::GuestPtr<uint8_t*>(base, player + kOutfitSet);
-    const auto pack = PackOfSlot(base, TableHere(base), int(fighter), *rex::memory::GuestPtr<uint8_t*>(base, player + kPackSet + fighter));
-    g_set_for[player] = {int(fighter), outfit, pack && outfit < kLooksEach ? *pack * kLooksEach + outfit : -1};
+    const uint32_t slot = *rex::memory::GuestPtr<uint8_t*>(base, player + kPackSet + fighter);
+    g_set_for[player] = {int(fighter), outfit, LookOfSlot(base, TableHere(base), int(fighter), slot, outfit)};
     __imp__sub_82221AB0(ctx, base);
 }
 
@@ -136,13 +137,13 @@ REX_HOOK_RAW(sub_821E66B0)
 {
     const int fighter = uint8_t(ctx.r4.u32), outfit = uint8_t(ctx.r6.u32);
     const uint32_t table = ctx.r3.u32, slot = uint8_t(ctx.r5.u32), set = ctx.r7.u32;
+    if (slot >= kCustomSlot) ctx.r5.u64 = 0;  // a custom look starts from the original colours
     __imp__sub_821E66B0(ctx, base);
     if (!set || !table || fighter >= kFighters) return;
-    const auto pack = PackOfSlot(base, table, fighter, slot);
-    const int look = pack && outfit < LooksOf(fighter) ? *pack * kLooksEach + outfit : -1;
+    const int look = LookOfSlot(base, table, fighter, slot, outfit);
     const std::span<uint8_t> full{rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize};
     // The packs don't know that Ryu's belt has a colour of its own here. As in his own outfits it's left alone, which means black.
-    if (fighter == kRyu && slot != 0 && outfit < kLooksEach) ApplyFull({{kBelt, TablePalette(base, table, fighter, 0, outfit)[size_t(kBelt)]}}, full);
+    if (fighter == kRyu && slot != 0 && slot < kCustomSlot && outfit < kLooksEach) ApplyFull({{kBelt, TablePalette(base, table, fighter, 0, outfit)[size_t(kBelt)]}}, full);
     const Changes changes = LoadChanges(fighter);
     // The game's message has only the outfit, so the rest goes by our own link. Also when nothing is changed: that ends what was before.
     sf3tsoereborn::online::OfferColours(PackLook({fighter, fighter == kGill ? Changes{} : changes, SwapsOn(fighter, look)}));
@@ -236,6 +237,8 @@ REX_HOOK_RAW(sub_8230A300)
     std::optional<SentLook> look;  // to get his projectiles ready
     uint8_t *put_back = nullptr, *row_back = nullptr;
     std::array<uint8_t, 2 * size_t(kColours)> row_as_it_was;
+    uint8_t* gill_back = nullptr;
+    std::vector<uint8_t> gill_as_he_was;
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
     const uint8_t kind = uint8_t(ctx.r5.u32);
     const bool shared = kind == 2 && uint16_t(ctx.r6.u32) == kFirstShared;  // default.bin, all of it
@@ -252,10 +255,11 @@ REX_HOOK_RAW(sub_8230A300)
         if (fighter == kGill && file && size >= kGillFile && outfit < kGillLooks) {
             // He's painted from the file, which has him twice. The full set is only how the other player's colours get here.
             const std::span<uint8_t> colours{rex::memory::GuestPtr<uint8_t*>(base, file), kGillFile};
+            if (!freed) gill_as_he_was.assign(colours.begin(), colours.end()), gill_back = colours.data();
             if (!worn.other) {
                 const Changes changes = LoadChanges(fighter);
-                Apply(WithTurnedGill(changes), colours);
-                if (const auto found = changes.find(outfit); found != changes.end()) worn.colours = found->second;
+                if (const auto found = wears < 0 ? changes.end() : changes.find(RowOfLook(wears)); found != changes.end()) worn.colours = found->second;
+                Apply(WithTurnedGill({{outfit, worn.colours}}), colours);
             } else if (std::array<uint8_t, kFullSize> full{}; ShowsOther() && ReadFullSet(base, uint32_t(player), full)) {
                 const uint32_t table = TableHere(base);
                 const Palette normal = TablePalette(base, table, fighter, 0, outfit);
@@ -319,7 +323,7 @@ REX_HOOK_RAW(sub_8230A300)
                 REXLOG_INFO("[colours] player {}: {} effects changed{}", player + 1, effects.size(), worn.other ? " by the other player" : "");
             }
             REXLOG_INFO("[colours] player {}: fighter {}, outfit {}, {} colours changed{}", player + 1, fighter, outfit,
-                        worn.colours.size(), !worn.other ? wears >= kLooksEach ? " by a colour pack" : "" : worn.hidden ? " by the other player, not shown" : " by the other player");
+                        worn.colours.size(), !worn.other ? wears >= kLooksEach ? " in a look of its own" : "" : worn.hidden ? " by the other player, not shown" : " by the other player");
         }
         base[kSetKept + player] = 0;
         const std::lock_guard lock(g_mutex);
@@ -328,6 +332,7 @@ REX_HOOK_RAW(sub_8230A300)
     __imp__sub_8230A300(ctx, base);
     if (put_back) std::ranges::copy(as_it_was, put_back);
     if (row_back) std::ranges::copy(row_as_it_was, row_back);
+    if (gill_back) std::ranges::copy(gill_as_he_was, gill_back);
     if (shared) g_shared.originals.clear();  // they're fresh
     if (shared || kind == kFighterFile) PaintShared(ctx, base);
     if (!look) return;

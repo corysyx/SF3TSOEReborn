@@ -20,9 +20,10 @@ inline constexpr int kFirstEffect = 16, kEndEffects = 26;  // rows of the same f
 // Rows of the game's table of colours in use, from assets/Colors/default.bin: effects that both players share.
 inline constexpr int kFirstShared = 32, kEndShared = 64;
 inline constexpr int kColours = 64;    // in one outfit; 0 is see-through
-// The looks a fighter can be picked in: his seven, then the seven of each colour pack (DLC), all by the game's order of the buttons.
-// Changes keeps the packs' in rows of their own, which no file has.
-inline constexpr int kLooksEach = 7, kPacks = 3, kLooks = kLooksEach * kPacks;  // kPacks: with the original as number 0
+// The looks a fighter can be picked in, in rows of seven: his own, those of each colour pack (DLC), all by the game's order of the buttons,
+// and the player's custom ones, which start from his own. Changes keeps all but the first in rows of their own, which no file has.
+inline constexpr int kLooksEach = 7, kPacks = 3, kCustomPack = kPacks, kLookRows = kPacks + 1, kLooks = kLooksEach * kLookRows;  // kPacks: with the original as number 0
+constexpr bool IsCustom(int look) { return look / kLooksEach == kCustomPack; }
 inline constexpr int kFirstPackRow = 100, kEndPackRows = kFirstPackRow + kLooks - kLooksEach;
 constexpr int RowOfLook(int look) { return look < kLooksEach ? look : kFirstPackRow + look - kLooksEach; }
 constexpr bool IsPackRow(int row) { return row >= kFirstPackRow && row < kEndPackRows; }
@@ -49,7 +50,7 @@ void ApplyFull(const std::map<int, Colour>& colours, std::span<uint8_t> set);
 using Changes = std::map<int, std::map<int, Colour>>;
 
 // As a text file, and back:
-//   outfit 0          (100 to 106 are the first colour pack's, 107 to 113 the second's)
+//   outfit 0          (100 to 106 are the first colour pack's, 107 to 113 the second's, 114 to 120 custom)
 //   2 = 31 28 10
 //   effect 20
 //   1 = 31 31 31

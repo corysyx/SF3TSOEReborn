@@ -65,8 +65,8 @@ File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 i
 
 If the row is missing, the log says why (`[colours] ...`).
 
-**21 looks for each fighter** (7 of Gill's are 2): the original ones, and 7 from each colour pack that's installed. A pack's look is its number, `pack * 7 + outfit`; in the text
-file it's `outfit 100` to `113` (`RowOfLook`), and its projectiles are under `outfit 7` to `20`. **Brightness and saturation** (`Adjusted` in `tints.cpp`) are only in the colours: when a
+**28 looks for each fighter** (Gill: 2 and the custom ones): the original ones, 7 from each colour pack that's installed, and 7 custom ones, which start from the original outfit in the same place. A look is
+its number, `row * 7 + column`; in the text file all but the original ones are `outfit 100` to `120` (`RowOfLook`), and their projectiles are under `outfit 7` to `27`. **Brightness and saturation** (`Adjusted` in `tints.cpp`) are only in the colours: when a
 part is picked again, `FindDye` finds the chart's colour and both sliders from them. They come after the chart's colour, and with ORIGINAL they change the original colours.
 
 ## The colour packs, and the menu after picking a fighter
@@ -77,6 +77,8 @@ part is picked again, `FindDye` finds the chart's colour and both sliders from t
 - Picking goes in steps for each player, `0x83436520 + 4 * player`: 2 a fighter, 3 waiting, 4 a Super Art, 5 ready; `0x822DC5C0` runs one frame of them. `pick_look_hook.cpp` doesn't let step 4 run while
   the menu is there. The choice is in the row of the Super Art (`0x834357FC`), as the versions of Move Edit are afterwards, with other marks (`pick_look.h`).
 - Taking a look sets the outfit, lends the game the pack's place in the player's setting (`+0x294` + fighter), and has the full set filled in again, online sent again (`0x82219EF8`).
+- A custom look isn't in the game's table: while the set is filled in, the player's setting is `0xC0` + column, which only our hook of `0x821E66B0` sees. The row is always there, empty ones too, because the
+  other PC can't know which are; an empty one is the original outfit.
 - Online both PCs go through the menu with the same buttons, so each must know which packs the other has: a byte in the greeting (`Greeting::packs`, `kOnlineVersion` 19). The other player's box only says that he's choosing.
 - **Checked** with this code itself on the game's own steps in an emulator: both players, packs in any order, the same fighter twice, time running out; the colours in the fight; and as two PCs of which one has no
   packs. **Not yet seen in the running game.**
