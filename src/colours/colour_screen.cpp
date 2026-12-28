@@ -202,8 +202,14 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
                                  picture ? std::make_shared<const Picture>(std::move(*picture)) : nullptr});
     }
     files.swaps = LoadSwaps(fighter);
-    for (Look& look : files.looks)
+    for (Look& look : files.looks) {
         if (look.IsEffect()) look.thrown = ThrownBy(fighter, look.what);
+        if (look.thrown < 0 || !IsNew(look.thrown)) continue;
+        // Not in the fighter's own files: as the look that it has.
+        const auto& itself = files.choices[size_t(AllThrown()[size_t(look.thrown)].looks)];
+        look.original = itself.colours;
+        if (itself.picture) look.picture = itself.picture;
+    }
     return files;
 }
 
@@ -229,7 +235,11 @@ TryOut LoadTryOut(const std::filesystem::path& game_files, const Editor& editor)
         return one.value_or(Picture{});
     };
     const Bytes own = pictures(fighter), other = pictures(target), sparks = ReadFile(game_files / "Effect" / "ef06.bin");
-    for (const Pose& pose : ThrowOf(fighter, FliesDown(look.thrown)).poses) out.poses.push_back(read(own, pose.picture));
+    const Bytes akumas = FliesDown(look.thrown) && fighter != 14 ? pictures(14) : Bytes{};
+    for (const Pose& pose : ThrowOf(fighter, FliesDown(look.thrown)).poses) {
+        auto open = akumas.empty() ? std::nullopt : WithOpenHand(own, akumas, pose.picture);
+        out.poses.push_back(open ? std::move(*open) : read(own, pose.picture));
+    }
     out.poses.push_back(read(own, kRoster[size_t(fighter)].pose));
     out.stands = read(other, kRoster[size_t(target)].pose);
     out.hurt = read(other, kHurtPose);
@@ -276,7 +286,11 @@ bool SaveText(const std::filesystem::path& path, int fighter, const std::string&
     return !error;
 }
 
-bool SaveChanges(int fighter, const Changes& changes) { return SaveText(ChangesPath(fighter), fighter, ToText(changes)); }
+bool SaveChanges(int fighter, Changes changes)
+{
+    changes.erase(kNoRow);  // a file with it couldn't be read again
+    return SaveText(ChangesPath(fighter), fighter, ToText(changes));
+}
 bool SaveSwaps(int fighter, const ButtonSwaps& swaps) { return SaveText(SwapsPath(fighter), fighter, SwapsToText(swaps)); }
 
 class Overlay final : public rex::ui::ImGuiDialog {

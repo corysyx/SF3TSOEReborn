@@ -14,9 +14,10 @@ struct Throw {
     int leaves;  // the pose in which the projectile appears
 };
 
-// `air`: Akuma's from a jump.
+// `air`: from a jump. Ryu's and Ken's is the new move, drawn with an open hand (WithOpenHand).
 inline Throw ThrowOf(int fighter, bool air = false)
 {
+    if (air && fighter != 14) return {{{577, 7}, {578, 5}, {581, 1}, {582, 6}, {583, 4}, {73, 12}, {74, 12}}, 2};
     if (air) return {{{577, 6}, {578, 1}, {768, 1}, {769, 4}, {770, 2}, {771, 1}, {772, 6}, {770, 4}, {73, 12}, {74, 12}}, 5};
     switch (fighter) {
     case 9: return {{{624, 6}, {625, 6}, {626, 6}, {627, 8}, {628, 6}, {629, 6}, {695, 6}}, 2};

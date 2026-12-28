@@ -49,10 +49,10 @@ constexpr uint32_t kLoaded = 0x83376200, kLoadedSize = 12;                      
 constexpr uint32_t kFrames = 0x83436222;                                            // counts frames
 constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80;
 
-// default.bin has 29 rows of plain black from 462 on that nothing uses. Three for each projectile that looks like another one.
-constexpr int kFreeRows = 462, kRowsEach = 3, kFreeForPlayer = 14;
+// default.bin has 29 rows of plain black from 462 on that nothing uses. Each projectile that looks like another one takes the one to three that it needs.
+constexpr int kFreeRows = 462, kFreeForPlayer = 14;
 constexpr int kNewRows = 2;  // the last ones, for a new move
-static_assert(kRowsEach * kMostThrown + kNewRows <= kFreeForPlayer);
+constexpr int kSwapRows = kFreeForPlayer - kNewRows;
 
 uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
 uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
@@ -278,6 +278,26 @@ bool DrewOpenHand(PPCContext& ctx, uint8_t* base, uint32_t object)
     return true;
 }
 
+std::vector<uint8_t> ColoursOf(int fighter)
+{
+    char name[32];
+    std::snprintf(name, sizeof(name), "Colors/pl%02dpl.bin", kRoster[size_t(fighter)].file);
+    return ReadGameFile(name);
+}
+
+// A look's colours in the shades of Ryu's Hadoken. Light to dark they're the first ones of a row.
+std::map<int, Colour> InBlue(const ProjectileLook& look)
+{
+    constexpr int kRyu = 2, kHadoken = 19, kLightToDark = 28;
+    const auto shades = [](const std::vector<uint8_t>& from, int row) {
+        std::map<int, Colour> out;
+        for (int i = 1; i <= kLightToDark; ++i)
+            if (const size_t at = 2 * (size_t(row) * kColours + size_t(i)); at + 2 <= from.size()) out[i] = FromGame(uint16_t(from[at] | from[at + 1] << 8));
+        return out;
+    };
+    return InShadesOf(shades(ColoursOf(look.fighter), look.row), shades(ColoursOf(kRyu), kHadoken));
+}
+
 }  // namespace
 
 void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
@@ -293,25 +313,13 @@ void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
         REXLOG_WARN("[projectiles] no pictures for the new move of fighter {}", fighter);
         return;
     }
-    // His own Hadoken's row, light to dark, and the next one, which one of the ways it ends uses.
-    constexpr int kRyu = 2, kBlue = 19, kLightToDark = 28;
-    const auto file = [](int whose) {
-        char name[32];
-        std::snprintf(name, sizeof(name), "Colors/pl%02dpl.bin", kRoster[size_t(whose)].file);
-        return ReadGameFile(name);
-    };
-    const auto shades = [](const std::vector<uint8_t>& from, int row) {
-        std::map<int, Colour> out;
-        for (int i = 1; i <= kLightToDark; ++i)
-            if (const size_t at = 2 * (size_t(row) * kColours + size_t(i)); at + 2 <= from.size()) out[i] = FromGame(uint16_t(from[at] | from[at + 1] << 8));
-        return out;
-    };
-    const auto ryus = file(kRyu);
-    const int first = kFreeRows + kFreeForPlayer * player + kRowsEach * kMostThrown;
-    for (int i = 0; i < kNewRows; ++i) PaintRow(ctx, base, first + i, ryus, kBlue + i, nullptr);
-    if (look.row != kBlue) {
-        const auto painted = InShadesOf(shades(file(look.fighter), look.row), shades(ryus, kBlue));
-        PaintRow(ctx, base, first + look.row - kBlue, ryus, kBlue, &painted);
+    constexpr int kRyu = 2, kFirstRow = 19;  // his Hadoken's, and the next one, which one of the ways it ends uses
+    const auto ryus = ColoursOf(kRyu);
+    const int first = kFreeRows + kFreeForPlayer * player + kSwapRows;
+    for (int i = 0; i < kNewRows; ++i) PaintRow(ctx, base, first + i, ryus, kFirstRow + i, nullptr);
+    if (look.blue) {
+        const auto painted = InBlue(look);
+        PaintRow(ctx, base, first + look.row - kFirstRow, ryus, kFirstRow, &painted);
     }
     ready = {&*found, first};
 }
@@ -332,22 +340,29 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
     Ready& ready = g_ready[size_t(player)];
     ready = {fighter, {}};
     const Swaps swaps = fighter > 0 && outfit >= 0 && outfit < kButtons ? LoadSwaps(fighter)[size_t(outfit)] : Swaps{};
+    int used = 0;
     for (const auto& [thrown, which] : swaps.looks) {
         const ProjectileLook& look = ProjectileLooks()[size_t(which)];
-        if (int(ready.swaps.size()) == kMostThrown) break;
+        const int needs = look.to_rows - look.rows + 1;
+        if (used + needs > kSwapRows) {
+            REXLOG_WARN("[projectiles] no room left for {} as {}", AllThrown()[size_t(thrown)].name, look.FullName());
+            continue;
+        }
         if (!HavePictures(base, look.file)) {
             REXLOG_WARN("[projectiles] no pictures for {}", look.FullName());
             continue;
         }
-        const int first = kFreeRows + kFreeForPlayer * player + kRowsEach * int(ready.swaps.size());
+        const int first = kFreeRows + kFreeForPlayer * player + used - look.rows;  // where its row 0 would be
+        used += needs;
         const bool shared = look.row >= kFirstShared;
-        char name[32];
-        std::snprintf(name, sizeof(name), "Colors/pl%02dpl.bin", kRoster[size_t(look.fighter)].file);
-        const auto file = ReadGameFile(shared ? "Colors/default.bin" : name);
+        const auto file = shared ? ReadGameFile("Colors/default.bin") : ColoursOf(look.fighter);
         const int from = shared ? look.row : 19;  // 19 to 21 are a fighter's projectiles
         const auto changes = swaps.colours.find(SwapRow(thrown, which));
-        for (int i = 0; i < kRowsEach; ++i)
-            PaintRow(ctx, base, first + i, file, from + i - (shared ? kFirstShared : 0), from + i == look.row && changes != swaps.colours.end() ? &changes->second : nullptr);
+        std::map<int, Colour> painted = look.blue ? InBlue(look) : std::map<int, Colour>{};
+        if (changes != swaps.colours.end())
+            for (const auto& [number, colour] : changes->second) painted[number] = colour;
+        for (int i = look.rows; i <= look.to_rows; ++i)
+            PaintRow(ctx, base, first + i, file, from + i - (shared ? kFirstShared : 0), from + i == look.row ? &painted : nullptr);
         ready.swaps.push_back({&AllThrown()[size_t(thrown)], &look, first, SizeOf(swaps.sizes, thrown, which), TurnedPictures(base, thrown, which)});
         REXLOG_INFO("[projectiles] player {}: {} looks like {}, {}%{}", player + 1, AllThrown()[size_t(thrown)].name, look.FullName(),
                     ready.swaps.back().size, ready.swaps.back().turn ? ", turned" : "");

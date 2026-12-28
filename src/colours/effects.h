@@ -20,12 +20,16 @@ struct Effect {
     int also = -1;  // another row with the same colours, for the same picture at other times
 };
 
+// A row that a fighter's file has, but nothing uses: for the new moves, which have their colours elsewhere (NewThrown in projectiles.h).
+inline constexpr int kNoRow = 26;
+
 inline std::vector<Effect> AllEffects()
 {
     using enum PictureFile;
     return {
         {2, 19, "HADOKEN", {{kProjectiles, 9}}},
         {2, 21, "FIRE HADOKEN", {{kProjectiles, 30}}},
+        {2, kNoRow, "AIR HADOKEN", {{kProjectiles, 9}}},
         {2, 20, "SUPER HADOKEN", {{kProjectiles, 58}}},
         {2, 20, "ELECTRIC HADOKEN", {{kProjectiles, 64}, {kProjectiles, 65}}},
         {4, 19, "ROSE", {{kOwn, 751}}, 21},
@@ -46,7 +50,9 @@ inline std::vector<Effect> AllEffects()
         {9, 48, "FLYING JUNK 1", {{kOwn, 1422}, {kOwn, 1444}}},
         {9, 49, "FLYING JUNK 2", {{kOwn, 1476}}},
         {11, 19, "HADOKEN", {{kProjectiles, 9}}},
+        {11, kNoRow, "AIR HADOKEN", {{kProjectiles, 9}}},
         {11, 21, "FIRE", {{kOwn, 996}}},
+        {12, kNoRow, "HADOKEN", {{kProjectiles, 9}}},
         {12, 20, "SUPER FIREBALL", {{kProjectiles, 79}, {kProjectiles, 82}}},
         {12, 42, "BASKETBALL", {{kOwn, 733}}},
         {13, 52, "METAL SPHERE", {{kOwn, 1360}}},

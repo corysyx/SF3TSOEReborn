@@ -238,9 +238,9 @@ int main()
         std::vector<std::string> names;
         Changes all;
         for (const Effect& effect : EffectsOf(fighter)) {
-            CHECK((effect.row >= kFirstEffect && effect.row < kEndEffects) || (effect.row >= kFirstShared && effect.row < kEndShared));
+            CHECK(effect.row == kNoRow || (effect.row >= kFirstEffect && effect.row < kEndEffects) || (effect.row >= kFirstShared && effect.row < kEndShared));
             names.push_back(effect.name);
-            all[effect.row][1] = {1, 2, 3};
+            if (effect.row != kNoRow) all[effect.row][1] = {1, 2, 3};
         }
         CHECK(names.size() >= 6 && names.size() <= 12);  // what the screen has room for
         std::ranges::sort(names);

@@ -9,23 +9,26 @@
 namespace sf3tsoereborn::colours {
 
 namespace {
-constexpr int kFromTheAir = 4;  // in ProjectileLooks
+constexpr int kFromTheAir = 4, kFromTheAirInBlue = 11;  // in ProjectileLooks
+bool DrawnDown(int look) { return look == kFromTheAir || look == kFromTheAirInBlue; }
 }
 
 std::span<const ProjectileLook> ProjectileLooks()
 {
     static const ProjectileLook kLooks[] = {
-        {"RYU", "HADOKEN", kSharedPictures, 2, 19, 9, 28, 9, 0, 34, 1897, 0},
-        {"RYU", "SUPER", kSharedPictures, 2, 20, 56, 63, 58, 4, 122, 3110, 0},
-        {"RYU", "ELECTRIC", kSharedPictures, 2, 20, 64, 71, 64, 8, 37, 1726, 0},
-        {"AKUMA", "FIRE", kSharedPictures, 14, 21, 30, 49, 30, 3, 34, 1897, 0},
-        {"AKUMA", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0},
-        {"AKUMA", "SUPER", 15, 14, 20, 862, 877, 870, 105, 61, 3740, 0},
-        {"SEAN", "SUPER", kSharedPictures, 12, 20, 79, 90, 79, 53, 42, 2394, 0},
-        {"CHUN-LI", "KIKOKEN", 16, 15, 19, 1581, 1598, 1584, 208, 42, 1088, 0},
-        {"REMY", "PROJECTILE", 20, 19, 19, 928, 935, 930, 160, 16, 370, 0},
-        {"URIEN", "SPHERE", 14, 13, 52, 1344, 1373, 1360, -1, 45, 1988, 52},
-        {"ORO", "ORB", 10, 9, 19, 1288, 1299, 1294, 36, 55, 3001, 4},
+        {"RYU", "HADOKEN", kSharedPictures, 2, 19, 9, 28, 9, 0, 34, 1897, 0, 0, 1},
+        {"RYU", "SUPER", kSharedPictures, 2, 20, 56, 63, 58, 4, 122, 3110, 0, 0, 1},
+        {"RYU", "ELECTRIC", kSharedPictures, 2, 20, 64, 71, 64, 8, 37, 1726, 0, 0, 1},
+        {"AKUMA", "FIRE", kSharedPictures, 14, 21, 30, 49, 30, 3, 34, 1897, 0, 0, 2},
+        {"AKUMA", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0, 1, 1},
+        {"AKUMA", "SUPER", 15, 14, 20, 862, 877, 870, 105, 61, 3740, 0, 0, 1},
+        {"SEAN", "SUPER", kSharedPictures, 12, 20, 79, 90, 79, 53, 42, 2394, 0, 0, 1},
+        {"CHUN-LI", "KIKOKEN", 16, 15, 19, 1581, 1598, 1584, 208, 42, 1088, 0, 0, 1},
+        {"REMY", "PROJECTILE", 20, 19, 19, 928, 935, 930, 160, 16, 370, 0, 0, 0},
+        {"URIEN", "SPHERE", 14, 13, 52, 1344, 1373, 1360, -1, 45, 1988, 52, 0, 0},
+        {"ORO", "ORB", 10, 9, 19, 1288, 1299, 1294, 36, 55, 3001, 4, 0, 0},
+        // The new air Hadoken: Akuma's, in blue
+        {"RYU", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0, 1, 1, true},
     };
     return kLooks;
 }
@@ -48,13 +51,18 @@ std::span<const Thrown> AllThrown()
         {14, "SUPER HADOKEN", 5, {0x6B, 0x93, 0x7F, 0x95}},
         {15, "KIKOKEN", 7, {0xB3, 0xB8}},
         {19, "PROJECTILE", 8, {0x9E, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8}},
+        // Of the new moves. At the end, as the colours that players save go by the place in this list.
+        {2, "AIR HADOKEN", kFromTheAirInBlue, {0x7A, 0x94}},
+        {11, "AIR HADOKEN", kFromTheAirInBlue, {0x7A, 0x94}},
+        {12, "HADOKEN", 0, {0x07, 0x4F}},
     };
     return kThrown;
 }
 
 std::span<const NewThrown> AllNewThrown()
 {
-    static const NewThrown kNew[] = {{2, {0x7A, 0x94}, kFromTheAir}, {11, {0x7A, 0x94}, kFromTheAir}, {12, {0x07, 0x4F}, 0}};
+    static const NewThrown kNew[] = {
+        {2, "AIR HADOKEN", {0x7A, 0x94}, kFromTheAirInBlue}, {11, "AIR HADOKEN", {0x7A, 0x94}, kFromTheAirInBlue}, {12, "HADOKEN", {0x07, 0x4F}, 0}};
     return kNew;
 }
 
@@ -76,6 +84,12 @@ std::map<int, Colour> InShadesOf(const std::map<int, Colour>& colours, const std
     return out;
 }
 
+bool IsNew(int thrown)
+{
+    const Thrown& which = AllThrown()[size_t(thrown)];
+    return std::ranges::any_of(AllNewThrown(), [&](const NewThrown& each) { return each.fighter == which.fighter && std::string_view(each.name) == which.name; });
+}
+
 int ThrownBy(int fighter, std::string_view name)
 {
     const auto all = AllThrown();
@@ -83,13 +97,13 @@ int ThrownBy(int fighter, std::string_view name)
     return found == all.end() ? -1 : int(found - all.begin());
 }
 
-bool FliesDown(int thrown) { return AllThrown()[size_t(thrown)].looks == kFromTheAir; }
+bool FliesDown(int thrown) { return DrawnDown(AllThrown()[size_t(thrown)].looks); }
 
 double TurnFor(int thrown, int look)
 {
     constexpr double kFlies = 42, kDrawn = 36;  // measured: the way it goes, and the pictures
-    if (FliesDown(thrown)) return look == kFromTheAir ? 0 : kFlies;
-    return look == kFromTheAir ? -kDrawn : 0;
+    if (FliesDown(thrown)) return DrawnDown(look) ? 0 : kFlies;
+    return DrawnDown(look) ? -kDrawn : 0;
 }
 
 int FittingSize(int thrown, int look)
@@ -113,7 +127,7 @@ Changes OwnLookColours(const Swaps& swaps)
 {
     Changes out;
     for (const auto& [thrown, look] : swaps.looks)
-        if (AllThrown()[size_t(thrown)].looks == look)
+        if (AllThrown()[size_t(thrown)].looks == look && !IsNew(thrown))  // those have no row in the file
             if (const auto found = swaps.colours.find(SwapRow(thrown, look)); found != swaps.colours.end()) out[ProjectileLooks()[size_t(look)].row] = found->second;
     return out;
 }

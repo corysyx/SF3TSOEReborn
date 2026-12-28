@@ -25,6 +25,8 @@ struct ProjectileLook {
     int record;        // in 0x820CCCF0, for how it ends; -1: that stays as it is
     int tall, dots;    // of its pictures, on average
     int above;         // how much the pictures add to the row they're drawn with
+    int rows, to_rows; // which of the rows from 19 (or its own shared one) on its pictures use, first and last
+    bool blue = false; // in the shades of Ryu's Hadoken
     std::string FullName() const { return std::string(owner) + " " + name; }
 };
 inline constexpr int kSharedPictures = 27;
@@ -38,7 +40,7 @@ struct Thrown {
     std::initializer_list<uint8_t> animations;
 };
 std::span<const Thrown> AllThrown();
-inline constexpr int kMostThrown = 4;                 // by one fighter
+inline constexpr int kMostThrown = 5;                 // by one fighter
 int ThrownBy(int fighter, std::string_view name);     // its place in AllThrown, or -1
 // Akuma's one from the air is drawn flying down, and all others level. How far its pictures have to be turned so that it's drawn the way
 // that the projectile flies, in degrees; 0 when it is already.
@@ -51,8 +53,9 @@ constexpr int SwapRow(int thrown, int look) { return kFirstSwap + 20 * thrown + 
 
 // The new moves (moves/new_moves.h) throw projectiles that the game has no colours of for these fighters: his flies like `flies` and
 // looks like `look`, in the blue of Ryu's Hadoken.
-struct NewThrown { int fighter; uint8_t flies[2]; int look; };
+struct NewThrown { int fighter; const char* name; uint8_t flies[2]; int look; };
 std::span<const NewThrown> AllNewThrown();
+bool IsNew(int thrown);  // a place in AllThrown
 // A set of colours with the shades of another one, light for light.
 std::map<int, Colour> InShadesOf(const std::map<int, Colour>& colours, const std::map<int, Colour>& shades);
 
