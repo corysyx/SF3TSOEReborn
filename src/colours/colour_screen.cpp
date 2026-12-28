@@ -30,6 +30,7 @@
 #include "colours/menu_row.h"
 #include "lobby/game_font.h"
 #include "lobby/lobby_overlay.h"
+#include "menu/button_icons.h"
 
 namespace sf3tsoereborn::colours {
 namespace {
@@ -68,6 +69,7 @@ std::filesystem::path ChangesPath(int fighter)
 }
 
 constexpr const char* kBarsZip = "hirez.wad.zip";
+constexpr const char* kStartZip = "startscreen.wad.zip";
 
 std::filesystem::path ShowPath() { return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "hide-other-player.txt"; }
 
@@ -288,6 +290,18 @@ bool OnScreenMessage(std::string_view name)
     return true;
 }
 
+// The same zip, with the menus in it that show buttons changed
+Bytes WithPlayStationIcons(Bytes zip, std::span<const std::string_view> menus)
+{
+    for (const std::string_view name : menus) {
+        auto file = lobby::FromZip(zip, name);
+        auto whole = file && menu::PickPlayStationIcons(name, *file) ? ReplaceInZip(zip, name, *file) : std::nullopt;
+        if (whole) zip = std::move(*whole);
+        else REXLOG_WARN("[icons] {} isn't as expected; it keeps the Xbox buttons", name);
+    }
+    return zip;
+}
+
 void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies)
 {
     {
@@ -297,11 +311,12 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
     }
     std::error_code none;
     g_shows_other = !std::filesystem::exists(ShowPath(), none);
-    const auto changed = AddMenuRowToZip(ReadFile(game_files / "zip" / "screens.zip"));
+    auto changed = AddMenuRowToZip(ReadFile(game_files / "zip" / "screens.zip"));
     if (!changed) {
         REXLOG_WARN("[colours] the main menu's file isn't as expected; no Colour Edit row");
         return;
     }
+    if (menu::PlayStationButtons()) *changed = WithPlayStationIcons(std::move(*changed), menu::MenusWithIcons());
     std::error_code error;
     std::filesystem::create_directories(copies / "zip", error);
     std::ofstream out(copies / "zip" / "screens.zip", std::ios::binary);
@@ -326,6 +341,16 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
             if (!copy) std::filesystem::remove(copies / "zip" / kBarsZip, error);  // half a file would be worse than none
         }
         REXLOG_INFO("[colours] life bars: {}", whole ? "the player's own colours" : "the picture isn't as expected; the normal colours");
+    }
+
+    // The start screen and the messages, only for their PlayStation icons
+    std::filesystem::remove(copies / "zip" / kStartZip, error);
+    if (menu::PlayStationButtons()) {
+        const Bytes whole = WithPlayStationIcons(ReadFile(game_files / "zip" / kStartZip), menu::StartMenusWithIcons());
+        std::ofstream copy(copies / "zip" / kStartZip, std::ios::binary);
+        copy.write(reinterpret_cast<const char*>(whole.data()), std::streamsize(whole.size()));
+        copy.close();
+        if (!copy || whole.empty()) std::filesystem::remove(copies / "zip" / kStartZip, error);
     }
 
     // The same folder again under another name, with the copy on top of it. Mods stay above both.
