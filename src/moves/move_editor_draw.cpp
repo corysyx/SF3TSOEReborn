@@ -188,7 +188,7 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
         const Move& move = *rows[i];
         if (int(move.kind) != last) {
             last = move.kind;
-            canvas.Text(80, y, 15, kDim, move.kind == Move::kEffect && editor.Fighter() == kAkuma ? "EX MOVES" : kKinds[last]);
+            canvas.Text(80, y, 15, kDim, move.kind == Move::kEffect && editor.Fighter() == kAkuma ? "EX MOVES AND SHIN AKUMA" : kKinds[last]);
             y += step * 0.8f;
         }
         const bool at = int(i) == editor.Row(), has = Has(editor.Now(), move);

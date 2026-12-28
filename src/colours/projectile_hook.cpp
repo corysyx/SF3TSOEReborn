@@ -27,8 +27,10 @@
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectiles.h"
+#include "colours/redrawn.h"
 #include "moves/new_moves_hook.h"
 #include "moves/plates.h"
+#include "moves/versions.h"
 
 REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
 REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table to the graphics card
@@ -259,19 +261,61 @@ const Turn* OpenHands(uint8_t* base, int fighter)
     return found->second ? &*found->second : nullptr;
 }
 
+// The poses that a fighter doesn't have, for a move that he took from another one. By whose move and for whom, and as above for Ryu's belt.
+// All of a pair together, as one move needs most of them. Nothing: he's drawn with the close ones that he has.
+std::map<std::tuple<int, int, bool>, std::optional<Turn>> g_redrawn;
+
+const Turn* RedrawnPictures(uint8_t* base, int fighter, int from)
+{
+    constexpr int kRyu = 2;
+    const bool belt = fighter == kRyu && (g_belt[0] || g_belt[1]);
+    const auto [found, first] = g_redrawn.try_emplace({fighter, from, belt});
+    if (first) {
+        std::map<int, std::vector<uint8_t>> files;
+        const auto file = [&](int whose) -> std::span<const uint8_t> {
+            auto& bytes = files[whose];
+            char name[32];
+            std::snprintf(name, sizeof(name), "Player/pl%02d.bin", kRoster[size_t(whose)].file);
+            if (bytes.empty()) bytes = ReadGameFile(name);
+            return bytes;
+        };
+        std::vector<Picture> pictures;
+        size_t wanted = 0;
+        for (const Redrawn& each : AllRedrawn()) {
+            if (each.fighter != fighter || each.from != from) continue;
+            ++wanted;
+            auto picture = Redraw(each, file);
+            if (!picture) break;
+            if (belt) OwnBelt(*picture);
+            pictures.push_back(std::move(*picture));
+        }
+        constexpr size_t kPunchInAJump = 582;
+        if (wanted && pictures.size() == wanted) found->second = LendPictures(base, pictures, RowOf(file(fighter), kPunchInAJump));
+        REXLOG_INFO("[moves] fighter {}: {} poses for moves of fighter {} {}", fighter, wanted, from, found->second ? "ready" : "couldn't be made");
+    }
+    return found->second ? &*found->second : nullptr;
+}
+
 // Draws a fighter with a picture of ours instead of his own, in the moves that have one. His colours stay as they are.
 bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
 {
     constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C;
     constexpr int kAttacks = 4, kAirHadoken = 25;
-    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters, moves::kFirstMove | moves::kAirSuper)) return false;
+    if (object != kFighters && object != kFighters + kSize) return false;
     const int fighter = Half(base, object + kNumber), move = Half(base, object + kMove);
-    if ((fighter != 2 && fighter != 11) || Half(base, object + kState) != kAttacks) return false;
     const uint16_t picture = Half(base, object + kPicture);
+    const int redrawn = moves::RedrawnNow(base, object);
+    const bool hands = (fighter == 2 || fighter == 11) && Half(base, object + kState) == kAttacks && moves::HasNewMoves(object != kFighters, moves::kFirstMove | moves::kAirSuper);
+    if (redrawn < 0 && !hands) return false;
     const int shown = picture - Half(base, kFiles + kFileSize * uint32_t(fighter + 1));
     const Turn* ours = nullptr;
     int which = 0;
-    if (move == kAirHadoken && shown >= kFirstOpenHand && shown <= kLastOpenHand) {
+    if (redrawn >= 0) {
+        const auto all = AllRedrawn();
+        const Redrawn& it = all[size_t(redrawn)];
+        which = int(std::ranges::count_if(all.first(size_t(redrawn)), [&](const Redrawn& each) { return each.fighter == it.fighter && each.from == it.from; }));
+        ours = RedrawnPictures(base, fighter, it.from);
+    } else if (move == kAirHadoken && shown >= kFirstOpenHand && shown <= kLastOpenHand) {
         which = shown - kFirstOpenHand;
         ours = OpenHands(base, fighter);
     }
@@ -343,6 +387,8 @@ std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
 }
 
 }  // namespace
+
+void PrepareRedrawn(uint8_t* base, int fighter, int from) { RedrawnPictures(base, fighter, from); }
 
 void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
 {

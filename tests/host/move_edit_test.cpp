@@ -27,7 +27,7 @@ static void List()
     CHECK(MovesOf(-1).empty() && MovesOf(20).empty());
     for (int fighter = 0; fighter < kFighterCount; ++fighter) {
         const auto moves = MovesOf(fighter);
-        CHECK(moves.size() >= 6 && moves.size() <= 15);
+        CHECK(moves.size() >= 6 && moves.size() <= 17);
         uint64_t places = 0;
         int supers = 0;
         for (const Move& move : moves) {
@@ -38,7 +38,10 @@ static void List()
                 CHECK(std::ranges::contains(std::initializer_list<std::string>{"d", "df", "f", "db", "b", "u", "P", "K", "PP", "PPP", "JUMP", "CHARGE", "360", "720"}, word));
         }
         CHECK(supers >= (fighter ? 3 : 2) && !(places & ((uint64_t(1) << 20) - 1)) && places < uint64_t(1) << 56);
-        CHECK(std::ranges::is_sorted(moves, {}, [](const Move& move) { return move.kind == Move::kSuper ? 1 : move.kind == Move::kEffect ? 2 : 0; }));
+        // The ones taken from somebody else are last, so that what players saved before there were any still means the same.
+        const auto taken = std::ranges::find_if(moves, [&](const Move& move) { return move.choice && TakenFor(fighter, move.choice); });
+        CHECK(std::ranges::is_sorted(moves.begin(), taken, {}, &Move::kind) && std::all_of(taken, moves.end(), [&](const Move& move) { return TakenFor(fighter, move.choice) != nullptr; }));
+        CHECK(Movable(fighter).size() <= 9);
     }
 }
 
@@ -74,16 +77,16 @@ static void Keeping()
     CHECK(FromText(ToText(all)) == all);
     CHECK(FromText("nonsense\n2 9 0 0 X\n0 1 0 0 GILL\n2 1 ffffffffffffffff ff bad;name\n")[kRyu][0].name == "BADNAME");
     const Customs odd = FromText("2 1 ffffffffffffffff ff X\n");
-    CHECK(odd[kRyu][0].added == kEveryMove && CountOf(kRyu, odd[kRyu][0]) == 3);
+    CHECK(odd[kRyu][0].added == (kEveryMove | kDiveFlip | kTornado) && CountOf(kRyu, odd[kRyu][0]) == 5);
 
     Customs nameless = all;
     for (auto& fighter : nameless)
         for (Custom& each : fighter) each.name.clear();
-    CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 10 * 5);
+    CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 11 * 5);
     for (auto& fighter : all)
         for (Custom& each : fighter) each.used = true;
     CHECK(Pack(all).size() <= 1300);  // of what fits a greeting
-    CHECK(Unpack("short") == Customs{} && Unpack(std::string(10, '\xFF')) == Customs{});
+    CHECK(Unpack("short") == Customs{} && Unpack(std::string(11, '\xFF')) == Customs{});
 
     const auto file = std::filesystem::temp_directory_path() / "move_edit_test" / "custom-moves.txt";
     std::filesystem::remove_all(file.parent_path());
@@ -238,6 +241,32 @@ static void Versions()
     CHECK(old[kSean][0].name == "OLD ONE" && Has(old[kSean][0], uppercut) && old[kRyu][0].name == "MINE" && old[kRyu][0].versions == 8 && old[kRyu][1].inputs == 0);
 }
 
+static void Others()
+{
+    // Moves that somebody has none of
+    Custom ken;
+    const Move &smash = Named(kKen, "DRAGON SMASH"), &dive = Named(kKen, "DIVE FLIP"), &kick = Named(kKen, "RYUUBIKYAKU"), &tornado = Named(kKen, "TORNADO");
+    Toggle(kKen, ken, smash);
+    CHECK(Has(ken, smash) && !Has(ken, Named(kKen, "SHORYUKEN")) && PlanOf(kKen, ken).changes == std::vector<Plan::Change>{{34, 34, 0, 0, {}}});
+    SetInput(kKen, ken, smash, {kBackDragon, false}, false);
+    Toggle(kKen, ken, Named(kKen, "SHORYUKEN"));
+    CHECK(Has(ken, smash) && Has(ken, Named(kKen, "SHORYUKEN")));
+    Toggle(kKen, ken, tornado);
+    CHECK(!Has(ken, Named(kKen, "TATSUMAKI")));
+    // The Dive Flip's motion has the Ryuubikyaku's in it when the stick rolls on.
+    Toggle(kKen, ken, dive), Toggle(kKen, ken, kick);
+    const auto plan = PlanOf(kKen, ken);
+    const auto at = [&](int place) { return *std::ranges::find(plan.changes, place, &Plan::Change::place); };
+    CHECK(at(31).slot < at(33).slot);
+    CHECK(TakenAt(kKen, 34)->donor == kSean && !TakenAt(kKen, 28) && !TakenFor(kAkuma, kDiveFlip));
+    CHECK(LookOf(kKen, kSean, 485).redrawn && LookOf(kKen, kSean, 485).own == 262 && !LookOf(kRyu, kSean, 705).redrawn && LookOf(kRyu, kSean, 705).own == 705);
+    CHECK(PictureOf(kAkuma, kSean, 705) == 801 && PictureOf(kSean, kRyu, 803) == 706 && PictureOf(kKen, kRyu, 803) == 803);
+    for (const int fighter : {kRyu, kKen, kSean, kAkuma})
+        for (const Move& move : MovesOf(fighter))
+            if (move.choice && TakenFor(fighter, move.choice))
+                for (const Shot& shot : ShotsOf(fighter, {}, move)) CHECK(shot.picture < 1000 || shot.picture >= kRedrawnShot);
+}
+
 static void Menu()
 {
     using Screen = MoveEditor::Screen;
@@ -249,7 +278,7 @@ static void Menu()
     press({P::kUp});
     CHECK(menu.Fighter() == 19);
     press({P::kDown, P::kDown, P::kDown, P::kA, P::kDown, P::kA});
-    CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 9 && menu.New().size() == 3);
+    CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 9 && menu.New().size() == 5);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kSlots && !menu.At(1).used);  // nothing done, nothing made
     press({P::kA, P::kA});  // his Hadouken off
     CHECK(!Has(menu.Now(), Named(kRyu, "HADOUKEN")) && menu.Rows().size() == 9);
@@ -258,7 +287,7 @@ static void Menu()
     press({P::kA});
     CHECK(menu.On() == Screen::kAdd && menu.Shown() == &Named(kRyu, "AIR HADOUKEN"));
     press({P::kA});
-    CHECK(menu.On() == Screen::kMoves && menu.Shown() == &Named(kRyu, "AIR HADOUKEN") && menu.Rows().size() == 10 && menu.New().size() == 2);
+    CHECK(menu.On() == Screen::kMoves && menu.Shown() == &Named(kRyu, "AIR HADOUKEN") && menu.Rows().size() == 10 && menu.New().size() == 4);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kName);
     press({P::kA, P::kRight, P::kA, P::kY, P::kA, P::kX, P::kA});
     CHECK(menu.Typed() == "AB B");

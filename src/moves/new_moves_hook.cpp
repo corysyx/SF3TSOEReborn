@@ -3,6 +3,7 @@
 
 #include "moves/new_moves_hook.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <mutex>
@@ -13,6 +14,8 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 
+#include "colours/projectile_hook.h"
+#include "colours/redrawn.h"
 #include "moves/move_screen.h"
 #include "moves/new_moves.h"
 #include "moves/plates.h"
@@ -52,9 +55,15 @@ void Choose(uint8_t* base)
         const auto i = size_t(player);
         fighters[i] = base[kFighterOf + i];
         const auto custom = g_allowed ? moves::ChosenBy(base, player) : moves::Custom{};
-        wanted[i] = fighters[i] == moves::kAkuma ? 0 : custom.added;  // his are only in the plan
+        wanted[i] = fighters[i] == moves::kAkuma ? 0 : custom.added & moves::kEveryMove;  // the rest is only in the plan
         if (auto plan = moves::PlanOf(fighters[i], custom); plan != g_plans[i]) {
             g_plans[i] = std::move(plan);
+            for (const auto& change : g_plans[i].changes)
+                if (const auto* taken = moves::TakenAt(fighters[i], change.place)) {
+                    REXLOG_INFO("[moves] fighter {}: move {} of fighter {} at {}", fighters[i], taken->own, taken->donor, taken->place);
+                    if (std::ranges::any_of(colours::AllRedrawn(), [&](const auto& each) { return each.fighter == fighters[i] && each.from == taken->donor; }))
+                        colours::PrepareRedrawn(base, fighters[i], taken->donor);
+                }
             REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], g_plans[i].off);
             for (const auto& change : g_plans[i].changes)
                 REXLOG_INFO("[moves] fighter {}: move {} read at {}, input {}{}, version {}", fighters[i], change.place, change.slot, change.input.motion, change.input.kick ? "K" : "P", change.donor);
@@ -206,13 +215,28 @@ REX_HOOK_RAW(sub_823AFD00)
     const bool fresh = Half(base, object + kStep) == 0;
     __imp__sub_823AFD00(ctx, base);
     if (!fresh || !Half(base, object + kStep)) return;
+    if (const uint32_t thrower = Word(base, object + 0x390); IsFighter(thrower) && PlanFor(thrower).two_fireballs && sf3tsoereborn::moves::IsSecondFireball(base, object))
+        sf3tsoereborn::moves::FlyFurther(base, object);
     if (const auto* fireball = ChangedFireball(base, object); fireball && fireball->hits) base[object + kHitsLeft] = uint8_t(fireball->hits);
+}
+
+// (who throws it, its record): makes a fireball. As Shin Akuma he throws two.
+REX_EXTERN(__imp__sub_823B3020);
+
+REX_HOOK_RAW(sub_823B3020)
+{
+    const uint32_t thrower = ctx.r3.u32, record = ctx.r4.u32 & 0xFF;
+    PPCContext second = ctx;
+    __imp__sub_823B3020(ctx, base);
+    if (int32_t(ctx.r3.u32) < 0 || !IsFighter(thrower) || !sf3tsoereborn::moves::IsAirFireball(int(Half(base, thrower + kNumber)), record) || !PlanFor(thrower).two_fireballs) return;
+    __imp__sub_823B3020(second, base);
 }
 
 // One frame of an attack of Ryu's (0x82462F08) or Ken's (0x82467A50), by its number. The air Hadoken is Akuma's, with his paths.
 REX_EXTERN(__imp__sub_82462F08);
 REX_EXTERN(__imp__sub_82467A50);
 REX_EXTERN(__imp__sub_824656C0);  // Akuma's
+REX_EXTERN(__imp__sub_82463350);  // Sean's
 REX_EXTERN(sub_82465A78);
 
 namespace {
@@ -228,7 +252,7 @@ bool DidOthersVersion(PPCContext& ctx, uint8_t* base)
     if (!donor) return false;
     const Borrowed his(base, fighter, donor);
     t_borrows = fighter;
-    (donor == kRyu ? __imp__sub_82462F08 : donor == kKen ? __imp__sub_82467A50 : __imp__sub_824656C0)(ctx, base);
+    (donor == kRyu ? __imp__sub_82462F08 : donor == kKen ? __imp__sub_82467A50 : donor == kSean ? __imp__sub_82463350 : __imp__sub_824656C0)(ctx, base);
     t_borrows = 0;
     return true;
 }
@@ -272,6 +296,21 @@ REX_EXTERN(__imp__sub_822FB778);
 REX_EXTERN(__imp__sub_822FBD60);
 // (object): which sound the step makes
 REX_EXTERN(__imp__sub_822FBCF0);
+
+// (object): goes to another animation, as a button during a move asks for: a punch or a kick after the Dive Flip.
+REX_EXTERN(__imp__sub_822F75D8);
+
+REX_HOOK_RAW(sub_822F75D8)
+{
+    using namespace sf3tsoereborn::moves;
+    const uint32_t object = ctx.r3.u32;
+    const int donor = IsFighter(object) && t_borrows != object ? DonorNow(base, object) : 0;
+    if (!donor) return __imp__sub_822F75D8(ctx, base);
+    const Borrowed his(base, object, donor);
+    t_borrows = object;
+    __imp__sub_822F75D8(ctx, base);
+    t_borrows = 0;
+}
 
 REX_HOOK_RAW(sub_822F7888)
 {

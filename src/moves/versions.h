@@ -23,9 +23,28 @@ struct Plan {
     };
     uint64_t off = 0;  // places of commands whose motion does nothing
     std::vector<Change> changes;
+    bool two_fireballs = false;  // Akuma's, in the air: as he has them as Shin Akuma
     bool operator==(const Plan&) const = default;
 };
 Plan PlanOf(int fighter, const Custom& custom);
+
+// A move that somebody has none of at all, taken from another fighter as it is: his command, his line, his code. It's at a place among the
+// fighter's commands that the game leaves free.
+struct Taken {
+    int fighter;
+    uint32_t choice;  // plates.h
+    int place;
+    int donor, own;   // whose it is, and its place there
+};
+const Taken* TakenAt(int fighter, int place);
+const Taken* TakenFor(int fighter, uint32_t choice);
+
+// How a fighter looks in a taken move. His own drawings where he has one for it, which are the same as the other one's or close to it. For the
+// others there's one that's made from the other one's, with his head and colours (colours/redrawn.h), by the other one's number; until it's there, a close one of his.
+struct Look { int own; bool redrawn; };
+Look LookOf(int fighter, int donor, int picture);  // counted from each one's first
+// The other one's picture for what a fighter is drawn as now, or -1 when it's his own drawing.
+int RedrawnNow(const uint8_t* base, uint32_t fighter);
 
 // While the game reads a player's inputs, the commands that it reads are the ones that he chose. The game's lists are for a fighter, not for
 // a player, so they're as they were right after it.
@@ -42,7 +61,7 @@ public:
 private:
     struct Put { uint32_t at, own; };
     uint8_t* base_;
-    uint32_t player_;
+    uint32_t player_, states_;
     std::vector<Put> put_;
     std::vector<Start> read_;
 };
@@ -83,6 +102,10 @@ private:
 };
 // Right after the game has read a step of the animation: the fighter's own drawing, and none of Ken's flames.
 void OwnDrawing(uint8_t* base, uint32_t fighter, int donor);
+// A fireball that Akuma throws in a jump, by its record, and the second one of two: made in the same frame as the other. It flies further.
+bool IsAirFireball(int fighter, uint32_t record);
+bool IsSecondFireball(const uint8_t* base, uint32_t object);
+void FlyFurther(uint8_t* base, uint32_t object);
 uint32_t OwnVoice(const uint8_t* base, uint32_t fighter, int donor, uint32_t sound);
 // Ken's Shoryuken burns. Nobody else's version of it does.
 bool DoesNotBurn(const uint8_t* base, uint32_t fighter);

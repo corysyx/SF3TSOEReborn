@@ -4,6 +4,8 @@
 #include <initializer_list>
 #include <iterator>
 
+#include "moves/versions.h"
+
 namespace sf3tsoereborn::moves {
 namespace {
 
@@ -456,6 +458,10 @@ const Fireball* FireballOf(int fighter, int record, bool effect)
 int NewCommand(int fighter, int which)
 {
     if (which == 1) return fighter == kSean ? kUppercutPlace : 0;
+    if (which > 3) {
+        const Taken* const taken = TakenFor(fighter, uint32_t(1) << which);
+        return taken ? taken->place : 0;
+    }
     if (which > 1) return fighter != kRyu ? 0 : which == 2 ? kAirSuperPlace : kSpinPlace;
     for (const Fighter& f : kFighters)
         if (f.number == fighter) return f.place;
