@@ -110,6 +110,7 @@ struct Side {
     options.game = {PlaceIp(place), kPort};
     options.stand_in = {PlaceIp(LinkPlace(place)), kPort};
     options.port = 0;
+    options.moves = "moves of " + std::to_string(place);
     options.home_ip = kThisPc;
     options.address_servers = {{"127.0.0.1", server}};
     options.lost_after = 1000ms;
@@ -153,6 +154,9 @@ void PlayAndComeBack() {
   CHECK(one.link.Status().peer == CopyIdentity(2) && two.link.Status().peer == CopyIdentity(1));
   CHECK(Until([&] { return two.link.PeerSession() == "session of one"; }));
   CHECK(one.link.PeerSession().empty());
+  // Both have the fighters' versions of both from the first moment on
+  const std::string first = "moves of 1", second = "moves of 2";
+  CHECK(one.link.Moves() == std::pair(first, second) && two.link.Moves() == std::pair(second, first));
   // The effect colours, both ways, before and after connecting; later ones too
   one.link.SetColours("red");
   two.link.SetColours("blue");

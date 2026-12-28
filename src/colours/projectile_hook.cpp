@@ -264,7 +264,7 @@ bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
 {
     constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C;
     constexpr int kAttacks = 4, kAirHadoken = 25;
-    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters, moves::kFirstMove)) return false;
+    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters, moves::kFirstMove | moves::kAirSuper)) return false;
     const int fighter = Half(base, object + kNumber), move = Half(base, object + kMove);
     if ((fighter != 2 && fighter != 11) || Half(base, object + kState) != kAttacks) return false;
     const uint16_t picture = Half(base, object + kPicture);

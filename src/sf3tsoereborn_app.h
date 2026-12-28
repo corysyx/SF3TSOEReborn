@@ -31,6 +31,7 @@
 #endif
 
 #include "colours/colour_screen.h"
+#include "moves/move_screen.h"
 #include "graphics_card.h"
 #include "icon.generated.h"
 #include "lobby/lobby_overlay.h"
@@ -174,6 +175,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   void OnShutdown() override {
     stats_overlay_.reset();
     colour_overlay_.reset();
+    move_overlay_.reset();
     lobby_overlay_.reset();
     sf3tsoereborn::online::EndMeeting();
     sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
@@ -185,6 +187,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   }
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     colour_overlay_ = sf3tsoereborn::colours::CreateColourOverlay(drawer);
+    move_overlay_ = sf3tsoereborn::moves::CreateMoveOverlay(drawer);
     lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
     stats_overlay_ = sf3tsoereborn::menu::CreateStatsOverlay(
         drawer, [this] { return guest_frame_count_.load(std::memory_order_relaxed); });
@@ -208,7 +211,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:
-  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, stats_overlay_;
+  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, move_overlay_, stats_overlay_;
   std::atomic<uint64_t> guest_frame_count_{0};
   std::chrono::steady_clock::time_point fps_poll_time_ = std::chrono::steady_clock::now();
   uint64_t fps_poll_frame_count_ = 0;

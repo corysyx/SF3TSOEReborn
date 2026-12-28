@@ -24,7 +24,10 @@ endfunction()
 # Dip switch rules (Track B)
 add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rules.cpp)
 add_host_test(custom_combo_test custom_combo_test.cpp ${REPO_SRC}/rules/custom_combo.cpp)
-add_host_test(plates_test plates_test.cpp ${REPO_SRC}/moves/plates.cpp)
+add_host_test(plates_test plates_test.cpp ${REPO_SRC}/moves/plates.cpp ${REPO_SRC}/moves/move_list.cpp ${REPO_SRC}/moves/new_moves.cpp)
+add_host_test(move_edit_test move_edit_test.cpp ${REPO_SRC}/moves/move_editor.cpp ${REPO_SRC}/moves/move_list.cpp
+              ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/colours/colour_editor.cpp ${REPO_SRC}/colours/colour_set.cpp
+              ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/projectiles.cpp ${REPO_SRC}/colours/tints.cpp)
 add_host_test(new_moves_test new_moves_test.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/colours/projectiles.cpp)
 
 # Online call log (Track A)

@@ -332,6 +332,8 @@ int main()
     const auto row = AddMenuRow(flash);
     CHECK(row && row->size() > flash.size() + 300 && ((*row)[4] | (*row)[5] << 8) == int(row->size()));
     if (row) CHECK(std::ranges::search(*row, std::string("COLOUR & PROJECTILE"), {}, {}, [](char c) { return uint8_t(c); }).size() == 19);
+    for (const std::string text : {"MOVE EDIT", "MoveEdit", "ColourEdit"})
+        if (row) CHECK(!std::ranges::search(*row, text, {}, {}, [](char c) { return uint8_t(c); }).empty());
     CHECK(!AddMenuRow(std::span(flash).first(20)) && !AddMenuRowToZip(flash));
 
     std::puts(failed ? "FAILED" : "ok");

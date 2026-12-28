@@ -113,6 +113,11 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     const std::lock_guard lock(mutex_);
     return status_.state == State::kConnected ? peer_colours_ : std::string();
   }
+  std::optional<std::pair<std::string, std::string>> Moves() const {
+    const std::lock_guard lock(mutex_);
+    if (!peer_moves_) return std::nullopt;
+    return std::pair{options_.moves, *peer_moves_};
+  }
   uint64_t token() const { return code_.token; }
   bool host() const { return host_; }
 
@@ -320,13 +325,15 @@ class Link::Run : public std::enable_shared_from_this<Run> {
           return;
         }
         if (!peer_.Known()) Connect(from, hello->identity);
-        Send(from, Type::kWelcome, WriteGreeting({options_.version, options_.identity}));
+        peer_moves_ = hello->moves;  // also when it's the same friend again, with the game started anew
+        Send(from, Type::kWelcome, WriteGreeting({options_.version, options_.identity, options_.moves}));
         return;
       }
       case Type::kWelcome: {
         const auto welcome = ReadGreeting(packet.body);
         if (host_ || peer_.Known() || !welcome || welcome->identity == options_.identity) return;
         Connect(from, welcome->identity);
+        peer_moves_ = welcome->moves;
         return;
       }
       case Type::kRefused:
@@ -447,7 +454,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         if (host_) {
           Send(address, Packet::Type::kKnock);
         } else {
-          Send(address, Packet::Type::kHello, WriteGreeting({options_.version, options_.identity}));
+          Send(address, Packet::Type::kHello, WriteGreeting({options_.version, options_.identity, options_.moves}));
         }
       }
     }
@@ -479,6 +486,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   NetAddress stun_outside_, router_outside_, peer_;
   JoinCode shown_;
   std::string session_, peer_session_, colours_, peer_colours_;
+  std::optional<std::string> peer_moves_;
   bool session_changed_ = false, peer_has_session_ = false;
   Clock::time_point heard_{}, joining_since_{};
   Every ask_address_{kAskAddressEvery}, knock_{kKnockEvery}, ping_{kPingEvery}, send_session_{kSessionEvery},
@@ -550,6 +558,8 @@ void Link::SetColours(std::string packed) {
   colours_ = std::move(packed);
   if (run_) run_->SetColours(colours_);
 }
+
+std::optional<std::pair<std::string, std::string>> Link::Moves() const { return run_ ? run_->Moves() : std::nullopt; }
 
 std::string Link::PeerColours() const { return run_ ? run_->PeerColours() : std::string(); }
 

@@ -1,6 +1,6 @@
-// Choosing the new moves where a Super Art is picked, on the same plates (plates.h). The game's own steps carry on as they are: its
+// Choosing a version of the fighter (Move Edit) where a Super Art is picked, on the same plates (plates.h). The game's own steps carry on as they are: its
 // arrows, its plates that go round, its timer and its way of saying that a player is done. Only what the plates say is ours, and what
-// a button does there. With "All Super Arts" the game leaves that screen out; for a fighter with new moves it's shown again.
+// a button does there. With "All Super Arts" the game leaves that screen out; for a fighter with versions of his own it's shown again.
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
@@ -10,18 +10,18 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <string>
+#include <vector>
 
-#include <rex/filesystem.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 
 #include "colours/colour_screen.h"
+#include "moves/move_screen.h"
 #include "moves/new_moves_hook.h"
 
 REX_EXTERN(sub_822D3CF8);           // "All Super Arts available" (rules_hook.cpp)
 REX_EXTERN(sub_822D3D40);           // "Super Arts" are off
-REX_EXTERN(sub_822AAF50);           // (sound, what to play)
-REX_EXTERN(sub_822AA2A0);           // (what to play, 0) plays it
 REX_EXTERN(__imp__sub_822DC0F0);    // the plates, one frame of each player
 REX_EXTERN(__imp__sub_822DC670);    // starts picking
 REX_EXTERN(__imp__sub_822DDF18);    // (player, buttons just pressed) one frame of picking a Super Art
@@ -40,7 +40,7 @@ constexpr uint32_t kUpOrDown = 3, kSideways = 4, kAnyAttack = 0xFF0, kStart = 0x
 
 // Sharp pictures: how many this frame, whose each is, and each one's corners, part of the sheet and colour
 constexpr uint32_t kSharp = 0x82EFC698, kSharpOwners = kSharp + 4, kSharpFirst = kSharp + 0x404, kSharpSize = 0x38, kMostSharp = 230;
-constexpr uint32_t kLeft = 0x00, kTop = 0x04, kRight = 0x0C, kBottom = 0x10, kPartLeft = 0x18, kPartTop = 0x1C, kPartRight = 0x20, kPartBottom = 0x24, kColour = 0x28;
+constexpr uint32_t kLeft = 0x00, kTop = 0x04, kRight = 0x0C, kBottom = 0x10, kPartLeft = 0x18, kPartTop = 0x1C, kPartRight = 0x20, kPartBottom = 0x24;
 constexpr uint32_t kNames = 0x82E59D40, kNameSize = 0x8C;  // the names: +0x44 where in the sheet, +0x54 what's copied for drawing
 constexpr float kUnitWide = 0.300030023f, kUnitHigh = 0.311138779f;  // the game's 384 x 224 for a dot of 1280 x 720, as it does it
 constexpr float kPlateMiddle = -2, kPlateHeight = 15.5f;             // of an object that's on a plate
@@ -63,15 +63,13 @@ void PutReal(uint8_t* base, uint32_t at, float value)
     PutWord(base, at, word);
 }
 
-std::filesystem::path File() { return rex::filesystem::GetExecutableFolder() / "data" / "chosen-moves.txt"; }
-
 // The lettering is the English one; the Japanese game has another.
 bool InEnglish(const uint8_t* base) { return Word(base, 0x82E2F4A4) != 5; }
 
-std::span<const Plate> PlatesFor(const uint8_t* base, uint32_t player)
+std::vector<Plate> PlatesFor(const uint8_t* base, uint32_t player)
 {
     if (!InEnglish(base) || !base[kPlayed] || !NewMovesAllowed(base)) return {};  // kPlayed: not a demonstration
-    return PlatesOf(base[kFighterOf + player]);
+    return PlatesOf(CustomsOf(base, int(player), base[kFighterOf + player]));
 }
 
 bool t_asked_by_plates = false;
@@ -86,19 +84,6 @@ bool NoArtToPick(PPCContext& ctx, uint8_t* base)
     return all || int16_t(call.r3.u32) != 0;
 }
 
-void Sound(PPCContext& ctx, uint8_t* base, uint32_t number)
-{
-    PPCContext call = ctx;
-    call.r1.u64 = ctx.r1.u32 - 0x100;  // room of its own on the stack
-    const uint32_t what = call.r1.u32 + 0x80;
-    call.r3.u64 = number, call.r4.u64 = what;
-    sub_822AAF50(call, base);
-    if (call.r3.u32 & 0xFFFF) return;
-    call.r1.u64 = ctx.r1.u32 - 0x100;
-    call.r3.u64 = what, call.r4.u64 = 0;
-    sub_822AA2A0(call, base);
-}
-
 bool PlatesAreStill(const uint8_t* base, uint32_t player)
 {
     const uint32_t moving = kMovingOf + 3 * player;
@@ -109,17 +94,18 @@ bool PlatesAreStill(const uint8_t* base, uint32_t player)
 Choosing Start(const uint8_t* base, uint32_t player)
 {
     const int art = std::min(int(Half(base, kRowOf + 2 * player) & 3), 2);
-    return {art, art, 0, ChosenBy(base, int(player))};
+    return {art, art, 0};
 }
 
 }  // namespace
 
-uint32_t sf3tsoereborn::moves::ChosenBy(const uint8_t* base, int player)
+sf3tsoereborn::moves::Custom sf3tsoereborn::moves::ChosenBy(const uint8_t* base, int player)
 {
+    // Nobody chose for the computer's fighter, or in a fight without that screen: the original.
     const uint8_t kept = base[kLastArtOf + uint32_t(player)];
-    if (HasChoice(kept)) return ChoiceOf(kept);
-    // Nobody chose: the computer's, or a fight without that screen. Online both PCs have to say the same.
-    return colours::OwnPlayer(base) ? uint32_t(kEveryMove) : SavedChoice(File(), base[kFighterOf + uint32_t(player)]);
+    const int custom = HasChoice(kept) ? ChoiceOf(kept) : 0;
+    if (custom < 1 || custom > kSlots) return {};
+    return CustomsOf(base, player, base[kFighterOf + uint32_t(player)])[size_t(custom - 1)];
 }
 
 bool sf3tsoereborn::moves::PlatesAsk() { return t_asked_by_plates; }
@@ -146,7 +132,7 @@ REX_HOOK_RAW(sub_822DC670)
 REX_HOOK_RAW(sub_822DDF18)
 {
     const uint32_t player = ctx.r3.u32 & 0xFFFF, kept_at = kRowOf + 2 * player;
-    const auto plates = player < 2 ? PlatesFor(base, player) : std::span<const Plate>{};
+    const auto plates = player < 2 ? PlatesFor(base, player) : std::vector<Plate>{};
     if (plates.empty()) return __imp__sub_822DDF18(ctx, base);
 
     if (!IsOurs(uint16_t(Half(base, kept_at)))) {
@@ -166,23 +152,19 @@ REX_HOOK_RAW(sub_822DDF18)
     const uint32_t buttons = ctx.r4.u32 & 0xFFFF;
     bool ready = base[kTimeIsUp] != 0;
     if (PlatesAreStill(base, player)) {
-        if (buttons & kStart) ready = true;
-        else if (buttons & kAnyAttack) {
-            if (Press(now, plates)) ready = true;
-            else Sound(ctx, base, 0x60 + player);
-        }
+        ready |= (buttons & (kStart | kAnyAttack)) != 0;
     }
     // Sideways, which does nothing here, keeps it from looking at the stick once more.
     ctx.r4.u64 = ready ? kLightPunch | kSideways : buttons & kUpOrDown;
     PutHalf(base, kept_at, uint32_t(now.row));
     __imp__sub_822DDF18(ctx, base);
-    Moved(now, int(Half(base, kept_at) % 3), plates);
+    Moved(now, int(Half(base, kept_at) % 3), int(plates.size()));
     PutHalf(base, kept_at, Keep(now));
     if (!Half(base, kDoneOf + 2 * player)) return;
     base[kArtOf + player] = uint8_t(now.art);
-    base[kLastArtOf + player] = KeepChoice(now.art, now.chosen);
-    if (!sf3tsoereborn::colours::OwnPlayer(base)) SaveChoice(File(), base[kFighterOf + player], now.chosen);
-    REXLOG_INFO("[moves] player {} chose {} for fighter {}", player + 1, now.chosen, base[kFighterOf + player]);
+    const Plate& chosen = plates[size_t(now.plate) % plates.size()];
+    base[kLastArtOf + player] = KeepChoice(now.art, chosen.custom);
+    REXLOG_INFO("[moves] player {} chose version {} of fighter {}", player + 1, chosen.custom, base[kFighterOf + player]);
 }
 
 // The name on a plate. The game puts it where it belongs, and ours take its place, letter by letter from the game's own names.
@@ -201,7 +183,9 @@ REX_HOOK_RAW(sub_8236C040)
     const auto own = sf3tsoereborn::colours::OwnPlayer(base);
 
     PutWord(base, kSharp, before);
-    for (const Piece& piece : Words(PlateAt(now, int(place), plates), now.chosen, own && *own != player)) {
+    // Online the other player's choice stays a secret.
+    const std::string name_on_it = own && *own != player ? "CHOOSING" : plates[size_t(PlateAt(now, int(place), int(plates.size())))].name;
+    for (const Piece& piece : Words(name_on_it)) {
         const uint32_t at = Word(base, kSharp);
         if (at >= kMostSharp) return;
         // A name that's in the same sheet: Akuma's for the first, Ryu's for the second. The second player has his own, turned the other way.
@@ -218,10 +202,9 @@ REX_HOOK_RAW(sub_8236C040)
         PutReal(base, drawn + kPartTop, top + (float(piece.y) - y) * dot_high);
         PutReal(base, drawn + kPartBottom, top + (float(piece.y + piece.high) - y) * dot_high);
         PutReal(base, drawn + kLeft, kPlateMiddle + piece.left * kUnitWide);
-        PutReal(base, drawn + kRight, kPlateMiddle + (piece.left + float(piece.wide) * piece.size) * kUnitWide);
+        PutReal(base, drawn + kRight, kPlateMiddle + (piece.left + float(piece.wide) * piece.size_wide) * kUnitWide);
         PutReal(base, drawn + kTop, kPlateHeight - piece.top * kUnitHigh);
-        PutReal(base, drawn + kBottom, kPlateHeight - (piece.top + float(piece.high) * piece.size) * kUnitHigh);
-        if (piece.colour != kWhite) PutWord(base, drawn + kColour, piece.colour);
+        PutReal(base, drawn + kBottom, kPlateHeight - (piece.top + float(piece.high) * piece.size_high) * kUnitHigh);
     }
 }
 

@@ -9,51 +9,40 @@ int main()
     int failed = 0;
     const auto check = [&](bool ok, int line) { if (!ok) std::printf("line %d\n", line), ++failed; };
 #define CHECK(x) check(x, __LINE__)
-    CHECK(PlatesOf(14).empty() && PlatesOf(0).empty());
-    for (const int fighter : {2, 11, 12}) {
-        const auto plates = PlatesOf(fighter);
+    std::array<Custom, kSlots> customs;
+    CHECK(PlatesOf(customs).empty());
+    for (int count = 1; count <= kSlots; ++count) {
+        customs[size_t(kSlots - count)].used = true;  // from the last on, so that places and numbers differ
+        const auto plates = PlatesOf(customs);
         const int all = int(plates.size());
-        CHECK(all >= 3 && plates.back().kind == Plate::kReady && plates[size_t(all) - 2].kind == Plate::kOriginal);
+        CHECK(all == count + 1 && plates[0].custom == 0 && plates[0].name == "ORIGINAL" && plates[1].custom == kSlots - count + 1);
         for (int art = 0; art < 3; ++art) {
-            Choosing now{art, art, 0, kEveryMove};
+            Choosing now{art, art, 0};
             for (int step = 1; step <= 2 * all; ++step) {  // down all the way round, and the plate that comes was there before
-                const Plate* next = &PlateAt(now, (now.row + 1) % 3, plates);
-                Moved(now, (now.row + 1) % 3, plates);
-                CHECK(now.plate == step % all && next == &plates[size_t(now.plate)] && &PlateAt(now, now.row, plates) == next);
+                const int next = PlateAt(now, (now.row + 1) % 3, all);
+                Moved(now, (now.row + 1) % 3, all);
+                CHECK(now.plate == step % all && next == now.plate && PlateAt(now, now.row, all) == next);
                 CHECK(IsOurs(Keep(now)));
                 const Choosing again = Kept(Keep(now));
-                CHECK(again.art == now.art && again.row == now.row && again.plate == now.plate && again.chosen == now.chosen);
+                CHECK(again.art == now.art && again.row == now.row && again.plate == now.plate);
             }
-            Moved(now, (now.row + 2) % 3, plates);  // up
+            Moved(now, (now.row + 2) % 3, all);  // up
             CHECK(now.plate == all - 1);
         }
-        for (const Plate& plate : plates)
-            for (uint32_t chosen = 0; chosen <= kEveryMove; ++chosen)
-                for (const bool secret : {false, true}) {
-                    const auto words = Words(plate, chosen, secret);
-                    CHECK(!words.empty() && words.size() <= 26);
-                    for (const Piece& piece : words) CHECK(std::abs(piece.left) < 214 && piece.left + float(piece.wide) * piece.size < 214 && piece.top >= -56 && piece.top + float(piece.high) * piece.size < 56);
-                }
     }
-    Choosing now;
-    const auto plates = PlatesOf(2);
-    CHECK(!Press(now, plates) && now.chosen == (kEveryMove & ~kFirstMove) && !Press(now, plates) && now.chosen == kEveryMove);
-    now.plate = 1;
-    CHECK(!Press(now, plates) && now.chosen == (kEveryMove & ~kSecondMove));
-    now.plate = 3;
-    CHECK(!Press(now, plates) && now.chosen == (kFirstMove | kAirSuper));
-    now.plate = 5;
-    CHECK(Press(now, plates) && now.chosen == (kFirstMove | kAirSuper));
-    now.plate = 4;
-    CHECK(Press(now, plates) && now.chosen == 0);
+    customs[2].name = "AIR RYU";
+    CHECK(PlatesOf(customs)[3].name == "AIR RYU" && PlatesOf(customs)[4].name == "CUSTOM 4");
+    for (const char* const name : {"ORIGINAL", "CHOOSING", "CUSTOM 1", "CUSTOM 2", "CUSTOM 3", "CUSTOM 4", "CUSTOM 5", "NEW MOVES", "WWWWWWWWWW", "6789012345", "Q-X-Z-Q-X-", "ABCDEFGHIJ",
+                                   "KLMNOPQRST", "UVWXYZ"}) {
+        const auto words = Words(name);
+        CHECK(!words.empty() && words.size() <= 30);
+        for (const Piece& piece : words) {
+            CHECK(std::abs(piece.left) < 180 && piece.left + float(piece.wide) * piece.size_wide < 180 && piece.top >= -56 && piece.top + float(piece.high) * piece.size_high < 56);
+            CHECK(piece.x >= 0 && piece.y >= 0 && piece.x + piece.wide <= 1536 && piece.y + piece.high <= 1280);
+        }
+    }
     CHECK(!IsOurs(0) && !IsOurs(2) && !IsOurs(0xFFFF) && !HasChoice(0) && !HasChoice(2) && !HasChoice(0xFF) && ArtOf(1) == 1);
     for (int art = 0; art < 3; ++art)
-        for (uint32_t chosen = 0; chosen < 16; ++chosen) CHECK(HasChoice(KeepChoice(art, chosen)) && ArtOf(KeepChoice(art, chosen)) == art && ChoiceOf(KeepChoice(art, chosen)) == chosen);
-    const auto file = std::filesystem::temp_directory_path() / "plates_test.txt";
-    std::filesystem::remove(file);
-    CHECK(SavedChoice(file, 2) == kEveryMove);
-    SaveChoice(file, 2, 0), SaveChoice(file, 11, 1), SaveChoice(file, 2, 2);
-    CHECK(SavedChoice(file, 2) == 2 && SavedChoice(file, 11) == 1 && SavedChoice(file, 12) == kEveryMove);
-    std::filesystem::remove(file);
+        for (int custom = 0; custom <= kSlots; ++custom) CHECK(HasChoice(KeepChoice(art, custom)) && ArtOf(KeepChoice(art, custom)) == art && ChoiceOf(KeepChoice(art, custom)) == custom);
     return failed;
 }

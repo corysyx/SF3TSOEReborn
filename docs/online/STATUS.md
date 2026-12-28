@@ -358,3 +358,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   after it. Check new engine functions against `sdk/lib/rexruntime.lib`.
 - 2026-12-28 (Track B): tried by the user and, as he asked, in `online`: Ryu's Shinku Hadoken in the air and Shinku Tatsumaki Senpukyaku, each on a
   plate of its own; Ken's air Hadokens in the colours of fire. Both PCs need the new version (`kOnlineVersion` 14). New hook: `0x82358658`. See docs/new-moves.md.
+- 2026-12-28 (Track B): **Move Edit**, on `new-moves`, not in `online` until the user has tried it: a new row on the main menu, up to five versions of each fighter with moves taken off
+  or added, chosen by name on the Super Arts' plates. `kOnlineVersion` is 15 there. **For Track A:** Hello and Welcome now carry each player's versions after the 12 bytes that they had
+  (`Greeting::moves`, `LinkOptions::moves`, `Link::Moves`, `SharedMoves` in `play_online`), under 900 bytes; `live_intercept.cpp` and `lobby_rules.cpp` ask `moves::TakePad` and
+  `moves::OnScreenMessage` after the colour menu's. See docs/new-moves.md. To check in the real game: the main menu with nine rows, the plates, an online match with a version.
