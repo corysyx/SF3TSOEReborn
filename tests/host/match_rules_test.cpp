@@ -21,7 +21,7 @@ static int failures = 0;
 
 static void TestPlanExamples()
 {
-    CHECK(Switches().size() == kGameSwitches + 9);
+    CHECK(Switches().size() == kGameSwitches + 10);
     CHECK(DefaultRules()[0] == 1);  // ground parry on
     CHECK(IsValid(DefaultRules()));
     CHECK(Changed(DefaultRules()).empty());
@@ -90,11 +90,11 @@ static void TestChangedListsEachSwitchInOrder()
 // Both players must get the same number, so check it against the standard CRC-32 (Python's zlib.crc32).
 static void TestChecksumIsStandardCrc32()
 {
-    CHECK(Checksum(RuleBytes{}) == 0x9BE58BD8);
+    CHECK(Checksum(RuleBytes{}) == 0x5A9150E0);
     RuleBytes counting{};
     for (size_t i = 0; i < counting.size(); ++i)
         counting[i] = static_cast<uint8_t>(i);
-    CHECK(Checksum(counting) == 0x6EAE4A54);
+    CHECK(Checksum(counting) == 0xA206B548);
 }
 
 // The unlisted bytes matter too: the whole block is copied into the game.
@@ -116,7 +116,7 @@ void TestText()
     CHECK(ToText(r) == "0=0,38=3");
     CHECK(FromText("0=0,38=3") == r);
 
-    for (const char* bad : {"0", "0=", "=0", "0=0,", ",0=0", "0=0 ", "x=1", "-1=0", "0=2", "38=4", "6=0", "72=5", "81=0", "0=256", "0=0;1=0"})
+    for (const char* bad : {"0", "0=", "=0", "0=0,", ",0=0", "0=0 ", "x=1", "-1=0", "0=2", "38=4", "6=0", "72=5", "81=5", "82=0", "0=256", "0=0;1=0"})
         CHECK(!FromText(bad));
 }
 
@@ -152,6 +152,9 @@ void TestExtras()
     CHECK(differs("76=0", {{0x60, 0}, {0x61, 0}}) && differs("76=4", {{0x60, 16}, {0x61, 16}}));
     CHECK(differs("77=0", {{0x5E, 1}, {0x5F, 1}}) && differs("77=4", {{0x5E, 5}, {0x5F, 5}}));
     CHECK(differs("78=0", {{0x66, 0}}) && differs("79=4", {{0x64, 4}, {0x65, 4}}) && differs("80=3", {{0x67, 3}}));
+
+    CHECK(with("81=4") == start);  // not one of the settings
+    CHECK(BlockGauge(0) == 0 && BlockGauge(1) == 2 && BlockGauge(3) == 10 && BlockGauge(4) == kFillGauge && BlockGauge(5) == 0);
 
     CHECK(ValueWords(Switches()[48], 0) == "RULESET" && ValueWords(Switches()[48], 4) == "NO LIMIT");
     for (const Switch& s : Switches().subspan(kGameSwitches)) {

@@ -32,11 +32,11 @@ void Buttons()
 void Menu()
 {
     SwitchMenu menu(rules::DefaultRules());
-    CHECK(SwitchMenu::Pages() == 6 && SwitchMenu::RowsOn(0) == 10 && SwitchMenu::RowsOn(4) == 8 && SwitchMenu::RowsOn(5) == 9);
+    CHECK(SwitchMenu::Pages() == 6 && SwitchMenu::RowsOn(0) == 10 && SwitchMenu::RowsOn(4) == 8 && SwitchMenu::RowsOn(5) == 10);
     CHECK(menu.Press(Presses::kRight) == Result::kChanged && menu.Changed() && rules::ToText(menu.Rules()) == "0=0");
     CHECK(menu.Press(Presses::kLeft) == Result::kChanged && !menu.Changed());
     CHECK(menu.Press(Presses::kUp) == Result::kMoved && menu.Row() == 9);
-    CHECK(menu.Press(Presses::kPageLeft) == Result::kMoved && menu.Page() == 5 && menu.Row() == 8);  // that page is shorter
+    CHECK(menu.Press(Presses::kPageLeft) == Result::kMoved && menu.Page() == 5 && menu.Row() == 9);
     CHECK(menu.Press(Presses::kPageRight) == Result::kMoved && menu.Page() == 0);
     CHECK(menu.Press(0) == Result::kNothing && menu.Press(Presses::kBack) == Result::kDone);
 

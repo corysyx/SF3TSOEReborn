@@ -5,6 +5,8 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <memory>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <vector>

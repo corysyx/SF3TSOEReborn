@@ -1,6 +1,7 @@
 #include "colours/fighter_picture.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace sf3tsoereborn::colours {
 namespace {

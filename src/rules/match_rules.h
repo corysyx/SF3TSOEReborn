@@ -17,7 +17,7 @@ namespace sf3tsoereborn::rules {
 
 // The game's own 72 bytes, then one for each of our extra switches. Only the first part ever goes into the game's rule sets.
 inline constexpr size_t kGameBytes = 72;
-using RuleBytes = std::array<uint8_t, kGameBytes + 9>;
+using RuleBytes = std::array<uint8_t, kGameBytes + 10>;
 
 struct Switch {
     uint8_t byte;      // position in RuleBytes
@@ -34,13 +34,19 @@ std::span<const Switch> Switches();
 inline constexpr size_t kGameSwitches = 48;
 std::string ValueWords(const Switch& s, uint8_t value);  // of an extra switch
 
-// Settings the game has for a fight but no switch for. What each is called, and its place in RuleBytes.
+// Settings the game has for a fight but no switch for, and one it doesn't have. What each is called, and its place in RuleBytes.
 enum Extra : uint8_t {
-    kRoundTime = kGameBytes, kRounds, kHealth, kGaugeSpeed, kGaugeLength, kStocks, kStunPower, kStunLength, kStunRecovery
+    kRoundTime = kGameBytes, kRounds, kHealth, kGaugeSpeed, kGaugeLength, kStocks, kStunPower, kStunLength, kStunRecovery,
+    kBlockGauge  // not a setting of the game: rules_hook.cpp adds it to a block
 };
 // Puts the extra switches into the 0x208 bytes of settings a fight starts with (0x82306690 takes them). Those at their
 // default leave the settings alone. For when they're not the game's own size, it does nothing.
 void ApplyExtras(const RuleBytes& r, std::span<uint8_t> settings);
+
+// What a blocked hit adds to the blocker's Super Arts Gauge, for each value of kBlockGauge. The game counts it like its own:
+// a parry is 3 or 4, and a hard hit up to about 15. The last one fills the gauge to its next stock.
+inline constexpr int kFillGauge = -1;
+int BlockGauge(uint8_t value);
 
 // Arcade default rules: the first 72 bytes exactly as the game holds them.
 const RuleBytes& DefaultRules();

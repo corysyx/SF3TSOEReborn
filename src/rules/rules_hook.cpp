@@ -5,6 +5,7 @@
 #include "rules/rules_hook.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <iterator>
 #include <mutex>
@@ -54,6 +55,9 @@ namespace {
 
 constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
 constexpr uint8_t kOnline = 2;
+
+// What a block adds to the Super Arts Gauge in this fight. Set as the fight starts, so both PCs use the same all through it.
+std::atomic<int> g_block_gauge = 0;
 
 }  // namespace
 
@@ -225,11 +229,56 @@ REX_EXTERN(__imp__sub_82306690);
 
 REX_HOOK_RAW(sub_82306690)
 {
+    using namespace sf3tsoereborn::rules;
+    int block_gauge = 0;
     if (base[kMode] == kOnline) {
-        if (const auto online = sf3tsoereborn::rules::OnlineRules())
-            sf3tsoereborn::rules::ApplyExtras(*online, {base + ctx.r3.u32, 0x208});
+        if (const auto online = OnlineRules()) {
+            ApplyExtras(*online, {base + ctx.r3.u32, 0x208});
+            block_gauge = BlockGauge((*online)[kBlockGauge]);
+        }
     }
+    g_block_gauge = block_gauge;
     __imp__sub_82306690(ctx, base);
+}
+
+// "S.A. Gauge on Block". Each hit is parried (0x822C8FA8), blocked (0x822C8EA8) or lands; 0x822C9F00 and 0x822C9BF0 decide.
+// For a block r3 is the attacker, or what they threw, and r4 the blocker. The game gives the attacker some gauge there and the
+// blocker none, so theirs is added after it with the game's own function, 0x823220A8, which knows about full gauges and Super
+// Arts in progress. It all happens inside the fight's own step, on what its rollback saves, so replayed frames agree.
+REX_EXTERN(__imp__sub_822C8EA8);
+REX_EXTERN(sub_823220A8);  // (gauge, player, amount, 1 while it mustn't grow)
+
+REX_HOOK_RAW(sub_822C8EA8)
+{
+    constexpr uint32_t kKind = 6, kPlayer = 8, kGauge = 0x3CC, kHeld = 0x44D;  // of a fighter
+    constexpr uint32_t kLength = 0x16, kFilled = 0x18, kStocks = 0x22;         // of a gauge
+    const uint32_t attack = ctx.r3.u32, blocker = ctx.r4.u32;
+    const auto half = [base](uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); };
+    const auto put = [base](uint32_t at, uint16_t value) {
+        base[at] = uint8_t(value >> 8);
+        base[at + 1] = uint8_t(value);
+    };
+    // Without either of these the game counts it as no hit at all, and the attacker gets nothing either.
+    const bool counts = base[attack + 0x2CC] || base[attack + 0x2CD];
+    __imp__sub_822C8EA8(ctx, base);
+
+    const int amount = base[kMode] == kOnline ? g_block_gauge.load() : 0;
+    if (!amount || !counts || half(blocker + kKind) != 1) return;
+    const uint32_t at = blocker + kGauge;
+    const uint32_t gauge = uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    if (!gauge) return;
+
+    const bool fill = amount == sf3tsoereborn::rules::kFillGauge;
+    const uint16_t filled = half(gauge + kFilled), stocks = half(gauge + kStocks);
+    if (fill) put(gauge + kFilled, half(gauge + kLength));  // to the brim, so that the least amount tips it over
+    PPCContext call = ctx;  // a copy, further down the stack, so that the game's own call carries on untouched
+    call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
+    call.r3.u64 = gauge;
+    call.r4.u64 = half(blocker + kPlayer);
+    call.r5.u64 = uint64_t(fill ? 1 : amount);
+    call.r6.u64 = base[blocker + kHeld];
+    sub_823220A8(call, base);
+    if (fill && half(gauge + kStocks) == stocks) put(gauge + kFilled, filled);  // it wasn't allowed to grow
 }
 
 #endif

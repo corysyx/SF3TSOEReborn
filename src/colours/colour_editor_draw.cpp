@@ -1,6 +1,7 @@
 #include "colours/colour_editor_draw.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 

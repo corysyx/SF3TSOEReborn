@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <initializer_list>
 #include <string>
 
 #include "lobby/game_font.h"
@@ -144,7 +146,7 @@ Bytes Deflated(View data)
         out.push_back(at + size == data.size());
         Put(out, uint32_t(size), 2);
         Put(out, uint32_t(~size) & 0xFFFF, 2);
-        out.insert(out.end(), data.begin() + ptrdiff_t(at), data.begin() + ptrdiff_t(at + size));
+        out.insert(out.end(), data.begin() + std::ptrdiff_t(at), data.begin() + std::ptrdiff_t(at + size));
         at += size;
     }
     return out;
@@ -175,7 +177,7 @@ std::optional<Bytes> AddMenuRow(View flash)
             return {};
         const Bytes row = RowCode();
         Bytes out(flash.begin(), flash.end());
-        out.insert(out.begin() + ptrdiff_t(code.body + push), row.begin(), row.end());
+        out.insert(out.begin() + std::ptrdiff_t(code.body + push), row.begin(), row.end());
         Set(out, 4, uint32_t(out.size()), 4);
         Set(out, code.start + 2, uint32_t(code.size + row.size()), 4);
         return out;
@@ -199,7 +201,7 @@ std::optional<Bytes> AddMenuRowToZip(View zip)
     for (size_t at = list; at + 46 <= zip.size() && Get(zip, at, 4) == 0x02014B50;) {
         rows.push_back(at);
         const size_t length = Get(zip, at + 28, 2);
-        if (length == kName.size() && std::equal(kName.begin(), kName.end(), zip.begin() + ptrdiff_t(at + 46)))
+        if (length == kName.size() && std::equal(kName.begin(), kName.end(), zip.begin() + std::ptrdiff_t(at + 46)))
             row = at, local = Get(zip, at + 42, 4), size = Get(zip, at + 20, 4);
         at += 46 + length + Get(zip, at + 30, 2) + Get(zip, at + 32, 2);
     }
@@ -207,9 +209,9 @@ std::optional<Bytes> AddMenuRowToZip(View zip)
     const size_t start = local + 30 + Get(zip, local + 26, 2) + Get(zip, local + 28, 2);
     if (start + size > list) return {};
 
-    Bytes out(zip.begin(), zip.begin() + ptrdiff_t(start));
+    Bytes out(zip.begin(), zip.begin() + std::ptrdiff_t(start));
     out.insert(out.end(), data.begin(), data.end());
-    out.insert(out.end(), zip.begin() + ptrdiff_t(start + size), zip.end());
+    out.insert(out.end(), zip.begin() + std::ptrdiff_t(start + size), zip.end());
     const size_t more = data.size() - size;  // may go below 0: sums wrap around the same way
     const uint32_t crc = Crc(*menu);
     const auto describe = [&](size_t at) {  // checksum, packed size, real size: in the same order in both places

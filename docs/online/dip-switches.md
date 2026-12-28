@@ -59,6 +59,14 @@ its rollback saves (`0x821F8128`). **Read from the code; not yet checked in the 
 | 79 | Stun gauge length | `+0x64`, `+0x65` | 0 to 4: -16 to +16, always 56 to 72 in all |
 | 80 | Stun recovery | `+0x67` | 0 to 3: 0, 20, 32, 44 of 32 |
 
+| 81 | S.A. gauge on block | not one of them | 0 to 4: 0, 2, 5, 10, or a whole stock for each blocked hit |
+
+The last one is ours alone. `0x822C9F00` (on the ground) and `0x822C9BF0` (in the air) decide each hit: 0 parried, 1 blocked,
+2 lands. A block then goes through `0x822C8EA8` (r3 the attacker or their projectile, r4 the blocker), which gives the
+**attacker** some gauge and the blocker none. We hook it and add the blocker's with the game's own `0x823220A8` (gauge,
+player, amount, held). A gauge is at fighter `+0x3CC`: length `+0x16`, filled `+0x18`, most stocks `+0x20`, stocks `+0x22`.
+A parry is 3 or 4 there, times 1.2 and the gauge speed. With S.A. gauge speed on NO GAIN, blocks give nothing either.
+
 Where there are two places, they're player 1 and player 2; we set both the same. Different ones would make a handicap.
 Not used: `+0x54`, `+0x57`, `+0x5C`, `+0x5D` and `+0x6C` to `+0x70` (unclear), and the damage level at `+0x1C` (does nearly the
 same as health).
