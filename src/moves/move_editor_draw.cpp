@@ -11,6 +11,7 @@
 #include "colours/fighters.h"
 #include "lobby/canvas.h"
 #include "moves/move_editor.h"
+#include "moves/new_moves.h"
 
 namespace sf3tsoereborn::moves {
 namespace {

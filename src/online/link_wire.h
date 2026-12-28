@@ -20,7 +20,7 @@ namespace sf3tsoereborn::online {
 inline constexpr uint32_t kOnlineVersion = 20;
 // 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block;
 // 7: the extra switches for health, gauges and stun work; 8: custom combo; 9: it stops the fight, its shadows hit; 10: it starts in the air too;
-// 19: the colour menu after picking a fighter
+// 19: the colour menu after picking a fighter; 20: custom inputs, EX moves for Akuma
 
 struct Packet {
   enum class Type : uint8_t {
