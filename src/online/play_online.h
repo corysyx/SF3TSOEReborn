@@ -34,6 +34,15 @@ std::optional<Opponent> CurrentOpponent();
 void AddOpponent();
 void AcceptFriend(int id);
 void RemoveFriend(int id);
+// To our open match. They see it on screen, and in the menu.
+void InviteFriend(int id);
+// Yes to Friends().invite: the game itself then goes to that match, as on the console after accepting an invite there. Or no.
+void AcceptInvite();
+void DeclineInvite();
+// For the game's calls: true once after each yes, and then who asked and to what, until the next one.
+bool InviteAccepted();
+struct Invitation { uint64_t from = 0; SessionInfo session{}; };
+std::optional<Invitation> AcceptedInvite();
 
 // For the game's calls
 uint64_t ThisIdentity();

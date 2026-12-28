@@ -2,7 +2,7 @@
 //
 // The engine knows a picture by a fingerprint of all its memory, and that includes the parts a picture doesn't fill: the graphics
 // chip wants whole areas of 128 by 128 dots, or rows filled up to 128 dots. The game leaves there what was in memory before, so the fingerprint of many pictures
-// was different each time, and the sharper ones from HD-Menus.bat weren't found. scripts/hd_menus.py reckons with zeros.
+// was different each time, and the sharper ones from scripts/hd_menus.py weren't found. scripts/hd_menus.py reckons with zeros.
 #include "menu/clean_pictures.h"
 
 #include <cstdint>

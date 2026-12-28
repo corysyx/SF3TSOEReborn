@@ -39,6 +39,8 @@
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "menu/button_icons.h"
+#include "menu/dlc_install.h"
+#include "menu/menu_pages.h"
 #include "settings.h"
 #include "video/crt_filter.h"
 #include "video/window_mode.h"
@@ -129,7 +131,10 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     sf3tsoereborn::video::Prepare(user_settings_path());
 
     // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
-    sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit");
+    // With it the songs of a music pack, when the player has picked one.
+    sf3tsoereborn::menu::SetDlcFolder(user_data_root());
+    sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit",
+                                         sf3tsoereborn::menu::ChosenMusic(game_data_root()));
 
     if (sf3tsoereborn::online::SeveralCopies())
       window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
@@ -176,6 +181,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
 
   // Says goodbye to the friend and closes the router port we opened.
   void OnShutdown() override {
+    sf3tsoereborn::menu::SetMenuOpener({});
     stats_overlay_.reset();
     colour_overlay_.reset();
     move_overlay_.reset();
@@ -200,6 +206,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     const auto open_menu = [this] {
       app_context().CallInUIThreadDeferred([] { rex::ui::InvokeBind("bind_settings"); });
     };
+    sf3tsoereborn::menu::SetMenuOpener(open_menu);
     rex::ui::RegisterBind("bind_menu_f4", "F4", "Open or close the menu", open_menu);
     rex::ui::RegisterBind("bind_menu_pad", "Back+Start", "Open or close the menu with a controller", open_menu);
   }

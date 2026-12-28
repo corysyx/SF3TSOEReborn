@@ -45,6 +45,64 @@ struct Player {
   }
 };
 
+void TestInvites() {
+  // The host is player 5, the friend player 9. What the host shows goes to the friend as the server passes it on.
+  Player host, guest;
+  guest.meeting.Received("welcome\t9\tDujean#0002");
+  guest.meeting.Received("friends\n5\tCory#0001\tfriend\topen");
+  host.meeting.Received("friends\n9\tDujean#0002\tfriend\there");
+  host.mine.session = "game";
+  host.meeting.InviteFriend(9, 77);
+  CHECK(!host.meeting.View().open && !host.meeting.View().friends[0].invited);  // nothing to invite to yet
+  host.Step();
+  host.Link(State::kHosting, "CODE1");
+  host.Step();
+  CHECK(host.meeting.View().open);
+  host.meeting.TakeOutgoing();
+  const auto pass = [&] {
+    host.Step(1s);
+    for (const std::string& text : host.meeting.TakeOutgoing()) {
+      if (text.starts_with("open\t")) guest.meeting.Received("matches\n5\tCory#0001\t" + text.substr(text.rfind('\t') + 1));
+      if (text == "closed") guest.meeting.Received("matches");
+    }
+  };
+  host.meeting.InviteFriend(12, 70);
+  pass();
+  CHECK(!guest.meeting.View().invite && guest.meeting.View().matches[0].session == "game");  // for somebody else
+  host.meeting.InviteFriend(9, 77);
+  CHECK(host.meeting.View().friends[0].invited);
+  pass();
+  auto view = guest.meeting.View();
+  CHECK(view.invite && view.invite->id == 5 && view.invite->session == "game" && view.matches[0].session == "game");
+  guest.meeting.CloseInvite();
+  CHECK(!guest.meeting.View().invite);
+  host.mine.session = "gam2";
+  pass();
+  CHECK(!guest.meeting.View().invite && guest.meeting.View().matches[0].session == "gam2");  // answered already
+  host.meeting.InviteFriend(9, 99);
+  pass();
+  CHECK(guest.meeting.View().invite && guest.meeting.View().invite->stamp == 99);
+  for (int id = 20; id < 40; ++id) host.meeting.InviteFriend(id, 1);  // only the last ones fit
+  pass();
+  CHECK(!guest.meeting.View().invite && guest.meeting.View().matches[0].session == "gam2");
+  host.meeting.InviteFriend(9, 100);
+  pass();
+  CHECK(guest.meeting.View().invite);
+  // Not from a stranger
+  guest.meeting.Received("friends");
+  host.meeting.InviteFriend(9, 101);
+  pass();
+  CHECK(!guest.meeting.View().invite && guest.meeting.View().matches.size() == 1);
+  // The next match starts without invites.
+  host.mine.session.clear();
+  host.Step();
+  CHECK(!host.meeting.View().friends[0].invited);
+  // Damaged ones
+  for (const std::string& bad : {std::string("\1INV"), std::string("\xFF\1INV"), std::string("abc\2\1INV")})
+    guest.meeting.Received("matches\n5\tCory#0001\t" + ToLetters(bad));
+  CHECK(!guest.meeting.View().invite);
+}
+
 void TestHosting() {
   Player p;
   CHECK(p.Step().kind == Kind::kNothing);
@@ -219,6 +277,7 @@ void TestText() {
 }  // namespace
 
 int main() {
+  TestInvites();
   TestHosting();
   TestJoining();
   TestChangingSides();

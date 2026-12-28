@@ -97,7 +97,7 @@ void Fail(HdProgress::State state, std::string text, const std::string& details)
     Tell({state, 0, 0, std::move(text)});
 }
 
-// As in HD-Menus.bat. "python" can be the Microsoft Store's stand-in, which only says that there is none.
+// "python" can be the Microsoft Store's stand-in, which only says that there is none.
 std::wstring FindPython(const std::filesystem::path& folder)
 {
     for (const wchar_t* name : {L"py -3", L"python"}) {

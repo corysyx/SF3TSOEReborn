@@ -47,7 +47,7 @@ void UseFastGraphicsCard() {
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION process{};
   if (CreateProcessW(exe.data(), command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process)) {
-    // Wait, so that Play.bat and run.py still see the game's own exit code.
+    // Wait, so that run.py still sees the game's own exit code.
     CloseHandle(process.hThread);
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 0;

@@ -43,6 +43,8 @@ class MeetingPlace {
   bool Reaching() const;
   void Accept(int id);
   void Remove(int id);
+  void InviteFriend(int id);
+  void CloseInvite();
 
  private:
   // What both threads use. The one that receives may be stuck in a call to Windows when we end, so it isn't waited for

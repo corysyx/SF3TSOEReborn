@@ -414,6 +414,27 @@ void StartMessage(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
   original(ctx, base);
 }
 
+// (app, message, arguments, their list). XInviteGetAcceptedInfo, the only one of these that needs us, is made by sub_826984F0: the list
+// has 16 bytes for each argument, with its value in the last 8. The first is the player, the second where the XINVITE_INFO goes.
+void DirectMessage(PPCFunc* original, PPCContext& ctx, uint8_t* base) {
+  constexpr uint32_t kLiveBaseApp = 0xFC, kInviteGetAccepted = 0x00058023, kTitle = 0x58410B16;
+  if (ctx.r3.u32 != kLiveBaseApp || ctx.r4.u32 != kInviteGetAccepted) return original(ctx, base);
+  const auto invite = AcceptedInvite();
+  const uint32_t info = ctx.r6.u32 ? Read(base, ctx.r6.u32 + 0x1C) : 0;
+  if (!invite || !info) {
+    REXLOG_WARN("[online] the game asked for an invite that isn't there");
+    ctx.r3.u64 = 0x80004005;  // E_FAIL
+    return;
+  }
+  Write64(base, info, PlayerXuid(ThisIdentity()));
+  Write64(base, info + 8, PlayerXuid(invite->from));
+  Write(base, info + 0x10, kTitle);
+  std::copy(invite->session.begin(), invite->session.end(), base + info + 0x14);
+  Write(base, info + 0x50, 1);  // from inside a game
+  REXLOG_INFO("[online] the game goes to the match we were invited to");
+  ctx.r3.u64 = 0;
+}
+
 // The toolkit always fails this, and the game then says "Failed to host game".
 void QosListen(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 0; }
 

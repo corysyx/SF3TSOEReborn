@@ -89,17 +89,23 @@ public:
     Bytes bytes;
 };
 
-// The menu's list of rows, with ours in places 5 and 6, and its "row number was picked" function, which now knows those places.
+// The menu's list of rows, with ours in places 5 and 6, and its "row number was picked" function, which now knows those places. A word
+// with % comes from the game's lists of words. The last row of a list is the one at the top.
 Bytes RowCode()
 {
     constexpr int kPlace = 5;
     using enum Code::Step;
     Code code;
-    code.Push("mmArrXBOX");
-    for (const char* row : {"%exitGame", "%downloadableContent", "MOVE EDIT", "COLOUR & PROJECTILE", "%helpOptions", "%achievements", "%leaderboards",
-                            "%multiplayer", "%singlePlayer"})
-        code.Push(row);  // the last one is the first row
-    code.Push(9).Do({kNewArray, kSetVariable});
+    const auto rows = [&](std::string_view list, std::initializer_list<std::string_view> names) {
+        code.Push(list);
+        for (const std::string_view row : names) code.Push(row);
+        code.Push(int(names.size())).Do({kNewArray, kSetVariable});
+    };
+    rows("mmArrXBOX", {"%exitGame", "CONTENT", "MOVE EDIT", "COLOUR & PROJECTILE", "%helpOptions", "%achievements", "%leaderboards", "%multiplayer",
+                       "%singlePlayer"});
+    rows("dlArrayXBOX", {"%myContent", "DLC CONTENT"});
+    // Without "Join Xbox LIVE Party", which was the last row
+    rows("multiplayerArrXBOX", {"%challenges", "%replays", "%tournament", "%playerMatch", "%rankedMatch", "%localMatch"});
 
     Code later, main_menu, body;
     later.Push("id").PushVariable("id").Push(2).Do({kSubtract, kSetVariable});
@@ -158,17 +164,17 @@ Bytes Deflated(View data)
 
 }  // namespace
 
-std::optional<Bytes> AddMenuRow(View flash)
+std::optional<Bytes> AddMenuRow(View flash) { return AddBeforeInit(flash, "mmArrXBOX", RowCode()); }
+
+std::optional<Bytes> AddBeforeInit(View flash, std::string_view marker, View steps)
 {
     if (flash.size() < 32 || (flash[0] != 'G' && flash[0] != 'F') || Get(flash, 4, 4) != flash.size()) return {};
     const size_t first = 8 + (5 + 4 * size_t(flash[8] >> 3) + 7) / 8 + 4;
     constexpr uint32_t kCode = 12;
-    constexpr std::string_view kList = "mmArrXBOX";
     for (const Tag& code : Tags(flash, first, flash.size())) {
         if (code.kind != kCode || code.body - code.start != 6) continue;
         const View own = flash.subspan(code.body, code.size);
-        if (std::ranges::search(own, kList, {}, {}, [](char c) { return uint8_t(c); }).empty()) continue;
-        // Its last steps are init(): push, call, pop, end. The new steps go in before them.
+        if (std::ranges::search(own, marker, {}, {}, [](char c) { return uint8_t(c); }).empty()) continue;
         size_t at = 0, push = 0;
         while (at < own.size() && own[at]) {
             if (own[at] == 0x96) push = at;
@@ -179,11 +185,10 @@ std::optional<Bytes> AddMenuRow(View flash)
         if (at + 1 != own.size() || at - push != size_t(3 + Get(own, push + 1, 2) + 2) || own[at - 2] != Code::kCallFunction ||
             own[at - 1] != Code::kPop)
             return {};
-        const Bytes row = RowCode();
         Bytes out(flash.begin(), flash.end());
-        out.insert(out.begin() + std::ptrdiff_t(code.body + push), row.begin(), row.end());
+        out.insert(out.begin() + std::ptrdiff_t(code.body + push), steps.begin(), steps.end());
         Set(out, 4, uint32_t(out.size()), 4);
-        Set(out, code.start + 2, uint32_t(code.size + row.size()), 4);
+        Set(out, code.start + 2, uint32_t(code.size + steps.size()), 4);
         return out;
     }
     return {};

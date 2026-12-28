@@ -18,6 +18,31 @@ constexpr auto kKeepJoined = 1500ms;  // the same for one we joined: the host's 
 constexpr auto kShowEvery = 500ms;   // changes of our open match
 constexpr size_t kLongestSession = 1000;  // in letters; the server takes no more
 
+constexpr size_t kMostInvited = 8;
+constexpr std::string_view kInviteMark = "\1INV";
+
+// Who is invited, at the end of what's shown of a match: player and stamp, 4 bytes each, how many, and the mark.
+void PutNumber(std::string& bytes, uint32_t number) {
+  for (int shift = 24; shift >= 0; shift -= 8) bytes += char(number >> shift);
+}
+uint32_t GetNumber(std::string_view bytes) {
+  uint32_t number = 0;
+  for (const char c : bytes.substr(0, 4)) number = number << 8 | uint8_t(c);
+  return number;
+}
+// Takes them off again. Gives the stamp of the invite for `id`, or nothing.
+std::optional<uint32_t> TakeInvites(std::string& session, int id) {
+  if (!session.ends_with(kInviteMark) || session.size() < kInviteMark.size() + 1) return std::nullopt;
+  const size_t end = session.size() - kInviteMark.size() - 1, size = size_t(uint8_t(session[end])) * 8;
+  if (size > end) return std::nullopt;
+  std::optional<uint32_t> stamp;
+  for (size_t at = end - size; at < end; at += 8) {
+    if (id && GetNumber(std::string_view(session).substr(at)) == uint32_t(id)) stamp = GetNumber(std::string_view(session).substr(at + 4));
+  }
+  session.resize(end - size);
+  return stamp;
+}
+
 std::vector<std::string_view> Split(std::string_view text, char by) {
   std::vector<std::string_view> parts;
   for (;;) {
@@ -103,6 +128,7 @@ void Meeting::Lost() {
   view_.state = MeetingView::State::kConnecting;
   view_.friends.clear();
   view_.matches.clear();
+  view_.invite.reset();
   outgoing_.clear();
   replies_.clear();
 }
@@ -116,6 +142,7 @@ void Meeting::Received(std::string_view text) {
     view_.state = MeetingView::State::kOnline;
     view_.problem.clear();
     view_.label = Printable(words[2]);
+    id_ = Number(words[1]);
   } else if (words[0] == "sorry" && words.size() >= 2) {
     view_.problem = Problem(words[1]);
   } else if (words[0] == "reply" && words.size() >= 2) {
@@ -128,11 +155,19 @@ void Meeting::Received(std::string_view text) {
     if (Number(words[1]) == picking_) picking_ = 0;
   } else if (words[0] == "matches") {
     view_.matches.clear();
+    view_.invite.reset();
     for (size_t i = 1; i < lines.size() && i <= 50; ++i) {
       const auto part = Split(lines[i], '\t');
       if (part.size() < 3) continue;
       auto session = FromLetters(part[2]);
-      if (Number(part[0]) && session) view_.matches.push_back({Number(part[0]), Printable(part[1]), std::move(*session)});
+      if (!Number(part[0]) || !session) continue;
+      OpenMatch match{Number(part[0]), Printable(part[1]), {}};
+      const auto stamp = TakeInvites(*session, id_);
+      match.session = std::move(*session);
+      const bool is_friend = std::ranges::any_of(view_.friends, [&](const Friend& one) { return one.id == match.id && one.kind == Friend::Kind::kFriend; });
+      const bool answered = closed_ && closed_->id == match.id && stamp && closed_->stamp == *stamp;
+      if (stamp && is_friend && !answered) view_.invite = Invite{match.id, match.label, match.session, *stamp};
+      view_.matches.push_back(std::move(match));
     }
   } else if (words[0] == "friends") {
     view_.friends.clear();
@@ -155,6 +190,8 @@ void Meeting::Received(std::string_view text) {
 
 MeetingView Meeting::View() const {
   MeetingView view = view_;
+  view.open = shown_.starts_with("open");
+  for (Friend& one : view.friends) one.invited = std::ranges::any_of(invited_, [&](const Invited& who) { return who.id == one.id; });
   if (view.opponent) {
     for (const Friend& one : view.friends) {
       if (one.id != view.opponent->id) continue;
@@ -179,6 +216,17 @@ void Meeting::AddOpponent() {
 }
 void Meeting::Accept(int id) { Say("accept\t" + std::to_string(id)); }
 void Meeting::Remove(int id) { Say("remove\t" + std::to_string(id)); }
+
+void Meeting::InviteFriend(int id, uint32_t stamp) {
+  if (!shown_.starts_with("open")) return;
+  std::erase_if(invited_, [&](const Invited& one) { return one.id == id; });
+  if (invited_.size() >= kMostInvited) invited_.erase(invited_.begin());
+  invited_.push_back({id, stamp});
+}
+void Meeting::CloseInvite() {
+  if (view_.invite) closed_ = Invited{view_.invite->id, view_.invite->stamp};
+  view_.invite.reset();
+}
 
 void Meeting::Pick(int id, Clock::time_point now) {
   view_.problem.clear();
@@ -205,6 +253,7 @@ Meeting::Wish Meeting::Step(Clock::time_point now, const LinkStatus& link, const
   const bool connected = link.state == LinkState::kConnected;
   const bool we_offer = !mine.session.empty();
   if (we_offer || mine.joined) active_ = now;
+  if (!we_offer) invited_.clear();
 
   if (picking_ && !go_code_.empty()) {
     ours_ = Ours::kJoin;
@@ -235,7 +284,17 @@ Meeting::Wish Meeting::Step(Clock::time_point now, const LinkStatus& link, const
   }
 
   if (ours_ == Ours::kHost) {
-    const std::string session = ToLetters(mine.session);
+    std::string shown = mine.session;
+    if (!invited_.empty()) {
+      for (const Invited& one : invited_) {
+        PutNumber(shown, uint32_t(one.id));
+        PutNumber(shown, one.stamp);
+      }
+      shown += char(invited_.size());
+      shown += kInviteMark;
+    }
+    std::string session = ToLetters(shown);
+    if (session.size() > kLongestSession) session = ToLetters(mine.session);  // rather no invite than no match
     if (link.state == LinkState::kHosting && !link.code.empty() && we_offer && session.size() <= kLongestSession) {
       ShowMatch("open\t" + link.code + (mine.friends_only ? "\tfriends\t" : "\tall\t") + session, now);
     } else {

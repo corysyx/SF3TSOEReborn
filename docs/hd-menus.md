@@ -10,7 +10,7 @@ their text and shapes become really sharp. Pictures stay as they are.
 
 ## AI pictures
 
-Esc, Extras, "Download and make them", or `HD-Menus.bat` with the game closed. Both run `scripts/hd_menus.py`; the menu does it out of sight
+Esc, Extras, "Download and make them", or `python scripts/hd_menus.py` with the game closed. The menu runs the same script, out of sight
 (`src/menu/hd_pictures.cpp`) and reads how far it is from `data/hd-pictures.txt`. The finished pictures can't be offered as a download. It takes every picture of the menus and the fight screen (570 different ones) out of the player's own
 `assets/zip`, upscales them with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD 3-Clause; the ncnn build is MIT) on their graphics
 card, and writes a mod to `mods/hd-menus`, which the engine loads by itself. It can be stopped and goes on where it was. **The pictures are
@@ -27,7 +27,7 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
   character select and the fight (`0x824701A8`, all of `hirez*.wad.zip`) are in plain rows, each filled up to 128 dots. Checked row by row against
   what the game's own loader writes. What a picture didn't fill was left over from something else, so `src/menu/clean_pictures.cpp`
   clears it: **these pictures need our build**. If one still isn't found, start the game with `texture_dump_enabled = true`, show it, and run
-  `HD-Menus.bat` again: it reads the digits from the names under `dumps/`.
+  `python scripts/hd_menus.py` again: it reads the digits from the names under `dumps/`.
 - **No two pictures have the same size** (`all_different()`). The engine finds a picture it already has by its place in memory and its size, and
   then shows what was on it before (`TextureCache::FindOrCreateTexture`: `textures_.find(key)`, whose `replacement_content_hash_` is the old
   one). The game uses a place again for the next picture, and 150 of them were 96 by 96, so arrows and buttons swapped now and then.

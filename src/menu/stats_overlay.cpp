@@ -11,7 +11,9 @@
 
 #include "lobby/canvas.h"
 #include "lobby/lobby_overlay.h"
+#include "menu/button_icons.h"
 #include "menu/hd_pictures.h"
+#include "menu/menu_pad.h"
 #include "online/play_online.h"
 
 REXCVAR_DEFINE_BOOL(show_game_fps, false, "Video", "Show the game's frames per second in the corner");
@@ -29,6 +31,7 @@ private:
     void OnDraw(ImGuiIO& io) override
     {
         DrawHdPictures(io);
+        DrawInvite(io);
         std::string text;
         if (REXCVAR_GET(show_game_fps)) {
             const double now = ImGui::GetTime();
@@ -71,7 +74,22 @@ private:
         canvas.Text(16, 60, 17, progress.state == HdProgress::kDone ? lobby::kChanged : lobby::kWhite, text);
     }
 
-    double hd_ended_ = -1;
+    // A friend asks us to their match. The menu opens on the page with the answer (settings.cpp).
+    void DrawInvite(ImGuiIO& io)
+    {
+        const double now = ImGui::GetTime();
+        if (now - looked_ > 0.5) {
+            looked_ = now;
+            const auto invite = online::Friends().invite;
+            inviter_ = invite ? std::string(online::NameOnly(invite->label)) : std::string();
+        }
+        if (inviter_.empty() || TheGate().IsOpen()) return;
+        lobby::Canvas canvas(*ImGui::GetBackgroundDrawList(), io.DisplaySize, lobby::MenuFonts());
+        canvas.Text(640, 36, 20, lobby::kChanged, inviter_ + " invites you to a match.   " + ButtonName("Start") + " + " + ButtonName("Back") + ", or Esc", 0.5f);
+    }
+
+    double hd_ended_ = -1, looked_ = 0;
+    std::string inviter_;
     std::function<uint64_t()> frames_;
     uint64_t counted_ = 0;
     double since_ = 0, fps_ = 0;

@@ -30,6 +30,7 @@
 #include "live_log.h"
 #include "live_player.h"
 #include "live_signal.h"
+#include "play_online.h"
 #include "colours/colour_screen.h"
 #include "moves/move_screen.h"
 #include "lobby/lobby_rules.h"
@@ -45,7 +46,7 @@
 REXCVAR_DEFINE_BOOL(online_log_calls, false, "Online",
                     "Write every Xbox Live call the game makes to logs/live_calls.log");
 
-REXCVAR_DEFINE_BOOL(online_enabled, false, "Online",
+REXCVAR_DEFINE_BOOL(online_enabled, true, "Online",
                     "Tell the game that Xbox Live is connected, so its online menus open");
 
 REXCVAR_DEFINE_INT32(online_player, 0, "Online",
@@ -211,7 +212,14 @@ ConnectionSignal& Signal() {
 
 // Puts the "connected" notification in the listener's queue when it is time; the call that follows finds it.
 void SignalIfDue(uint32_t handle) {
-  if (!Enabled() || !Signal().OnLook(handle)) return;
+  if (!Enabled()) return;
+  if (Signal().Listens(handle) && InviteAccepted()) {
+    if (auto listener = REX_KERNEL_OBJECTS()->LookupObject<rex::system::XNotifyListener>(handle)) {
+      listener->EnqueueNotification(kNotifyInviteAccepted, 0);
+      REXLOG_INFO("[online] told the game that an invite was accepted");
+    }
+  }
+  if (!Signal().OnLook(handle)) return;
   if (auto listener = REX_KERNEL_OBJECTS()->LookupObject<rex::system::XNotifyListener>(handle)) {
     listener->EnqueueNotification(kNotifyLiveConnection, kLiveConnected);
     REXLOG_INFO("[online] told the game that Xbox Live is connected");
@@ -256,7 +264,7 @@ void LogCall(std::string_view name, std::initializer_list<uint32_t> args, uint32
 #define SF3_WATCH(name, arg_count, extra) SF3_ANSWER(name, arg_count, extra, nullptr)
 
 // Application messages: every XSession and leaderboard call arrives here.
-SF3_WATCH(XMsgInProcessCall, 4, kMessageSync)
+SF3_ANSWER(XMsgInProcessCall, 4, kMessageSync, sf3tsoereborn::online::DirectMessage)
 SF3_ANSWER(XMsgStartIORequest, 5, kMessageAsync, sf3tsoereborn::online::StartMessage)
 SF3_WATCH(XMsgCancelIORequest, 2, kNone)
 REX_HOOK_RAW(__imp__XNotifyGetNext) {

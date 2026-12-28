@@ -7,6 +7,7 @@
 #include <mutex>
 #include <random>
 #include <span>
+#include <utility>
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -38,6 +39,8 @@ struct Picked {
   bool reached = false;
 };
 Picked g_picked;
+std::optional<Invitation> g_invitation;  // the one last accepted
+bool g_invite_accepted = false;          // and the game hasn't been told yet
 bool g_by_itself = false;  // the link was started for a friend's or our open match, not by the player
 
 std::mutex g_meeting_mutex;  // before g_mutex when both are needed
@@ -242,6 +245,40 @@ void AcceptFriend(int id) {
 void RemoveFriend(int id) {
   const std::lock_guard lock(g_meeting_mutex);
   if (g_meeting) g_meeting->Remove(id);
+}
+
+void InviteFriend(int id) {
+  const std::lock_guard lock(g_meeting_mutex);
+  if (g_meeting) g_meeting->InviteFriend(id);
+}
+
+void AcceptInvite() {
+  const std::lock_guard lock(g_meeting_mutex);
+  if (!g_meeting) return;
+  const auto invite = g_meeting->View().invite;
+  g_meeting->CloseInvite();
+  const auto session = invite ? UnpackSession(invite->session) : std::nullopt;
+  const auto identity = session ? IdentityFromAddress(std::span(session->info).subspan(8)) : std::nullopt;
+  if (!identity) return;
+  REXLOG_INFO("[online] accepted the invite of {}", invite->label);
+  const std::lock_guard guard(g_mutex);
+  g_invitation = Invitation{*identity, session->info};
+  g_invite_accepted = true;
+}
+
+void DeclineInvite() {
+  const std::lock_guard lock(g_meeting_mutex);
+  if (g_meeting) g_meeting->CloseInvite();
+}
+
+bool InviteAccepted() {
+  const std::lock_guard lock(g_mutex);
+  return std::exchange(g_invite_accepted, false);
+}
+
+std::optional<Invitation> AcceptedInvite() {
+  const std::lock_guard lock(g_mutex);
+  return g_invitation;
 }
 
 uint64_t ThisIdentity() {

@@ -75,6 +75,8 @@ python scripts/build.py --release --tu /path/to/TU_*
 
 ### 5. Run
 
+On Windows, start `sf3tsoereborn.exe`. It finds the game in `assets/` next to it and goes online by itself. On Linux, or to pass options:
+
 ```bash
 python scripts/run.py
 ```

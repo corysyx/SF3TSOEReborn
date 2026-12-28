@@ -16,6 +16,7 @@ namespace sf3tsoereborn::online {
 namespace {
 
 using State = LinkStatus::State;
+double g_accepted = -100;  // when the player last said yes to an invite
 constexpr ImVec4 kGood{0.45f, 0.85f, 0.55f, 1.0f};
 constexpr ImVec4 kBad{1.0f, 0.45f, 0.4f, 1.0f};
 
@@ -72,7 +73,7 @@ std::string Shown(const std::string& label, const std::vector<Friend>& all) {
   return std::ranges::count_if(all, same) > 1 ? label : std::string(NameOnly(label));
 }
 
-void DrawFriend(const Friend& one, const std::string& name) {
+void DrawFriend(const Friend& one, const std::string& name, bool open) {
   ImGui::PushID(one.id);
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
@@ -82,7 +83,7 @@ void DrawFriend(const Friend& one, const std::string& name) {
   ImGui::AlignTextToFramePadding();
   const bool there = one.kind == Friend::Kind::kFriend && one.now != Friend::Now::kAway && one.now != Friend::Now::kOtherVersion;
   if (there) {
-    Coloured(kGood, What(one));
+    Coloured(kGood, one.invited ? "Invited" : What(one));
   } else {
     ImGui::TextUnformatted(What(one));
   }
@@ -92,6 +93,10 @@ void DrawFriend(const Friend& one, const std::string& name) {
     ImGui::SameLine();
     if (ImGui::Button("No")) RemoveFriend(one.id);
   } else {
+    if (there && open && one.now != Friend::Now::kPlaying) {
+      if (ImGui::Button(one.invited ? "Invite again" : "Invite")) InviteFriend(one.id);
+      ImGui::SameLine();
+    }
     if (ImGui::Button("Remove")) ImGui::OpenPopup("remove");
     if (ImGui::BeginPopup("remove")) {
       ImGui::Text("Remove %s?", name.c_str());
@@ -116,6 +121,15 @@ void DrawFriends() {
     if (!view.problem.empty()) Coloured(kBad, view.problem.c_str());
     return;
   }
+  if (view.invite) {
+    Coloured(kGood, (std::string(NameOnly(view.invite->label)) + " invites you to a match.").c_str());
+    if (ImGui::Button("Join")) AcceptInvite(), g_accepted = ImGui::GetTime();
+    ImGui::SameLine();
+    if (ImGui::Button("Not now")) DeclineInvite();
+    ImGui::Spacing();
+  } else if (ImGui::GetTime() - g_accepted < 30) {
+    Coloured(kGood, "Close this menu, and the game goes to the match. If it doesn't: Player Match, then join a match.");
+  }
   Coloured(kGood, ("Online as " + std::string(NameOnly(view.label))).c_str());
   if (view.matches.empty()) {
     ImGui::TextUnformatted("No open matches right now. Create a Player Match and others can join you.");
@@ -135,8 +149,9 @@ void DrawFriends() {
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 11.0f * size);
     ImGui::TableSetupColumn("what");
     ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed);
-    for (const Friend& one : view.friends) DrawFriend(one, Shown(one.label, view.friends));
+    for (const Friend& one : view.friends) DrawFriend(one, Shown(one.label, view.friends), view.open);
     ImGui::EndTable();
+    if (!view.open) ImGui::TextDisabled("To invite a friend, create a Player Match first. In its lobby, Invite Player brings you here.");
   }
 
   ImGui::SetNextItemWidth(14.0f * size);
@@ -199,7 +214,7 @@ void DrawCodes() {
 void DrawPlayOnline() {
   ImGui::SeparatorText("Online play");
   if (!Enabled()) {
-    ImGui::TextDisabled("To play online, start the game with Online.bat.");
+    ImGui::TextDisabled("Online play is switched off (the setting online_enabled).");
     return;
   }
   ImGui::PushTextWrapPos(0.0f);

@@ -6,8 +6,10 @@
 #include "lobby/lobby_overlay.h"
 #include "lobby/switch_menu_draw.h"
 #include "menu/button_icons.h"
+#include "menu/dlc_install.h"
 #include "menu/hd_pictures.h"
 #include "menu/menu_pad.h"
+#include "menu/menu_pages.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "online/play_online_menu.h"
@@ -129,11 +131,11 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 22> kBasicCvarNames = {
+constexpr std::array<const char*, 23> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
-    "show_game_fps", "button_icons", "show_online_ping", "online_friends",
+    "show_game_fps", "button_icons", "music_pack", "show_online_ping", "online_friends",
     "online_friends_only", "crt_filter", "crt_strength", "fullscreen_in_front"};
 
 
@@ -298,6 +300,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
         input_system_(input_system),
         achievements_(achievements) {
     menu::TheGate().SetOpen(true);
+    if (const auto page = menu::TakePage()) open_at_ = static_cast<int>(*page);
+    else if (online::Friends().invite) open_at_ = static_cast<int>(menu::MenuPage::kOnline);
     if (window_) window_->AddInputListener(this, kInputOrder);
     // The controller stays readable here with the mouse over the menu, or the window's own input shut off.
     if (input_system_) input_system_->SetForceActive(true);
@@ -338,7 +342,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       DrawTop();
       const float below = ImGui::GetFrameHeightWithSpacing() + Px(14.0f);
       if (ImGui::BeginTabBar("##tabs")) {
-        int next = -1;
+        int next = std::exchange(open_at_, -1);
         if (moves.page) next = (tab_ + moves.page + kTabs) % kTabs;
         const auto page = [&](int number, const char* name, auto&& draw) {
           const ImGuiTabItemFlags flags = next == number ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
@@ -556,7 +560,67 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ModState::Save(mods, list);
   }
 
+  void DrawDlc() {
+    using menu::DlcResult;
+    using menu::DlcWork;
+    const DlcWork work = menu::DlcProgress();
+    if (dlc_round_ != work.round) {  // looked up once for each time the menu opens, and after installing
+      dlc_round_ = work.round;
+      dlc_ = menu::InstalledDlc(user_settings_path_.parent_path());
+      music_ = menu::MusicPacks(user_settings_path_.parent_path());
+    }
+    ImGui::SeparatorText("DLC");
+    if (dlc_.empty()) {
+      ImGui::TextWrapped("None installed yet. Add the colour, match and music packs that you own from their files on this PC.");
+    } else {
+      std::string all;
+      for (const std::string& title : dlc_) all += (all.empty() ? "Installed: " : ", ") + title;
+      ImGui::TextWrapped("%s", all.c_str());
+    }
+    const bool busy = work.state != DlcWork::kNothing && work.state != DlcWork::kDone;
+    ImGui::BeginDisabled(busy);
+    if (ImGui::Button("Add from my Downloads folder")) menu::InstallDlcFromDownloads();
+    ImGui::SameLine();
+    if (ImGui::Button("Pick a folder...")) menu::InstallDlcFromPickedFolder();
+    ImGui::EndDisabled();
+    if (work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
+    if (work.state == DlcWork::kLooking) ImGui::TextUnformatted("Looking for DLC...");
+    if (work.state == DlcWork::kInstalling && work.total) {
+      const std::string words = std::to_string(work.done) + " of " + std::to_string(work.total);
+      ImGui::ProgressBar(float(work.done) / float(work.total), ImVec2(-FLT_MIN, 0), words.c_str());
+    }
+    if (work.state != DlcWork::kDone) return;
+    if (!work.problem.empty()) ImGui::TextWrapped("%s", work.problem.c_str());
+    int installed = 0, there = 0;
+    for (const DlcResult& one : work.results) {
+      installed += one.kind == DlcResult::kInstalled;
+      there += one.kind == DlcResult::kThere;
+      if (one.kind == DlcResult::kFailed) ImGui::TextWrapped("%s couldn't be added: %s.", one.title.c_str(), one.why.c_str());
+    }
+    if (installed) {
+      ImGui::Text("%d added. They work after a restart.", installed);
+      if (ImGui::Button("Restart now##dlc") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
+    } else if (there) {
+      ImGui::TextUnformatted(there == 1 ? "You have that one already." : "You have all of those already.");
+    }
+  }
+
+  void DrawMusic() {
+    if (music_.empty()) return;
+    ImGui::SeparatorText("Music");
+    std::vector<std::pair<const char*, const char*>> choices = {{"original", "The game's own"}};
+    for (const int pack : music_) choices.push_back(pack == 1 ? std::pair{"1", "Music Pack 1"} : std::pair{"2", "Music Pack 2"});
+    DrawChoice("music_pack", "Songs", choices);
+    Note("It changes after a restart. A stage that the pack has no song for keeps its own.");
+  }
+
   void DrawExtrasTab() {
+    DrawDlc();
+    DrawMusic();
+    DrawHd();
+  }
+
+  void DrawHd() {
     using menu::HdProgress;
     ImGui::SeparatorText("HD pictures");
     ImGui::TextWrapped("Sharp pictures for the menus, character select and the fight screen.");
@@ -741,6 +805,15 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     DrawTick("show_online_ping", "Show ping over the game");
   }
 
+  // The game's font has only the plain marks.
+  static std::string Plain(std::string text) {
+    static constexpr std::pair<std::string_view, std::string_view> kMarks[] = {
+        {"\u201C", "\""}, {"\u201D", "\""}, {"\u2018", "'"}, {"\u2019", "'"}, {"\u2013", "-"}, {"\u2014", "-"}, {"\u2026", "..."}};
+    for (const auto& [mark, plain] : kMarks)
+      for (size_t at = text.find(mark); at != text.npos; at = text.find(mark, at + plain.size())) text.replace(at, mark.size(), plain);
+    return text;
+  }
+
   void DrawAchievementsTab() {
     const auto all = achievements_ ? achievements_->ListAchievements() : std::vector<rex::system::AchievementInfo>{};
     if (all.empty()) {
@@ -766,9 +839,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::Selectable("##row", false, ImGuiSelectableFlags_AllowOverlap, ImVec2(0, 2 * ImGui::GetTextLineHeightWithSpacing()));
       ImGui::SetCursorPos(at);
       ImGui::PushStyleColor(ImGuiCol_Text, done ? IM_COL32(0xDF, 0xC8, 0x00, 255) : IM_COL32(0xDC, 0xDC, 0xDC, 255));
-      ImGui::Text("%s%uG   %s", done ? "DONE   " : "", one.gamerscore, one.label.c_str());
+      ImGui::Text("%s%uG   %s", done ? "DONE   " : "", one.gamerscore, Plain(one.label).c_str());
       ImGui::PopStyleColor();
-      ImGui::TextDisabled("%s", (done || one.unachieved_description.empty() ? one.description : one.unachieved_description).c_str());
+      ImGui::TextDisabled("%s", Plain(done || one.unachieved_description.empty() ? one.description : one.unachieved_description).c_str());
       ImGui::PopID();
     }
   }
@@ -1265,6 +1338,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   menu::HdProgress::State hd_state_ = menu::HdProgress::kNothing;
   int tab_ = 0;
   int to_first_ = -1;
+  int open_at_ = -1;                // the page to begin with; -1 = the first
+  std::vector<std::string> dlc_;    // the installed ones
+  std::vector<int> music_;          // the installed music packs
+  int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged
   const char* picking_ = nullptr;  // the keyboard setting that waits for a key
   std::unique_ptr<rex::ui::SettingsDialog> dev_settings_overlay_;

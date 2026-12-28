@@ -23,6 +23,7 @@ public:
         if (!open_ && !buttons && left_trigger < kFree && right_trigger < kFree) waiting_ = false;
         return true;
     }
+    bool IsOpen() const { return open_; }
     bool Taken() const { return open_ || waiting_; }
 
 private:

@@ -16,7 +16,7 @@ using Answer = void(PPCFunc* original, PPCContext& ctx, uint8_t* base);
 // Players
 Answer GetXuid, GetName, GetTitleAddress, AddressToIp, IpToAddress, AddressToMachine;
 // Sessions
-Answer StartMessage, QosListen, QosLookup;
+Answer StartMessage, DirectMessage, QosListen, QosLookup;
 // Secure connections: there is nothing to set up between copies, so they are always ready.
 Answer Succeed, ConnectStatus;
 // Packets

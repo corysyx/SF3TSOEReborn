@@ -135,7 +135,7 @@ void DrawPick(Canvas& canvas, const Editor& editor)
             }
         }
         if (editor.Fighter() == kGill) canvas.Text(358, 430, 18, kDim, "The colour packs have no looks for Gill.", 0, 440);
-        else if (row == 2) canvas.Text(358, 430, 18, kDim, "Colour packs add 7 more looks each. Close the game and run Install-DLC.bat to add yours.", 0, 440);
+        else if (row == 2) canvas.Text(358, 430, 18, kDim, "Colour packs add 7 more looks each. Add yours in the Esc menu, under Extras.", 0, 440);
         if (any) {
             const std::string yours = "CHANGED BY YOU";
             const float left = 804 - canvas.Width(yours, 15) - 22;

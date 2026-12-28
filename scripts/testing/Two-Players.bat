@@ -1,6 +1,6 @@
 @echo off
 rem Starts two copies of the game on this PC, as Player 1 and Player 2, to test online play without the internet.
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 set "PY="
 py -3 -c "" >nul 2>nul && set "PY=py -3"
 if not defined PY (python -c "" >nul 2>nul && set "PY=python")

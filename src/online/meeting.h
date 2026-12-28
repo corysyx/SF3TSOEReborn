@@ -21,6 +21,15 @@ struct Friend {
   enum class Now { kAway, kHere, kOpen, kPlaying, kOtherVersion } now = Now::kAway;
   int id = 0;
   std::string label;  // "Dujean#0123"
+  bool invited = false;  // to the match that we have open now
+};
+
+// A friend asks us to come to the match they have open.
+struct Invite {
+  int id = 0;
+  std::string label;
+  std::string session;  // as in OpenMatch
+  uint32_t stamp = 0;   // another one each time they ask
 };
 
 struct OpenMatch {
@@ -43,6 +52,8 @@ struct MeetingView {
   std::vector<Friend> friends;
   std::vector<OpenMatch> matches;  // to join; not ours
   std::optional<Opponent> opponent;
+  std::optional<Invite> invite;
+  bool open = false;  // the others see our match, so friends can be invited to it
 };
 
 // "Dujean#0123" without the number.
@@ -65,6 +76,9 @@ class Meeting {
   void AddOpponent();
   void Accept(int id);
   void Remove(int id);
+  // Asks a friend to come to our open match. The server needs to know nothing of this: it goes with what everybody is shown of the match.
+  void InviteFriend(int id, uint32_t stamp);
+  void CloseInvite();  // answered, one way or the other
   // The game is joining this match.
   void Pick(int id, Clock::time_point now);
   // On the way to the one last picked: it may still come.
@@ -94,6 +108,10 @@ class Meeting {
   std::string shown_ = "closed";  // what the server was last told of our match
   Clock::time_point shown_at_{};
   std::vector<std::string> replies_;
+  int id_ = 0;  // ours
+  struct Invited { int id; uint32_t stamp; };
+  std::vector<Invited> invited_;   // to our match
+  std::optional<Invited> closed_;  // the invite that was answered last
 
   enum class Ours { kNone, kHost, kJoin } ours_ = Ours::kNone;  // the link we started
   Clock::time_point since_{}, active_{};

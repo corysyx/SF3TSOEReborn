@@ -1,6 +1,6 @@
 @echo off
 rem Starts the game with the online call recorder on. It writes logs\live_calls.log.
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 set "PY="
 py -3 -c "" >nul 2>nul && set "PY=py -3"
 if not defined PY (python -c "" >nul 2>nul && set "PY=python")

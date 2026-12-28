@@ -380,3 +380,12 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **add-ons**, see docs/add-ons.md: colour packs, match packs, Gill and dip switches install with `Install-DLC.bat`. The crash of 2026-12-27 is most likely the game deleting its
   list of packs while they're being read; fixed in `src/menu/add_ons_hook.cpp`, **not yet seen in the real game**. Music packs stay out (they need the title update). `kOnlineVersion` stays 18. To check:
   starting with the packs and pressing Start, each pack in its menu, an online match with only one side having packs, and Gill online.
+- 2026-12-28 (Track A): **music packs, own DLC from the menu, start with the exe, invites. `kOnlineVersion` is 21: both run Setup.bat.** (20 is
+  Dujean's `new-moves`, not merged yet.)
+  - `online_enabled` is on by default, so `sf3tsoereborn.exe` is all there is to start. `Online.bat`, `Install-DLC.bat`, `HD-Menus.bat` and
+    `scripts/install_dlc.py` are gone; the ones for testing are in `scripts/testing`.
+  - Extras: DLC from Downloads or a picked folder, and the music of a pack ([add-ons.md](../add-ons.md)).
+  - Main menu: Achievements and Content > DLC Content open the Esc menu (`src/menu/menu_pages.*`). Gone: Join Xbox LIVE Party, Change Storage
+    Device, and Gamer Card on all seven screens (`src/menu/tidy_screens.*`).
+  - Invite Player in the lobby opens the friends list, with Invite for each one ([meeting-place.md](meeting-place.md)).
+  - To check in the real game: all of it. The menus' files were only read back, and the packs unpacked and compared.

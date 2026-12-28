@@ -103,10 +103,14 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/add_ons_hook.cpp
     src/menu/button_icons.cpp
     src/menu/clean_pictures.cpp
+    src/menu/dlc_files.cpp
+    src/menu/dlc_install.cpp
     src/menu/hd_pictures.cpp
     src/menu/hd_progress.cpp
     src/menu/menu_pad.cpp
+    src/menu/menu_pages.cpp
     src/menu/stats_overlay.cpp
+    src/menu/tidy_screens.cpp
     src/video/crt_filter.cpp
     src/video/filter_row.cpp
     src/video/window_mode.cpp

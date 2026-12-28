@@ -1,0 +1,218 @@
+#include "menu/dlc_install.h"
+
+#include <cstdlib>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
+
+#include <rex/cvar.h>
+#include <rex/logging/macros.h>
+#include <rex/platform.h>
+
+#if REX_PLATFORM_WIN32
+#include <windows.h>
+#include <knownfolders.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "uuid.lib")
+#endif
+#endif
+
+REXCVAR_DEFINE_STRING(music_pack, "original", "Game", "The music: the game's own, or that of music pack 1 or 2")
+    .allowed({"original", "1", "2"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+namespace sf3tsoereborn::menu {
+namespace {
+
+namespace fs = std::filesystem;
+
+struct Work {
+    std::mutex mutex;
+    DlcWork now;
+    fs::path data;
+    bool running = false;
+};
+// Never taken down: its thread may still be at it when the game closes
+Work& TheWork()
+{
+    static Work* const work = new Work;
+    return *work;
+}
+
+template <typename Change>
+void Tell(Change change)
+{
+    Work& work = TheWork();
+    const std::lock_guard lock(work.mutex);
+    change(work.now);
+}
+
+#if REX_PLATFORM_WIN32
+
+struct OnThisThread {  // Windows' own windows need this
+    const bool ready = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+    ~OnThisThread()
+    {
+        if (ready) CoUninitialize();
+    }
+};
+
+fs::path Downloads()
+{
+    wchar_t* path = nullptr;
+    fs::path folder;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &path))) folder = path;
+    CoTaskMemFree(path);
+    return folder;
+}
+
+// Nothing when the player closed the window without picking one.
+std::optional<fs::path> AskFolder(HWND above)
+{
+    const OnThisThread windows;
+    IFileOpenDialog* dialog = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return {};
+    std::optional<fs::path> picked;
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    dialog->SetTitle(L"Pick the folder that your DLC is in");
+    IShellItem* item = nullptr;
+    if (SUCCEEDED(dialog->Show(above)) && SUCCEEDED(dialog->GetResult(&item))) {
+        wchar_t* path = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) picked = path;
+        CoTaskMemFree(path);
+        item->Release();
+    }
+    dialog->Release();
+    return picked;
+}
+
+#else
+
+fs::path Downloads()
+{
+    const char* home = std::getenv("HOME");
+    return home ? fs::path(home) / "Downloads" : fs::path();
+}
+
+#endif
+
+void Install(const fs::path& folder)
+{
+    fs::path data;
+    Tell([&](DlcWork& now) {
+        now.state = DlcWork::kLooking;
+        data = TheWork().data;
+    });
+    const auto packages = FindDlc(folder);
+    Tell([&](DlcWork& now) {
+        now.state = DlcWork::kInstalling;
+        now.total = packages.size();
+    });
+    for (const auto& package : packages) {
+        DlcResult result = InstallDlc(package, data);
+        const char* const what = result.kind == DlcResult::kInstalled ? "installed" : result.kind == DlcResult::kThere ? "there already" : "failed";
+        REXLOG_INFO("[add-ons] {}: {} {}", result.title, what, result.why);
+        Tell([&](DlcWork& now) {
+            ++now.done;
+            if (result.kind == DlcResult::kInstalled) ++now.round;
+            now.results.push_back(std::move(result));
+        });
+    }
+    Tell([&](DlcWork& now) {
+        now.state = DlcWork::kDone;
+        if (packages.empty()) now.problem = "No DLC for this game was found there. If yours is in a zip file, unzip it first.";
+    });
+}
+
+// Runs `work` on a thread of its own, one at a time.
+template <typename Do>
+void Start(DlcWork::State state, Do work)
+{
+    Work& all = TheWork();
+    {
+        const std::lock_guard lock(all.mutex);
+        if (all.running) return;
+        all.running = true;
+        const int round = all.now.round;
+        all.now = {};
+        all.now.state = state;
+        all.now.round = round;
+    }
+    std::thread([work = std::move(work), &all] {
+        try {
+            work();
+        } catch (const std::exception& problem) {
+            REXLOG_WARN("[add-ons] installing stopped: {}", problem.what());
+            Tell([](DlcWork& now) {
+                now.state = DlcWork::kDone;
+                now.problem = "It stopped early. Try again.";
+            });
+        }
+        const std::lock_guard lock(all.mutex);
+        all.running = false;
+    }).detach();
+}
+
+}  // namespace
+
+void SetDlcFolder(const fs::path& data)
+{
+    Work& work = TheWork();
+    const std::lock_guard lock(work.mutex);
+    work.data = fs::absolute(data);
+}
+
+fs::path ChosenMusic(const fs::path& game_files)
+{
+    const std::string chosen = REXCVAR_GET(music_pack);
+    if (chosen != "1" && chosen != "2") return {};
+    fs::path data;
+    {
+        Work& work = TheWork();
+        const std::lock_guard lock(work.mutex);
+        data = work.data;
+    }
+    fs::path folder;
+    try {
+        folder = MusicFolder(data, game_files, chosen == "1" ? 1 : 2);
+    } catch (const std::exception& problem) {
+        REXLOG_WARN("[music] {}", problem.what());
+    }
+    if (folder.empty()) REXLOG_WARN("[music] music pack {} isn't installed, or isn't complete; the game's own music plays", chosen);
+    else REXLOG_INFO("[music] music pack {} plays", chosen);
+    return folder;
+}
+
+DlcWork DlcProgress()
+{
+    Work& work = TheWork();
+    const std::lock_guard lock(work.mutex);
+    return work.now;
+}
+
+void InstallDlcFromDownloads()
+{
+    Start(DlcWork::kLooking, [] { Install(Downloads()); });
+}
+
+void InstallDlcFromPickedFolder()
+{
+#if REX_PLATFORM_WIN32
+    const HWND game = GetForegroundWindow();  // the player has just clicked in it
+    Start(DlcWork::kPicking, [game] {
+        if (const auto folder = AskFolder(game)) Install(*folder);
+        else Tell([](DlcWork& now) { now.state = DlcWork::kNothing; });
+    });
+#else
+    InstallDlcFromDownloads();
+#endif
+}
+
+}  // namespace sf3tsoereborn::menu

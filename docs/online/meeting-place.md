@@ -6,7 +6,7 @@ also when the server is down.
 
 ## For players
 
-1. Start with `Online.bat`. It goes online by itself.
+1. Start `sf3tsoereborn.exe`. It goes online by itself.
 2. In the game's own menus: one creates a Player Match, anybody else searches and sees it.
 
 Friends are extra: Esc, Online tab, type their name; or LT in the lobby for the other player there. The tick "Only friends can
@@ -48,3 +48,13 @@ that commit's message with `skip-checks: true` instead of `[skip ci]`, which Clo
 - `cd server && npm ci && npm test`: the server's rules.
 - `tests/host` (`meeting_test`): the deciding part.
 - `tests/meeting/run.mjs <pair.exe> [runner]`: three players, the real connection code, the real link and the real server code.
+
+## Invites
+
+The server knows nothing of invites, so it didn't have to change. Who is invited goes at the end of what the host shows of their match (`TakeInvites` in
+`src/online/meeting.cpp`): player and time, 4 bytes each, how many, and `\1INV`. The PC of the invited friend finds itself in there. Only an
+invite from a friend shows. Everybody who can see the match could read who is invited (a number, no name).
+
+On Join, the game gets the console's own notice that an invite was accepted (`0x02000002`), asks for it (`XInviteGetAcceptedInfo`, answered in
+`DirectMessage`), leaves what it's in and goes to that match with its own code (`0x8221A390` and on). **Not yet seen in the real game.** If
+it fails, joining by hand works as before.

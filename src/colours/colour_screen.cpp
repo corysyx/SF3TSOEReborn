@@ -36,6 +36,7 @@
 #include "lobby/game_font.h"
 #include "lobby/lobby_overlay.h"
 #include "menu/button_icons.h"
+#include "menu/tidy_screens.h"
 #include "video/crt_filter.h"
 
 namespace sf3tsoereborn::colours {
@@ -505,7 +506,8 @@ Bytes WithPlayStationIcons(Bytes zip, std::span<const std::string_view> menus)
     return zip;
 }
 
-void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies)
+void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies,
+                  const std::filesystem::path& music)
 {
     {
         State& state = TheState();
@@ -528,6 +530,9 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
         if (whole) *changed = std::move(*whole);
         else REXLOG_WARN("[crt] the options screen's file isn't as expected; it keeps ON and OFF, and only the Esc menu has the filters");
     }
+    std::vector<std::string_view> left;
+    *changed = menu::TidyScreens(std::move(*changed), left);  // last, for the icons know the files by their length
+    for (const std::string_view name : left) REXLOG_WARN("[menus] {} isn't as expected; it stays as it was", name);
     std::error_code error;
     std::filesystem::create_directories(copies / "zip", error);
     std::ofstream out(copies / "zip" / "screens.zip", std::ios::binary);
@@ -568,6 +573,7 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
     constexpr const char* kPlace = "\\Device\\ColourEdit";
     auto layers = runtime.ModOverlayRoots("game");
     layers.push_back(copies);
+    if (!music.empty()) layers.push_back(music);
     auto device = std::make_unique<rex::filesystem::HostPathDevice>(kPlace, std::filesystem::absolute(game_files), true);
     device->set_overlay_roots(std::move(layers));
     auto* const files = runtime.file_system();
@@ -586,7 +592,7 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
 
 bool OnScreenMessage(std::string_view) { return false; }
 std::array<Palette, 2> BuiltInSparks() { return {}; }
-void MountMenuRow(rex::Runtime&, const std::filesystem::path&, const std::filesystem::path&) {}
+void MountMenuRow(rex::Runtime&, const std::filesystem::path&, const std::filesystem::path&, const std::filesystem::path&) {}
 
 #endif
 

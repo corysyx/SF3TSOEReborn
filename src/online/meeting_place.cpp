@@ -64,6 +64,16 @@ void MeetingPlace::Remove(int id) {
   shared_->meeting.Remove(id);
 }
 
+void MeetingPlace::InviteFriend(int id) {
+  const std::lock_guard lock(shared_->mutex);
+  const auto time = std::chrono::system_clock::now().time_since_epoch();
+  shared_->meeting.InviteFriend(id, uint32_t(std::chrono::duration_cast<std::chrono::seconds>(time).count()));
+}
+void MeetingPlace::CloseInvite() {
+  const std::lock_guard lock(shared_->mutex);
+  shared_->meeting.CloseInvite();
+}
+
 void MeetingPlace::Shared::Log(const std::string& text) const {
   if (options.log && !stop) options.log(text);  // not after the destructor
 }
