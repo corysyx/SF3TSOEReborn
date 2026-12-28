@@ -5,7 +5,9 @@ Asked for by the user (Track B), on its own branch `new-moves` until he has trie
 | Who | Move | How |
 |---|---|---|
 | Sean | Hadoken, with an EX one | down, down-forward, forward + punch (two punches: EX) |
-| Ryu, Ken | Hadoken in the air, one at a time, no EX | the same, in a jump |
+| Ryu, Ken | Hadoken in the air, one at a time, and an EX one with two hits | the same, in a jump |
+| Ken | his Hadokens burn the other fighter: only the look, but the EX one is Akuma's strongest fire Hadoken, three hits | as before |
+| Ryu | lightning instead of fire in his EX Hadoken, and in the Shinku Hadoken | as before |
 
 Switch **New Moves** in the match rules (on unless it's turned off). Arcade, versus, training and online; never in the trials.
 `kOnlineVersion` is 11 because of it: both PCs need the same moves.
@@ -36,6 +38,11 @@ Hadoken, and nobody else has Akuma's pictures, so both get rows of their own, fo
 The pictures for the air throw are those of the heavy punch in a jump, but with Akuma's open hand for the fist (`WithOpenHand` in
 `src/colours/fighter_picture.cpp`). They're made from the player's own files as a fight loads and lent to the game only while it draws the
 move, so the punch keeps its fist. Skin and gloves have the same colour numbers in all three files, so the hand follows every outfit.
+
+What a hit is (fire, electricity) and how hard it is come from the game's list of hits (`0x82C56B80`, 16 bytes each; bits 4 and 5 of the second
+byte: 1 fire, 2 electricity). Two fighters share some of them, so they stay as they are, and `sub_822FBF78`, which gives a fireball its hit,
+is followed by a change to that one fireball (`FireballOf`). The number of hits is set as it appears (`sub_823AFD00`). What's drawn for them is in
+`AllLivened`, in the fighter's own colours.
 
 ## Checked
 

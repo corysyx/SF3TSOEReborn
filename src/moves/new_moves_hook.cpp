@@ -75,6 +75,47 @@ REX_HOOK_RAW(sub_8233AA40)
     __imp__sub_8233AA40(ctx, base);
 }
 
+// Fireballs. Gives something the hit that its animation asks for, by its number (negative: for the first time).
+REX_EXTERN(__imp__sub_822FBF78);
+// One frame of a fireball.
+REX_EXTERN(__imp__sub_823AFD00);
+
+namespace {
+
+uint32_t Half(const uint8_t* base, uint32_t at) { return uint32_t(base[at]) << 8 | base[at + 1]; }
+void PutHalf(uint8_t* base, uint32_t at, uint32_t value) { base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value); }
+
+const sf3tsoereborn::moves::Fireball* ChangedFireball(const uint8_t* base, uint32_t object)
+{
+    constexpr uint32_t kType = 8, kFireball = 13, kRecord = 0x330, kFighter = 0x398, kRecords = 0x820CCCF0, kRecordSize = 0x1C, kRecordCount = 243;
+    if (!g_on || Half(base, object + kType) != kFireball) return nullptr;
+    const uint32_t record = Word(base, object + kRecord) - kRecords;
+    if (record >= kRecordSize * kRecordCount) return nullptr;
+    return sf3tsoereborn::moves::FireballOf(int(Half(base, object + kFighter)), int(record / kRecordSize));
+}
+
+}  // namespace
+
+REX_HOOK_RAW(sub_822FBF78)
+{
+    constexpr uint32_t kHit = 0x21C, kHurts = 0x2D2;
+    const uint32_t object = ctx.r3.u32;
+    const auto* fireball = ChangedFireball(base, object);
+    if (const int hit = int16_t(Half(base, object + kHit)); fireball && fireball->hit && hit) PutHalf(base, object + kHit, uint32_t(hit < 0 ? -fireball->hit : fireball->hit));
+    __imp__sub_822FBF78(ctx, base);
+    if (fireball && Half(base, object + kHit)) PutHalf(base, object + kHurts, fireball->hurts);
+}
+
+REX_HOOK_RAW(sub_823AFD00)
+{
+    constexpr uint32_t kStep = 0x24, kHitsLeft = 0x9E;  // the first byte
+    const uint32_t object = ctx.r3.u32;
+    const bool fresh = Half(base, object + kStep) == 0;
+    __imp__sub_823AFD00(ctx, base);
+    if (!fresh || !Half(base, object + kStep)) return;
+    if (const auto* fireball = ChangedFireball(base, object); fireball && fireball->hits) base[object + kHitsLeft] = uint8_t(fireball->hits);
+}
+
 // One frame of an attack of Ryu's (0x82462F08) or Ken's (0x82467A50), by its number. The air Hadoken is Akuma's, with his paths.
 REX_EXTERN(__imp__sub_82462F08);
 REX_EXTERN(__imp__sub_82467A50);

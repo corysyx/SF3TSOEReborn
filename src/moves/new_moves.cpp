@@ -1,6 +1,8 @@
 #include "moves/new_moves.h"
 
+#include <algorithm>
 #include <initializer_list>
+#include <iterator>
 
 namespace sf3tsoereborn::moves {
 namespace {
@@ -79,7 +81,8 @@ struct Writer {
 };
 
 constexpr uint32_t kStepBytes = 24, kShortStep = 16;  // of a standing attack, which moves the feet, and of any other
-constexpr uint32_t kTime = 0, kSound = 1, kPicture = 3, kBody = 5, kFeet = 10;  // halves of a step
+constexpr uint32_t kTime = 0, kSound = 1, kPicture = 3, kBody = 5, kEffect = 7, kFeet = 10;  // halves of a step
+constexpr uint32_t kHeavyFireball = 0x0274, kExFireball = 0x0275;  // what a step lets go: records 116 and 117
 constexpr uint32_t kLandingSteps = 3;
 constexpr uint32_t kGoTo = 4, kAlso = 5;              // steps that are commands: go on in (list, animation, step), also start (...)
 constexpr uint32_t kFirstPicture = 0x100;             // the least that kTime is for a picture
@@ -108,8 +111,8 @@ void SeansStep(Writer& out, uint32_t from, uint32_t light, uint32_t flash)
     }
 }
 
-// Akuma's, with pictures that Ryu and Ken both have: those of their heavy punch in a jump.
-void AirStep(Writer& out, uint32_t from, uint32_t pictures, uint32_t light)
+// Akuma's, with pictures that Ryu and Ken both have: those of their heavy punch in a jump. `ex`: the one that he hasn't.
+void AirStep(Writer& out, uint32_t from, uint32_t pictures, uint32_t light, bool ex = false)
 {
     const uint8_t* base = out.base;
     const uint32_t kind = Half(base, from);
@@ -118,6 +121,7 @@ void AirStep(Writer& out, uint32_t from, uint32_t pictures, uint32_t light)
         if (kind == kGoTo && n == 2) value = light;
         if (kind == kGoTo && n == 3) value += kLandingSteps - 1;  // see LandingSteps
         if (kind >= kFirstPicture) {
+            if (ex && n == kEffect && value == kHeavyFireball) value = kExFireball;
             if (n == kPicture) {
                 value -= kAkumasPictures;
                 switch (value) {
@@ -181,6 +185,13 @@ bool Make(uint8_t* base, const Fighter& f)
     const uint32_t from = Word(base, Word(base, kCommands + 4 * uint32_t(sean ? kKen : kAkuma)) + 4 * uint32_t(sean ? kHadoken : kAkumasAir));
     Writer command{base, at.command, at.lines};
     command.Copy(from, kCommandSize);
+    if (!sean) {
+        // With an EX one, as in their own Hadoken's command. (0x400: two buttons for the fourth strength.)
+        constexpr uint32_t kFourth = 6, kFlags = 7, kFourthButtons = 11, kHasEx = 0x400, kTwoPunches = 0x13;
+        PutHalf(base, at.command + 2 * kFourth, kAirNumber);
+        PutHalf(base, at.command + 2 * kFlags, Half(base, at.command + 2 * kFlags) | kHasEx);
+        PutHalf(base, at.command + 2 * kFourthButtons, kTwoPunches);
+    }
     if (sean) {
         // His tackle is back, down, forward, with or without the diagonals, so it would also take a Hadoken shortly after a step back.
         // Its half circle has to go through down-back now, as any that's rolled does.
@@ -210,10 +221,12 @@ bool Make(uint8_t* base, const Fighter& f)
         for (uint32_t step = source;; step += size) {
             if (!sean && step == source) {
                 LandingSteps(out, f.animations + 4);
+                if (strength == 3)  // the flash of their EX Hadoken
+                    for (const uint32_t half : {kAlso, 8u, f.number == kRyu ? 0x2Du : 0x1Du, 1u, 0u, 0u, 0u, 0u}) out.Half(half);
                 continue;
             }
             if (sean) SeansStep(out, step, f.animations, 0x1F);  // the flash of his EX tackle
-            else AirStep(out, step, f.pictures, f.animations);
+            else AirStep(out, step, f.pictures, f.animations, strength == 3);
             const uint32_t kind = Half(base, step);
             if (!out.fits || kind == kGoTo || kind == 1 || kind >> 8 == 0xFA) break;
         }
@@ -257,6 +270,23 @@ void KeepAnimations(uint8_t* base, bool on)
         const uint32_t now = Word(base, loaded), own = Attacks(base, f.number), ours = Places(f).attacks;
         if (now == (on ? own : ours)) PutWord(base, loaded, on ? ours : own);
     }
+}
+
+const Fireball* FireballOf(int fighter, int record)
+{
+    constexpr int kRyusEx = 35, kAkumasFire = 46;  // hits
+    static constexpr Fireball kFireballs[] = {
+        {kRyu, 3, 3, kElectricity},                         // EX
+        {kRyu, 4, 7, kElectricity},                         // Shinku Hadoken
+        {kRyu, 44, 47, kElectricity},
+        {kRyu, 117, 117, kElectricity, kRyusEx, 2},         // EX in the air
+        {kKen, 40, 42, kFire},                              // only to look at
+        {kKen, 114, 116, kFire},
+        {kKen, 43, 43, kFire, kAkumasFire, 3},              // EX: Akuma's strongest fire Hadoken
+        {kKen, 117, 117, kFire, kAkumasFire, 2},
+    };
+    const auto found = std::ranges::find_if(kFireballs, [&](const Fireball& each) { return each.fighter == fighter && record >= each.first && record <= each.last; });
+    return found == std::end(kFireballs) ? nullptr : found;
 }
 
 int NewCommand(int fighter)

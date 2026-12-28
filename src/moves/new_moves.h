@@ -16,6 +16,16 @@ bool SetNewMoves(uint8_t* base, bool on);
 // The game copies a fighter's animations' addresses to another list as he loads. Puts ours there; wanted before each use of it.
 void KeepAnimations(uint8_t* base, bool on);
 
+// What a fighter's own fireball does with the new moves on, by its record (0x820CCCF0): how it hurts to look at, and for the EX ones how hard.
+enum Hurts : uint8_t { kPlain = 0, kFire = 1, kElectricity = 2 };  // as in the game's own hits
+struct Fireball {
+    int fighter, first, last;  // records
+    Hurts hurts;
+    int hit = 0;    // in the game's list of hits; 0: as it was
+    int hits = 0;   // how many; the same
+};
+const Fireball* FireballOf(int fighter, int record);
+
 // The place of a fighter's new command among his, or 0. The game only takes as many commands as it says each fighter has, so this one has to
 // be made ready by itself, right after it did the others.
 int NewCommand(int fighter);

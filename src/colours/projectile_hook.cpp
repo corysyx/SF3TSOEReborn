@@ -298,6 +298,38 @@ std::map<int, Colour> InBlue(const ProjectileLook& look)
     return InShadesOf(shades(ColoursOf(look.fighter), look.row), shades(ColoursOf(kRyu), kHadoken));
 }
 
+// The fireballs that are lightning or fire with the new moves on. The colours are the fighter's own: his row stays.
+std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
+{
+    if (!moves::HasNewMoves() || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
+    const uint32_t at = Word(base, object + kRecord) - kRecords;
+    if (at >= kRecordCount * kRecordSize) return {};
+    const int fighter = Half(base, object + kFighter), record = int(at / kRecordSize);
+    const auto all = AllLivened();
+    const auto found = std::ranges::find_if(all, [&](const Livened& each) { return each.fighter == fighter && record >= each.first && record <= each.last; });
+    if (found == all.end()) return {};
+    const ProjectileLook& look = ProjectileLooks()[size_t(found->look)];
+    if (!HavePictures(base, look.file)) return {};
+    const int row = Half(base, object + kRow) & 0x1FF;
+    const uint32_t animation = Half(base, object + kAnimation), own = Word(base, object + kRecord);
+    if (animation == base[own + 8]) {
+        const uint32_t now = Half(base, kFrames) / 2u % uint32_t(look.last - look.first + 1);
+        if (found->down) {
+            const auto all_thrown = AllThrown();
+            const auto from_the_air = std::ranges::find_if(all_thrown, [](const Thrown& each) { return each.fighter == 14 && each.looks == 4; });
+            if (const Turn* turn = TurnedPictures(base, int(from_the_air - all_thrown.begin()), found->look))
+                return Drawing{Half(base, kFiles + kFileSize * uint32_t(kLentFile)) + uint32_t(turn->first) + now, row, kLentFile, 100, turn};
+        }
+        return Drawing{Half(base, kFiles + kFileSize * uint32_t(look.file)) + uint32_t(look.first) + now, row, look.file, 100};
+    }
+    for (uint32_t i = 9; i <= 12; ++i) {
+        if (base[own + i] != animation) continue;
+        const uint32_t size = Half(base, object + kStepSize), step = size ? uint32_t(std::max<int>(int16_t(Half(base, object + kStep)), 0)) / size : 0;
+        if (const auto picture = EndPicture(base, base[kRecords + kRecordSize * uint32_t(look.record) + i], step)) return Drawing{*picture, row, look.file, 100};
+    }
+    return {};
+}
+
 }  // namespace
 
 void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
@@ -343,6 +375,8 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
     int used = 0;
     for (const auto& [thrown, which] : swaps.looks) {
         const ProjectileLook& look = ProjectileLooks()[size_t(which)];
+        // As it is anyway, so the new moves can still make lightning or fire of it.
+        if (AllThrown()[size_t(thrown)].looks == which && !swaps.colours.contains(SwapRow(thrown, which)) && SizeOf(swaps.sizes, thrown, which) == 100) continue;
         const int needs = look.to_rows - look.rows + 1;
         if (used + needs > kSwapRows) {
             REXLOG_WARN("[projectiles] no room left for {} as {}", AllThrown()[size_t(thrown)].name, look.FullName());
@@ -379,6 +413,7 @@ REX_HOOK_RAW(sub_822EF440)
     KeepBelt(base);
     if (DrewOpenHand(ctx, base, object)) return;
     auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
+    if (!as && Half(base, object + kType) == kProjectile) as = DrawnLively(base, object);
     if (!as && Half(base, object + kType) == kProjectile) as = DrawnNew(base, object);
     if (!as) return __imp__sub_822EF440(ctx, base);
 

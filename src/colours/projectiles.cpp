@@ -66,6 +66,16 @@ std::span<const NewThrown> AllNewThrown()
     return kNew;
 }
 
+std::span<const Livened> AllLivened()
+{
+    constexpr int kElectric = 2, kFire = 3;
+    static const Livened kAll[] = {
+        {2, 3, 7, kElectric, false}, {2, 44, 47, kElectric, false}, {2, 117, 117, kElectric, true},  // EX, Shinku Hadoken, EX in the air
+        {11, 43, 43, kFire, false}, {11, 117, 117, kFire, true},                                     // both EX
+    };
+    return kAll;
+}
+
 std::map<int, Colour> InShadesOf(const std::map<int, Colour>& colours, const std::map<int, Colour>& shades)
 {
     if (colours.empty() || shades.empty()) return colours;
