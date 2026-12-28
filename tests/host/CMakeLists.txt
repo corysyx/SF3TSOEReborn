@@ -54,9 +54,9 @@ add_host_test(colour_editor_test colour_editor_test.cpp ${REPO_SRC}/colours/colo
               ${REPO_SRC}/colours/menu_row.cpp ${REPO_SRC}/colours/tints.cpp
               ${REPO_SRC}/lobby/game_font.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)
 
-# Combo Edit (Track B)
-add_host_test(combo_test combo_test.cpp ${REPO_SRC}/combos/combo_editor.cpp ${REPO_SRC}/combos/combo_player.cpp
-              ${REPO_SRC}/combos/combo_set.cpp)
+# Skill Edit (Track B)
+add_host_test(skill_test skill_test.cpp ${REPO_SRC}/skills/skill_editor.cpp ${REPO_SRC}/skills/skill_fight.cpp
+              ${REPO_SRC}/skills/skill_set.cpp)
 
 # The host's switch menu in the lobby (Track A)
 add_host_test(switch_menu_test switch_menu_test.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)

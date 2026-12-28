@@ -95,7 +95,7 @@ Bytes RowCode()
     using enum Code::Step;
     Code code;
     code.Push("mmArrXBOX");
-    for (const char* row : {"%exitGame", "%downloadableContent", "COMBO EDIT", "COLOUR EDIT", "%helpOptions", "%achievements", "%leaderboards",
+    for (const char* row : {"%exitGame", "%downloadableContent", "SKILL EDIT", "COLOUR EDIT", "%helpOptions", "%achievements", "%leaderboards",
                             "%multiplayer", "%singlePlayer"})
         code.Push(row);  // the last one is the first row
     code.Push(9).Do({kNewArray, kSetVariable});
@@ -104,7 +104,7 @@ Bytes RowCode()
     later.Push("id").PushVariable("id").Push(kOurs).Do({kSubtract, kSetVariable});
     for (int i = 0; i < kOurs; ++i) {
         Code ours;
-        ours.Push(i == 0 ? kRowPicked : kComboRowPicked).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
+        ours.Push(i == 0 ? kRowPicked : kSkillRowPicked).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
         main_menu.PushVariable("id").Push(kPlace + i).Do({kEquals, kNot}).SkipIf(ours);
     }
     main_menu.Push(kPlace + kOurs - 1).PushVariable("id").Do({kLess, kNot}).SkipIf(later);

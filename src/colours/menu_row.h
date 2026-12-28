@@ -1,4 +1,4 @@
-// Puts the rows "COLOUR EDIT" and "COMBO EDIT" on the game's main menu, next to HELP & OPTIONS. The menu is a Flash file in assets/zip/screens.zip.
+// Puts the rows "COLOUR EDIT" and "SKILL EDIT" on the game's main menu, next to HELP & OPTIONS. The menu is a Flash file in assets/zip/screens.zip.
 // This makes a changed copy of the player's own file; the original stays as it is. Standard library only.
 #pragma once
 
@@ -10,8 +10,8 @@
 
 namespace sf3tsoereborn::colours {
 
-// What the menu tells the game when a row is picked. The game itself doesn't know them: colour_screen.cpp and combo_screen.cpp do.
-inline constexpr std::string_view kRowPicked = "ColourEdit", kComboRowPicked = "ComboEdit";
+// What the menu tells the game when a row is picked. The game itself doesn't know them: colour_screen.cpp and skill_screen.cpp do.
+inline constexpr std::string_view kRowPicked = "ColourEdit", kSkillRowPicked = "SkillEdit";
 
 std::optional<std::vector<uint8_t>> AddMenuRow(std::span<const uint8_t> flash);
 // The whole of screens.zip, with the changed menu in it.

@@ -10,11 +10,11 @@
 #include <rex/logging.h>
 
 #include "colours/colour_screen.h"
-#include "combos/combo_screen.h"
 #include "online/live_answers.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "rules/rules_hook.h"
+#include "skills/skill_screen.h"
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
@@ -336,7 +336,7 @@ REX_HOOK_RAW(sub_822734A8)
     if (ctx.r4.u32) {
         const auto* name = reinterpret_cast<const char*>(base + ctx.r4.u32);
         const std::string_view message(name, strnlen(name, 64));
-        if (sf3tsoereborn::colours::OnScreenMessage(message) || sf3tsoereborn::combos::OnScreenMessage(message)) return;
+        if (sf3tsoereborn::colours::OnScreenMessage(message) || sf3tsoereborn::skills::OnScreenMessage(message)) return;
         sf3tsoereborn::lobby::OnScreenMessage(message);
     }
     __imp__sub_822734A8(ctx, base);

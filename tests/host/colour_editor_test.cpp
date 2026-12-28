@@ -258,7 +258,7 @@ int main()
     flash[4] = uint8_t(flash.size());
     const auto row = AddMenuRow(flash);
     CHECK(row && row->size() > flash.size() + 300 && ((*row)[4] | (*row)[5] << 8) == int(row->size()));
-    for (const char* name : {"COLOUR EDIT", "COMBO EDIT"})
+    for (const char* name : {"COLOUR EDIT", "SKILL EDIT"})
         if (row) CHECK(!std::ranges::search(*row, std::string(name), {}, {}, [](char c) { return uint8_t(c); }).empty());
     CHECK(!AddMenuRow(std::span(flash).first(20)) && !AddMenuRowToZip(flash));
 

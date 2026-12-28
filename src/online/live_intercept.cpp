@@ -31,9 +31,9 @@
 #include "live_player.h"
 #include "live_signal.h"
 #include "colours/colour_screen.h"
-#include "combos/combo_screen.h"
 #include "lobby/lobby_rules.h"
 #include "menu/menu_pad.h"
+#include "skills/skill_screen.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -335,16 +335,15 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
   }
   taken = first_player ? sf3tsoereborn::colours::TakePad(now) : sf3tsoereborn::colours::PadTaken();
   if (!taken)
-    taken = first_player ? sf3tsoereborn::combos::TakePad(now) : sf3tsoereborn::combos::PadTaken();
+    taken = first_player ? sf3tsoereborn::skills::TakePad(now) : sf3tsoereborn::skills::PadTaken();
   if (!taken)
     taken = first_player ? sf3tsoereborn::lobby::TakePad(now) : sf3tsoereborn::lobby::PadTaken();
   if (taken) std::fill_n(pad, 12, uint8_t{0});
-  pad[1] &= uint8_t(~sf3tsoereborn::combos::HiddenButtons());  // the stick clicks play combos in a fight
 }
 REX_HOOK_RAW(__imp__XamInputGetKeystrokeEx) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetKeystrokeEx");
   if (!original) return sf3tsoereborn::online::Unknown(ctx, base);
   original(ctx, base);
-  if (sf3tsoereborn::menu::TheGate().Taken() || sf3tsoereborn::colours::PadTaken() || sf3tsoereborn::combos::PadTaken() ||
+  if (sf3tsoereborn::menu::TheGate().Taken() || sf3tsoereborn::colours::PadTaken() || sf3tsoereborn::skills::PadTaken() ||
       sf3tsoereborn::lobby::PadTaken()) ctx.r3.u64 = 4306;  // ERROR_EMPTY
 }

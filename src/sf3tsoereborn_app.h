@@ -31,7 +31,6 @@
 #endif
 
 #include "colours/colour_screen.h"
-#include "combos/combo_screen.h"
 #include "graphics_card.h"
 #include "icon.generated.h"
 #include "lobby/lobby_overlay.h"
@@ -39,6 +38,7 @@
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "settings.h"
+#include "skills/skill_screen.h"
 #include "version.generated.h"
 
 // Single on/off vsync toggle for this renderer, layered on top of the SDK's
@@ -119,9 +119,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // this it re-ran on every single open). See PrewarmSettingsDialogCaches.
     sf3tsoereborn::PrewarmSettingsDialogCaches();
 
-    // The Colour Edit and Combo Edit rows on the main menu. The game hasn't opened any of its files yet.
+    // The Colour Edit and Skill Edit rows on the main menu. The game hasn't opened any of its files yet.
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit");
-    sf3tsoereborn::combos::SetGameFiles(game_data_root());
+    sf3tsoereborn::skills::SetGameFiles(game_data_root());
 
     if (sf3tsoereborn::online::SeveralCopies())
       window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
@@ -165,7 +165,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   void OnShutdown() override {
     stats_overlay_.reset();
     colour_overlay_.reset();
-    combo_overlay_.reset();
+    skill_overlay_.reset();
     lobby_overlay_.reset();
     sf3tsoereborn::online::EndMeeting();
     sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
@@ -177,7 +177,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   }
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     colour_overlay_ = sf3tsoereborn::colours::CreateColourOverlay(drawer);
-    combo_overlay_ = sf3tsoereborn::combos::CreateComboOverlay(drawer);
+    skill_overlay_ = sf3tsoereborn::skills::CreateSkillOverlay(drawer);
     lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
     stats_overlay_ = sf3tsoereborn::menu::CreateStatsOverlay(
         drawer, [this] { return guest_frame_count_.load(std::memory_order_relaxed); });
@@ -201,7 +201,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:
-  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, combo_overlay_, stats_overlay_;
+  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, skill_overlay_, stats_overlay_;
   std::atomic<uint64_t> guest_frame_count_{0};
   std::chrono::steady_clock::time_point fps_poll_time_ = std::chrono::steady_clock::now();
   uint64_t fps_poll_frame_count_ = 0;
