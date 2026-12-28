@@ -78,6 +78,14 @@ Where there are two places, they're player 1 and player 2; we set both the same.
 Not used: `+0x54`, `+0x57`, `+0x5C`, `+0x5D` and `+0x6C` to `+0x70` (unclear), and the damage level at `+0x1C` (does nearly the
 same as health).
 
+## One menu, one set
+
+The game's own Dip Switches screen (Settings, `dip.gfx`) sends `GetDIPData` as it opens and `SaveDIPData` as it closes, both to
+`0x82291530`. As it opens, the lobby's menu is drawn over it and takes the controller, with the same switches and the extra ones. B closes
+ours and is passed on, so the game's screen closes as well; what that one saves is put right straight after (`SaveRules`).
+The host's changes in a lobby are saved the same way. The game's 48 go into the player's own data (+0xD0C4), the extra ones into
+`data/dip-switches.txt`. A match starts with them, and so do Versus and training, but not arcade or trials (`FightExtras`).
+
 ## Custom Combo (byte 82), and what a fighter's record holds
 
 `src/rules/custom_combo.*`. MP + MK with a stored Super Art: one stock less, and while the Super Arts Gauge runs empty (240, 360 or 600

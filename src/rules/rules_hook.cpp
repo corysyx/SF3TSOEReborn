@@ -4,15 +4,19 @@
 
 #include "rules/rules_hook.h"
 
+#include "lobby/lobby_rules.h"
 #include "rules/custom_combo.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <mutex>
 #include <string>
 
+#include <rex/filesystem.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/system/kernel_state.h>
@@ -27,6 +31,40 @@ std::optional<RuleBytes> OnlineRules()
 {
     const std::lock_guard lock(g_mutex);
     return g_online;
+}
+
+std::filesystem::path ExtrasPath() { return rex::filesystem::GetExecutableFolder() / "data" / "dip-switches.txt"; }
+
+// Our extra switches as this player saved them. Read once, then kept.
+std::optional<RuleBytes> g_extras;
+
+RuleBytes SavedExtras()
+{
+    const std::lock_guard lock(g_mutex);
+    if (!g_extras) {
+        std::ifstream in(ExtrasPath());
+        std::string text;
+        std::getline(in, text);
+        while (!text.empty() && (text.back() == '\r' || text.back() == ' ')) text.pop_back();
+        const auto read = FromText(text);
+        if (!read) REXLOG_WARN("[rules] data/dip-switches.txt has a mistake; the extra switches are at their defaults");
+        g_extras = ExtraPart(read.value_or(DefaultRules()));
+    }
+    return *g_extras;
+}
+
+void SaveExtras(const RuleBytes& rules)
+{
+    const RuleBytes extras = ExtraPart(rules);
+    if (extras == SavedExtras()) return;
+    const std::lock_guard lock(g_mutex);
+    g_extras = extras;
+    std::error_code error;
+    std::filesystem::create_directories(ExtrasPath().parent_path(), error);
+    std::ofstream out(ExtrasPath(), std::ios::trunc);
+    out << ToText(extras) << '\n';
+    out.flush();
+    if (!out) REXLOG_WARN("[rules] data/dip-switches.txt couldn't be written; the extra switches last until the game closes");
 }
 
 }  // namespace
@@ -46,6 +84,8 @@ std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(
     return std::nullopt;
 }
 
+void sf3tsoereborn::rules::SaveRules(const PPCContext&, uint8_t*, const RuleBytes&) {}
+
 std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t*, uint32_t)
 {
     return {};
@@ -56,11 +96,28 @@ std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t*, uint32_t)
 namespace {
 
 constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
-constexpr uint8_t kOnline = 2;
+constexpr uint8_t kVersus = 1, kOnline = 2, kTraining = 3;
 
 // What a block adds to the Super Arts Gauge in this fight. Set as the fight starts, so both PCs use the same all through it.
 std::atomic<int> g_block_gauge = 0;
 std::atomic<int> g_combo_frames = 0;  // the same, of a custom combo
+
+// The extra switches of the fight that's being made. Online they're agreed on; Versus and training have this player's. The game's own
+// switches need nothing for those two. Nothing: a fight that has none.
+std::optional<sf3tsoereborn::rules::RuleBytes> FightExtras(const uint8_t* base)
+{
+    constexpr uint32_t kArcadeRules = 0x8335865B;  // set for trials: the game leaves the player's own switches out too (0x8222BF40)
+    if (base[kMode] == kOnline) return sf3tsoereborn::rules::OnlineRules();
+    if (!base[kArcadeRules] && (base[kMode] == kVersus || base[kMode] == kTraining)) return sf3tsoereborn::rules::SavedExtras();
+    return std::nullopt;
+}
+
+void SetFight(const std::optional<sf3tsoereborn::rules::RuleBytes>& extras)
+{
+    using namespace sf3tsoereborn::rules;
+    g_block_gauge = extras ? BlockGauge((*extras)[kBlockGauge]) : 0;
+    g_combo_frames = extras ? ComboFrames((*extras)[kCustomCombo]) : 0;
+}
 
 }  // namespace
 
@@ -84,32 +141,52 @@ std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t* base, uint32_t nu
 REX_EXTERN(sub_8222A5F8);  // the list of signed-in players
 REX_EXTERN(sub_8222B5B0);  // (list, player number): that player's saved data, or 0
 
-// The same steps as the screen itself, 0x82291604 to 0x82291614 and 0x82291A38.
-std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(const PPCContext& ctx, uint8_t* base)
+namespace {
+
+constexpr uint32_t kSwitches = 0xD0C4;  // in a player's saved data
+constexpr size_t kUsed = 70;            // the last two bytes are the game's own sum, which nothing here uses
+
+// The same steps as the screen itself, 0x82291604 to 0x82291614 and 0x82291A38. 0: nobody is signed in.
+uint32_t SavedSwitches(const PPCContext& ctx, uint8_t* base)
 {
-    constexpr uint32_t kGame = 0x82F043DC, kSwitches = 0xD0C4;
-    constexpr size_t kUsed = 70;  // the last two bytes are the game's own sum, which nothing here uses
+    constexpr uint32_t kGame = 0x82F043DC;
     const auto read = [base](uint32_t at) {
         return uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
     };
     const uint32_t game = read(kGame);
-    if (!game) return std::nullopt;
-
+    if (!game) return 0;
     PPCContext call = ctx;  // a copy, further down the stack, so that the game's own call carries on untouched
     call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
     sub_8222A5F8(call, base);
-    if (!call.r3.u32) return std::nullopt;
+    if (!call.r3.u32) return 0;
     call.r4.u64 = read(game + 0x44);
     sub_8222B5B0(call, base);
-    if (!call.r3.u32) return std::nullopt;
+    return call.r3.u32 ? call.r3.u32 + kSwitches : 0;
+}
 
-    RuleBytes saved = DefaultRules();
-    std::memcpy(saved.data(), base + call.r3.u32 + kSwitches, kUsed);
+}  // namespace
+
+std::optional<sf3tsoereborn::rules::RuleBytes> sf3tsoereborn::rules::SavedRules(const PPCContext& ctx, uint8_t* base)
+{
+    const uint32_t at = SavedSwitches(ctx, base);
+    if (!at) return std::nullopt;
+    RuleBytes saved = SavedExtras();
+    std::memcpy(saved.data(), base + at, kUsed);
     if (!IsValid(saved)) {
         REXLOG_WARN("[rules] the saved dip switches aren't valid; using the arcade rules");
         return std::nullopt;
     }
     return saved;
+}
+
+void sf3tsoereborn::rules::SaveRules(const PPCContext& ctx, uint8_t* base, const RuleBytes& rules)
+{
+    if (!IsValid(rules)) return;
+    SaveExtras(rules);
+    // The game writes them to its save with everything else, as after its own screen.
+    if (const uint32_t at = SavedSwitches(ctx, base)) std::memcpy(base + at, rules.data(), kUsed);
+    const std::string changed = ToText(rules);
+    REXLOG_INFO("[rules] saved this player's switches: {}", changed.empty() ? "none changed" : changed);
 }
 
 // 0x822D7408 gives the highest page of switches the player has open, counting from 0. The game opens pages 7 to 10 as you
@@ -220,6 +297,7 @@ REX_HOOK_RAW(sub_822D4188)
     const std::string changed = ToText(online ? *online : own);
     REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}", base[kMode], set,
                 changed.empty() ? "none" : changed);
+    SetFight(FightExtras(base));
     if (online) std::memcpy(base + set, online->data(), kGameBytes);
     __imp__sub_822D4188(ctx, base);
     if (online) std::memcpy(base + set, own.data(), kGameBytes);
@@ -232,16 +310,9 @@ REX_EXTERN(__imp__sub_82306690);
 REX_HOOK_RAW(sub_82306690)
 {
     using namespace sf3tsoereborn::rules;
-    int block_gauge = 0, combo_frames = 0;
-    if (base[kMode] == kOnline) {
-        if (const auto online = OnlineRules()) {
-            ApplyRounds(*online, {base + ctx.r3.u32, kFightSettings});
-            block_gauge = BlockGauge((*online)[kBlockGauge]);
-            combo_frames = ComboFrames((*online)[kCustomCombo]);
-        }
-    }
-    g_block_gauge = block_gauge;
-    g_combo_frames = combo_frames;
+    const auto extras = FightExtras(base);
+    if (extras && base[kMode] != kTraining) ApplyRounds(*extras, {base + ctx.r3.u32, kFightSettings});
+    SetFight(extras);
     __imp__sub_82306690(ctx, base);
 }
 
@@ -251,15 +322,15 @@ REX_EXTERN(__imp__sub_822D3F30);
 
 REX_HOOK_RAW(sub_822D3F30)
 {
-    constexpr uint32_t kOnlineOptions = 0x834380A4;
+    constexpr uint32_t kOnlineOptions = 0x834380A4;  // the others are 0x208 before and after, and belong to the other modes
 
     using namespace sf3tsoereborn::rules;
     const uint32_t options = ctx.r3.u32;
-    const auto online = options == kOnlineOptions && base[kMode] == kOnline ? OnlineRules() : std::nullopt;
-    if (!online) return __imp__sub_822D3F30(ctx, base);
+    const auto extras = (options == kOnlineOptions) == (base[kMode] == kOnline) ? FightExtras(base) : std::nullopt;
+    if (!extras) return __imp__sub_822D3F30(ctx, base);
     uint8_t own[kFightOptions];
     std::memcpy(own, base + options, sizeof(own));
-    ApplyOptions(*online, {base + options, sizeof(own)});
+    ApplyOptions(*extras, {base + options, sizeof(own)});
     __imp__sub_822D3F30(ctx, base);
     std::memcpy(base + options, own, sizeof(own));
 }
@@ -285,7 +356,7 @@ REX_HOOK_RAW(sub_822C8EA8)
     const bool counts = base[attack + 0x2CC] || base[attack + 0x2CD];
     __imp__sub_822C8EA8(ctx, base);
 
-    const int amount = base[kMode] == kOnline ? g_block_gauge.load() : 0;
+    const int amount = g_block_gauge.load();
     if (!amount || !counts || half(blocker + kKind) != 1) return;
     const uint32_t at = blocker + kGauge;
     const uint32_t gauge = uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
@@ -354,7 +425,7 @@ bool IsFighter(uint32_t at)
 bool PressedCombo(PPCContext& ctx, uint8_t* base)
 {
     using sf3tsoereborn::rules::Press;
-    const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
+    const int frames = g_combo_frames.load();
     const Press press = frames ? sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames) : Press::kNothing;
     if (press == Press::kNothing) return false;
     if (press == Press::kStarted) StopFight(ctx, base, ctx.r3.u32);
@@ -366,14 +437,14 @@ bool PressedCombo(PPCContext& ctx, uint8_t* base)
 
 REX_HOOK_RAW(sub_823416F8)
 {
-    const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
+    const int frames = g_combo_frames.load();
     if (frames) sf3tsoereborn::rules::StepCombo(base, ctx.r3.u32, frames);
     __imp__sub_823416F8(ctx, base);
 }
 
 REX_HOOK_RAW(sub_823410B0)
 {
-    if (base[kMode] == kOnline && g_combo_frames) sf3tsoereborn::rules::ResetCombo(base, ctx.r3.u32);
+    if (g_combo_frames) sf3tsoereborn::rules::ResetCombo(base, ctx.r3.u32);
     __imp__sub_823410B0(ctx, base);
 }
 
@@ -397,7 +468,7 @@ REX_HOOK_RAW(sub_8233ED90)
     const uint32_t shadows = ctx.r3.u32, fighter = ctx.r4.u32;
     const PPCContext before = ctx;
     __imp__sub_8233ED90(ctx, base);
-    if (base[kMode] != kOnline || !g_combo_frames || !IsFighter(fighter) || !sf3tsoereborn::rules::ComboLeft(base, fighter)) return;
+    if (!g_combo_frames || !IsFighter(fighter) || !sf3tsoereborn::rules::ComboLeft(base, fighter)) return;
     base[shadows + kColour] = 0;
     base[shadows + kColour + 1] = kBlue;
     base[shadows + kClear] = 0;
@@ -416,7 +487,7 @@ REX_HOOK_RAW(sub_823A4E20)
     constexpr uint32_t kOwner = 0x390, kState = 0x26, kAttacking = 4;
     const uint32_t at = ctx.r3.u32 + kOwner;
     const uint32_t owner = uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
-    const bool ours = base[kMode] == kOnline && g_combo_frames &&
+    const bool ours = g_combo_frames &&
                       IsFighter(owner) && sf3tsoereborn::rules::ComboLeft(base, owner);
     if (!ours) return __imp__sub_823A4E20(ctx, base);
     const uint8_t state[] = {base[owner + kState], base[owner + kState + 1]};
@@ -431,8 +502,24 @@ REX_HOOK_RAW(sub_823A4E20)
 // something extra; during a custom combo StepCombo does all there is to do.
 REX_HOOK_RAW(sub_82342010)
 {
-    if (base[kMode] == kOnline && g_combo_frames && sf3tsoereborn::rules::ComboLeft(base, ctx.r3.u32)) return;
+    if (g_combo_frames && sf3tsoereborn::rules::ComboLeft(base, ctx.r3.u32)) return;
     __imp__sub_82342010(ctx, base);
+}
+
+// The game's own Dip Switches screen. It asks for the switches as it opens and hands them back as it closes. Ours is drawn over it
+// (lobby_rules.h), with the extra switches too, so what the screen itself hands back is put right straight after.
+REX_EXTERN(__imp__sub_82291530);  // (screen, message, what comes with it)
+
+REX_HOOK_RAW(sub_82291530)
+{
+    const uint32_t message = ctx.r4.u32;
+    const std::string_view name(message ? reinterpret_cast<const char*>(base + message) : "",
+                                message ? strnlen(reinterpret_cast<const char*>(base + message), 32) : 0);
+    const bool opens = name == "GetDIPData", saves = name == "SaveDIPData";
+    const PPCContext before = ctx;
+    __imp__sub_82291530(ctx, base);
+    if (opens) sf3tsoereborn::lobby::OpenSettingsMenu(before, base);
+    if (saves) sf3tsoereborn::lobby::SaveSettingsMenu(before, base);
 }
 
 #endif

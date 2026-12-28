@@ -38,8 +38,11 @@ struct State {
     std::array<bool, kPlayers> ready{};
     std::optional<SwitchMenu> menu;
     bool send = false, sending = false;  // the change is to go out; it's on its way
+    bool in_settings = false;            // the menu is the one in Settings
+    std::optional<rules::RuleBytes> chosen;  // there; kept until the game's screen has saved its own
+    bool chosen_saved = false;
     bool let_go = false;                 // the menu closed; the game waits until the buttons are released
-    Clock::time_point sent{}, notice_until{}, looked{};
+    Clock::time_point opened{}, sent{}, notice_until{}, looked{};
     std::string notice;
     Words words;
     Presses presses;
@@ -52,7 +55,7 @@ struct State {
     void CloseMenu()
     {
         menu.reset();
-        send = sending = false;
+        send = sending = in_settings = false;
         let_go = true;
     }
 };
@@ -138,6 +141,7 @@ View CurrentView()
     view.hint = state.in_lobby && state.hosting;
     view.can_open = state.can_open;
     view.menu = state.menu;
+    view.in_settings = state.in_settings;
     view.sending = state.send || state.sending;
     if (state.in_lobby && !state.menu) view.add_friend = AddFriendWords(online::CurrentOpponent());
     if (state.menu) view.words = state.words;
@@ -162,10 +166,53 @@ void OnScreenMessage(std::string_view message)
     const std::lock_guard lock(state.mutex);
     if (state.in_lobby != opens) REXLOG_INFO("[online] the lobby screen is {}", opens ? "open" : "closed");
     state.in_lobby = opens;
+    if (state.in_settings && Clock::now() - state.opened > 1s) state.CloseMenu();  // its screen is gone
 }
 
-void OnFrame(uint8_t* base)
+void OpenSettingsMenu(const PPCContext& ctx, uint8_t* base)
 {
+    const auto saved = rules::SavedRules(ctx, base);
+    if (!saved) return;  // nowhere to keep a change: the game's own screen stays
+    State& state = TheState();
+    const std::lock_guard lock(state.mutex);
+    if (state.in_lobby || state.menu) return;
+    if (state.words.names.empty()) state.words = ReadWords(base);
+    state.chosen.reset();
+    state.menu.emplace(*saved);
+    state.in_settings = true;
+    state.opened = Clock::now();
+    REXLOG_INFO("[rules] the dip switch menu is open in Settings");
+}
+
+void SaveSettingsMenu(const PPCContext& ctx, uint8_t* base)
+{
+    State& state = TheState();
+    std::optional<rules::RuleBytes> chosen;
+    {
+        const std::lock_guard lock(state.mutex);
+        if (state.in_settings && state.menu) {
+            chosen = state.menu->Rules();
+            state.CloseMenu();
+        } else {
+            chosen = state.chosen;
+        }
+        state.chosen.reset();
+    }
+    if (chosen) rules::SaveRules(ctx, base, *chosen);
+}
+
+void OnFrame(const PPCContext& ctx, uint8_t* base)
+{
+    {
+        // In case the screen closed without handing its switches back. If it still does, that comes after, so they stay ready for it.
+        State& state = TheState();
+        std::optional<rules::RuleBytes> chosen;
+        {
+            const std::lock_guard lock(state.mutex);
+            if (state.chosen && !state.chosen_saved) chosen = state.chosen, state.chosen_saved = true;
+        }
+        if (chosen) rules::SaveRules(ctx, base, *chosen);
+    }
     if (!online::Enabled()) return;
     const auto refresh = [base] {
         if (const uint32_t match = Read(base, kMatch)) base[match + 8 + 3] = 1;
@@ -194,6 +241,7 @@ void OnFrame(uint8_t* base)
     }
     if (change) {
         online::ChangeHostedRules(*change);
+        rules::SaveRules(ctx, base, *change);  // for the next lobby, and for Settings
         refresh();
     }
 
@@ -206,6 +254,7 @@ void OnFrame(uint8_t* base)
     const std::lock_guard lock(state.mutex);
     state.hosting = hosted.has_value();
     state.can_open = state.in_lobby && state.hosting && own < kPlayers && !state.ready[own];
+    if (state.in_settings) return;
     if (!state.menu) {
         if (state.can_open && state.words.names.empty()) state.words = ReadWords(base);
         return;
@@ -230,6 +279,14 @@ bool TakePad(const Pad& pad)
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
     const uint32_t pressed = state.presses.Read(pad, Clock::now());
+    if (state.in_settings && state.menu) {
+        if (state.menu->Press(pressed) != SwitchMenu::Result::kDone) return true;
+        state.chosen = state.menu->Rules();
+        state.chosen_saved = false;
+        state.menu.reset();
+        state.in_settings = false;
+        return false;  // the game's screen gets this press too, and closes
+    }
     if (state.menu) {
         if (!state.send && !state.sending && state.menu->Press(pressed) == SwitchMenu::Result::kDone) {
             if (state.menu->Changed()) {
@@ -304,7 +361,9 @@ REX_HOOK_RAW(sub_82264210)
 
 namespace sf3tsoereborn::lobby {
 View CurrentView() { return {}; }
-void OnFrame(uint8_t*) {}
+void OnFrame(const PPCContext&, uint8_t*) {}
+void OpenSettingsMenu(const PPCContext&, uint8_t*) {}
+void SaveSettingsMenu(const PPCContext&, uint8_t*) {}
 void OnReady(uint32_t, bool) {}
 void OnScreenMessage(std::string_view) {}
 bool TakePad(const Pad&) { return false; }

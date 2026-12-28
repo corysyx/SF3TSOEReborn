@@ -1,4 +1,5 @@
-// The host's dip switch menu in the online lobby, tied to the game: when it can open, what it does with the controller, and
+// The dip switch menu, tied to the game. It's the same one in Settings, over the game's own screen, and for the host in the online
+// lobby, and both have the same saved switches (rules_hook.h). For the lobby: when it can open, what it does with the controller, and
 // getting a change to the friend before a fight can start.
 //
 // A fight starts only when everyone in the lobby is ready, the host too (matchLobby.gfx, getReadyStatus). The menu opens only
@@ -11,6 +12,8 @@
 #include <string>
 #include <string_view>
 
+#include <rex/ppc.h>
+
 #include "lobby/switch_menu.h"
 
 namespace sf3tsoereborn::lobby {
@@ -18,6 +21,7 @@ namespace sf3tsoereborn::lobby {
 // What to draw now. Safe from any thread.
 struct View {
     bool in_lobby = false;
+    bool in_settings = false;  // `menu` is the one in Settings
     bool hint = false;      // the host, in the lobby: show how to open the menu
     bool can_open = false;  // else the host has to stop being ready first
     std::optional<SwitchMenu> menu;
@@ -28,8 +32,11 @@ struct View {
 };
 View CurrentView();
 
-// Called by the game's thread every frame.
-void OnFrame(uint8_t* base);
+// Called by the game's thread every frame, from a call the game made.
+void OnFrame(const PPCContext& ctx, uint8_t* base);
+// The game's own Dip Switches screen opened, or saved its switches. From that call too.
+void OpenSettingsMenu(const PPCContext& ctx, uint8_t* base);
+void SaveSettingsMenu(const PPCContext& ctx, uint8_t* base);
 // The menus told the game something, by name.
 void OnScreenMessage(std::string_view message);
 // The lobby screen shows this player as ready, or not.

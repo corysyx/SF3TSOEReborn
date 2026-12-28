@@ -324,3 +324,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   from the game's own list of projectiles, see [colours.md](../colours.md). Several were wrong before: the normal Hadoken, Sean's super, Chun-Li's and Remy's. The colours' packet
   has a new form; the fight isn't changed and `kOnlineVersion` stays 8, but both players need setup to see each other's effects.
   - Checked: 17 host tests; the game's own functions as two PCs; every fighter's menu drawn from the player's files. **Not yet seen in the game.**
+- 2026-12-28 (Track A): Settings and the lobby have **the same dip switch menu and one saved set**, extra switches too, which now also count
+  in Versus and training. See "One menu, one set" in [dip-switches.md](dip-switches.md). **Not yet in the game**: check that the menu opens
+  over the game's own screen, that B closes both, and that a change is there again after a restart.

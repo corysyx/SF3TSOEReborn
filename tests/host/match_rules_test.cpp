@@ -165,6 +165,11 @@ void TestExtras()
     RuleBytes all = DefaultRules();
     for (const Switch& s : Switches()) all[s.byte] = s.def == s.max ? 0 : s.max;
     CHECK(IsValid(all) && ToText(all).size() < 400 && FromText(ToText(all)) == all);
+    // The game keeps its own switches and we keep the extra ones; put together they're the same again.
+    CHECK(ToText(ExtraPart(*FromText("0=0,38=3,82=2"))) == "82=2" && ToText(ExtraPart(DefaultRules())).empty());
+    RuleBytes again = ExtraPart(all);
+    std::copy_n(all.begin(), kGameBytes, again.begin());
+    CHECK(again == all);
 }
 
 void TestLobbyLine()

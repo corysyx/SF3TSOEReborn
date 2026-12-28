@@ -204,6 +204,13 @@ std::u16string ToLobbyLine(const RuleBytes& r, size_t most, const std::function<
     return line;
 }
 
+RuleBytes ExtraPart(const RuleBytes& r)
+{
+    RuleBytes out = DefaultRules();
+    std::copy(r.begin() + kGameBytes, r.end(), out.begin() + kGameBytes);
+    return out;
+}
+
 std::string ToText(const RuleBytes& r)
 {
     std::string text;

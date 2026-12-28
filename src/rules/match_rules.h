@@ -71,6 +71,8 @@ std::u16string ToLobbyLine(const RuleBytes& r, size_t most, const std::function<
 
 // Rules as text for the settings file: the changed switches as "byte=value", such as "0=0,38=3". Defaults give "".
 std::string ToText(const RuleBytes& r);
+// Only our extra switches; the game's own at their default.
+RuleBytes ExtraPart(const RuleBytes& r);
 
 // The rules a text stands for, or nothing when any part of it is wrong.
 std::optional<RuleBytes> FromText(std::string_view text);

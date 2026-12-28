@@ -18,8 +18,8 @@ void DrawMenu(Canvas& canvas, const View& view)
     constexpr float kLeft = 332, kRight = 938, kTop = 160, kBottom = 555, kFirst = 199, kStep = 32.3f;
     canvas.Box(-2000, -2000, 3280, 2720, IM_COL32(0, 0, 0, 205), IM_COL32(0, 0, 0, 205));
 
-    canvas.Text(640, 102, 34, kText, "LOBBY DIP SWITCHES", 0.5f);
-    canvas.Text(640, 137, 18, kDim, "For the matches in this lobby. Your saved switches stay as they are.", 0.5f);
+    canvas.Text(640, 102, 34, kText, view.in_settings ? "DIP SWITCHES" : "LOBBY DIP SWITCHES", 0.5f);
+    canvas.Text(640, 137, 18, kDim, "Settings and the online lobby share these. They count in Versus, in training and in matches you host.", 0.5f);
     canvas.Box(kLeft, kTop, kRight, kBottom, IM_COL32(30, 30, 30, 255), IM_COL32(4, 4, 4, 255));
     canvas.Frame(kLeft, kTop, kRight, kBottom, IM_COL32(70, 70, 70, 255));
 
@@ -66,7 +66,7 @@ void DrawMenu(Canvas& canvas, const View& view)
 
 void Draw(ImDrawList& list, const ImVec2& window, const View& view, const Fonts& fonts)
 {
-    if (!view.in_lobby || window.x < 1 || window.y < 1) return;
+    if ((!view.in_lobby && !view.in_settings) || window.x < 1 || window.y < 1) return;
     Canvas canvas(list, window, fonts);
     if (view.menu) return DrawMenu(canvas, view);
     float x = 172;
