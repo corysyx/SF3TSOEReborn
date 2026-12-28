@@ -56,10 +56,14 @@ void Packets() {
   CHECK(!ReadPacket(WritePacket(token, Packet::Type::kPing, std::vector<uint8_t>(3)), token));
   CHECK(!ReadPacket(WritePacket(token, Packet::Type(0)), token) && !ReadPacket(WritePacket(token, Packet::Type(10)), token));
   CHECK(!ReadPacket(std::vector<uint8_t>(3000, 'S'), token));
-  const auto hello = WriteGreeting({kOnlineVersion, 77});
+  const auto hello = WriteGreeting({kOnlineVersion, 77, {}});
   CHECK(ReadPacket(WritePacket(token, Packet::Type::kHello, hello), token));
   CHECK(ReadGreeting(hello) && ReadGreeting(hello)->identity == 77);
-  CHECK(!ReadGreeting(WriteGreeting({kOnlineVersion, 0})) && !ReadGreeting(WriteGreeting({kOnlineVersion, 1ull << 40})));
+  const auto with_moves = WriteGreeting({kOnlineVersion, 77, std::string(860, 'm')});
+  const auto arrived = WritePacket(token, Packet::Type::kWelcome, with_moves);
+  CHECK(ReadPacket(arrived, token) && ReadGreeting(ReadPacket(arrived, token)->body)->moves == std::string(860, 'm') && ReadGreeting(hello)->moves.empty());
+  CHECK(!ReadGreeting(std::span(hello).first(11)));
+  CHECK(!ReadGreeting(WriteGreeting({kOnlineVersion, 0, {}})) && !ReadGreeting(WriteGreeting({kOnlineVersion, 1ull << 40, {}})));
 }
 
 void Stun() {

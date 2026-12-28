@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <string>
+#include <utility>
 
 #include "lobby/game_font.h"
 
@@ -88,22 +89,25 @@ public:
     Bytes bytes;
 };
 
-// The menu's list of rows, with ours in place 5, and its "row number was picked" function, which now knows that place.
+// The menu's list of rows, with ours in places 5 and 6, and its "row number was picked" function, which now knows those places.
 Bytes RowCode()
 {
     constexpr int kPlace = 5;
     using enum Code::Step;
     Code code;
     code.Push("mmArrXBOX");
-    for (const char* row : {"%exitGame", "%downloadableContent", "COLOUR & PROJECTILE", "%helpOptions", "%achievements", "%leaderboards",
+    for (const char* row : {"%exitGame", "%downloadableContent", "MOVE EDIT", "COLOUR & PROJECTILE", "%helpOptions", "%achievements", "%leaderboards",
                             "%multiplayer", "%singlePlayer"})
         code.Push(row);  // the last one is the first row
-    code.Push(8).Do({kNewArray, kSetVariable});
+    code.Push(9).Do({kNewArray, kSetVariable});
 
-    Code ours, later, main_menu, body;
-    ours.Push(kRowPicked).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
-    later.Push("id").PushVariable("id").Push(1).Do({kSubtract, kSetVariable});
-    main_menu.PushVariable("id").Push(kPlace).Do({kEquals, kNot}).SkipIf(ours);
+    Code later, main_menu, body;
+    later.Push("id").PushVariable("id").Push(2).Do({kSubtract, kSetVariable});
+    for (const auto& [place, message] : {std::pair{kPlace, kRowPicked}, std::pair{kPlace + 1, kMovesPicked}}) {
+        Code ours;
+        ours.Push(message).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
+        main_menu.PushVariable("id").Push(place).Do({kEquals, kNot}).SkipIf(ours);
+    }
     main_menu.Push(kPlace).PushVariable("id").Do({kLess, kNot}).SkipIf(later);
     body.PushVariable("menuID").Push("mainMenu").Do({kEquals, kNot}).SkipIf(main_menu);
     body.PushVariable("id").Push(1).Push("menuCheckBefore").Do({kCallFunction, kPop});

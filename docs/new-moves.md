@@ -60,20 +60,29 @@ Ken's in every frame, height, box and hit, without the fire, on the motion of th
 - The room is for the two fighters who are there: Sean's part is twice as big, and Ryu's goes where the other one isn't.
 - Checked in the emulator against Ken's: the same but for one dot of rounding.
 
-## Choosing them (`src/moves/plates.*`, `plates_hook.cpp`)
+## Move Edit (`src/moves/move_list.*`, `move_editor*`, `move_screen.*`)
 
-After Ryu, Ken or Sean is picked, the plates of the Super Arts show what's new for him. Up and down go round them, a punch or a kick turns a move or an effect on or off, ORIGINAL MOVES turns everything off and goes on, READY (or Start) goes on.
+A row on the main menu, under COLOUR & PROJECTILE. For each fighter but Gill the player makes up to five versions: any special move or Super Art taken off, any of the new moves added, and a name.
 
-- With "All Super Arts" the game leaves the plates out (`sub_822DC0F0` asks `sub_822D3CF8` and `sub_822D3D40`). While it asks for a fighter who has new moves, both say no. When a Super Art has to be picked too, that comes first and then the same plates again.
-- `sub_822DDF18(player, buttons just pressed)` is one frame of picking there. `0x834357FC` (two bytes for each player) is the row and `0x834350C2` which way the plates turn. Our choice is in the same two bytes (`Keep`), and once it's made in `0x8343544C`, the last Super Art (`KeepChoice`). The game saves both with its state, so online it's wound back with everything else and both PCs have it without a message of ours.
-- Objects of type 0x4F are the plates, 0x50 (`sub_8236C040`) the names on them, 0x32 the arrows. Sharp pictures are drawn by `sub_821FDC60(object, entry)`: a list at `0x82EFC698` of at most 256, 0x38 bytes each. The names are the entries at `0x82E59D40`, 0x8C bytes each, by `3 * (20 * player + fighter) + Super Art`. Our words are pieces of those same sheets, so nothing of the game is in here: only where each letter is.
+- `move_table.inc` has every fighter's moves: which of his 56 commands each one is, its motion, and the pictures and times of its animation for the preview. All of it was read from the game. The names of the Super Arts are the game's; which command belongs to which Super Art comes from `sub_822C22F8`.
+- Taking a move off: its command gets the game's own mark for one that the fighter doesn't have (0xFFFF), each time before `sub_8233AA40` reads his inputs. Tried in the emulator for nearly every move of all 19: the move is gone, and what else its motion can be (a Shoryuken in a double quarter circle) comes out as before.
+- Sean's Shoryuken and his Dragon Smash have the same motion, so only one of them can be on.
+- Kept in `data/custom-moves.txt`. The first time Ryu, Ken and Sean have one called NEW MOVES, with all of theirs.
+- **Online** both PCs need the same versions, or the fight would come apart. So each side's come with the Hello and the Welcome (`Greeting::moves`): nobody is connected without them. Both use what was sent then until the next connection. The names aren't sent.
+
+## Choosing one (`src/moves/plates.*`, `plates_hook.cpp`)
+
+After a fighter is picked who has versions, the plates of the Super Arts show ORIGINAL and their names. Up and down go round them, any punch or kick (or Start) takes the one in front.
+
+- With "All Super Arts" the game leaves the plates out (`sub_822DC0F0` asks `sub_822D3CF8` and `sub_822D3D40`). While it asks for a fighter who has versions, both say no. When a Super Art has to be picked too, that comes first and then the same plates again.
+- `sub_822DDF18(player, buttons just pressed)` is one frame of picking there. `0x834357FC` (two bytes for each player) is the row and `0x834350C2` which way the plates turn. Our choice is in the same two bytes (`Keep`), and once it's made in `0x8343544C`, the last Super Art (`KeepChoice`). The game saves both with its state, so online it's wound back with everything else.
+- Objects of type 0x4F are the plates, 0x50 (`sub_8236C040`) the names on them, 0x32 the arrows. Sharp pictures are drawn by `sub_821FDC60(object, entry)`: a list at `0x82EFC698` of at most 256, 0x38 bytes each. The names are the entries at `0x82E59D40`, 0x8C bytes each, by `3 * (20 * player + fighter) + Super Art`. Our words are pieces of those same sheets. They have no numbers and no Q, so those are put together from parts of letters.
 - `HasNewMoves(player, choice)`: the lists are shared by both fighters, so what differs between them is asked for each player. It's decided again each time that a fighter is set up (`sub_8232F210`).
-- What each had last is in `data/chosen-moves.txt`. It's what the plates start with offline; online they start with everything on, as both PCs have to say the same.
-- Online the other player's plates only say NEW MOVES.
+- The computer's fighter is always the original. Online the other player's plates only say CHOOSING.
 
 ## Ryu's two Super Arts
 
-Each has its own plate, and comes out with whatever Super Art was picked: `sub_82358658` (may a Super Art come out now) is asked by the game first, and only after a no with ours, for which the command's place is lent to his gauge for that call.
+Each comes out with whatever Super Art was picked: `sub_82358658` (may a Super Art come out now) is asked by the game first, and only after a no with ours, for which the command's place is lent to his gauge for that call.
 
 - **In the air** (place 38): Akuma's command, path, times and fireball (record 118), with the poses of Ryu's own air Hadoken. With Electricity on it's drawn as his electric Hadoken, turned and bigger, else as Akuma's in blue.
 - **On the ground** (place 23, down, down-back, back, twice, and a kick): his EX Tatsumaki after the flash of a Super Art, four times round. `HoldSpin` keeps him at the height of the EX one (13 dots) until the last hit. The pose of the flash has to last longer than the flash (about 50 frames): while everything stands still his attack's own code isn't run, he'd miss the start of his jump and never land.

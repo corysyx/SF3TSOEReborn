@@ -2,12 +2,14 @@
 
 #include <cstdint>
 
+#include "moves/move_list.h"
+
 namespace sf3tsoereborn::moves {
 
 // As a fight is made: whether it has the new moves. The same on both PCs, as it's one of the match rules.
 void UseNewMoves(uint8_t* base, bool on);
 bool HasNewMoves(int player, uint32_t choice);  // 0 or 1, and bits of Choice (plates.h): whether he picked any of these
-uint32_t ChosenBy(const uint8_t* base, int player);  // bits of Choice (plates_hook.cpp)
+Custom ChosenBy(const uint8_t* base, int player);    // the version of his fighter that he plays (plates_hook.cpp)
 
 // True while the game asks whether to show the plates for somebody who has new moves to choose (plates_hook.cpp).
 bool PlatesAsk();

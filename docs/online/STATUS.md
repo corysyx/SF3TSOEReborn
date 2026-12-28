@@ -361,3 +361,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **CRT filters on Vulkan too**: `shaders/final_picture.frag`, the same picture as the Direct3D one on software drivers.
   Not yet seen in the real game on Vulkan. With Direct3D 12 on an Intel chip they still can't show; the Esc menu now says to pick Vulkan.
   To check a PC: `Loaded replacement SPIR-V 3CA0229867680A80` (Vulkan) or `Loaded replacement DXBC 3CA0229867680A80` (Direct3D) in the log.
+- 2026-12-28 (Track B): **Move Edit**, on `new-moves`, not in `online` until the user has tried it: a new row on the main menu, up to five versions of each fighter with moves taken off
+  or added, chosen by name on the Super Arts' plates. `kOnlineVersion` is 15 there. **For Track A:** Hello and Welcome now carry each player's versions after the 12 bytes that they had
+  (`Greeting::moves`, `LinkOptions::moves`, `Link::Moves`, `SharedMoves` in `play_online`), under 900 bytes; `live_intercept.cpp` and `lobby_rules.cpp` ask `moves::TakePad` and
+  `moves::OnScreenMessage` after the colour menu's. See docs/new-moves.md. To check in the real game: the main menu with nine rows, the plates, an online match with a version.

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "join_code.h"
@@ -16,7 +17,7 @@ namespace sf3tsoereborn::online {
 
 // Two PCs only play together when this is the same on both. Raise it with every change that could make two builds run a
 // match differently or not understand each other: these packets, the match rules, anything that changes the fight.
-inline constexpr uint32_t kOnlineVersion = 14;
+inline constexpr uint32_t kOnlineVersion = 15;
 // 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block;
 // 7: the extra switches for health, gauges and stun work; 8: custom combo; 9: it stops the fight, its shadows hit; 10: it starts in the air too
 
@@ -51,8 +52,11 @@ std::array<uint8_t, 4> SessionSum(std::span<const uint8_t> session);
 struct Greeting {  // the body of Hello and Welcome
   uint32_t version = kOnlineVersion;
   uint64_t identity = 0;
+  // The sender's versions of the fighters (moves/move_list.h), packed. They come with the greeting so that nobody is ever connected
+  // without them: a fight needs the same ones on both PCs.
+  std::string moves;
 };
-std::array<uint8_t, 12> WriteGreeting(const Greeting& greeting);
+std::vector<uint8_t> WriteGreeting(const Greeting& greeting);
 std::optional<Greeting> ReadGreeting(std::span<const uint8_t> body);
 
 // STUN (RFC 5389), the binding request only.

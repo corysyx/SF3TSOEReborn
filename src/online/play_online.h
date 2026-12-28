@@ -58,5 +58,8 @@ std::optional<HostedSession> FriendSession();
 // Our effect colours for the friend to see, and the friend's while connected; packed by colours/colour_set.h. Empty = none.
 void OfferColours(std::string packed);
 std::string FriendColours();
+// The versions of the fighters that each made (moves/move_list.h), packed, as they were when the two connected. Nothing if they never did.
+struct TwoMoves { std::string ours, theirs; };
+std::optional<TwoMoves> SharedMoves();
 
 }  // namespace sf3tsoereborn::online

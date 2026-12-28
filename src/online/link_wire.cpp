@@ -39,7 +39,7 @@ std::optional<Packet> ReadPacket(std::span<const uint8_t> bytes, uint64_t token)
   bool right = false;
   switch (type) {
     case Packet::Type::kHello:
-    case Packet::Type::kWelcome: right = body.size() == 12; break;
+    case Packet::Type::kWelcome: right = body.size() >= 12; break;
     case Packet::Type::kRefused: right = body.size() == 1; break;
     case Packet::Type::kKnock:
     case Packet::Type::kBye: right = body.empty(); break;
@@ -62,16 +62,18 @@ std::array<uint8_t, 4> SessionSum(std::span<const uint8_t> session) {
   return bytes;
 }
 
-std::array<uint8_t, 12> WriteGreeting(const Greeting& greeting) {
-  std::array<uint8_t, 12> body{};
+std::vector<uint8_t> WriteGreeting(const Greeting& greeting) {
+  std::vector<uint8_t> body(12);
   Put(body, 0, greeting.version, 4);
   Put(body, 4, greeting.identity, 8);
+  body.insert(body.end(), greeting.moves.begin(), greeting.moves.end());
   return body;
 }
 
 std::optional<Greeting> ReadGreeting(std::span<const uint8_t> body) {
-  if (body.size() != 12) return std::nullopt;
-  const Greeting greeting{uint32_t(Take(body, 0, 4)), Take(body, 4, 8)};
+  if (body.size() < 12 || body.size() > kMaxBody) return std::nullopt;
+  Greeting greeting{uint32_t(Take(body, 0, 4)), Take(body, 4, 8), {}};
+  greeting.moves.assign(body.begin() + 12, body.end());
   if (greeting.identity == 0 || greeting.identity >> 40) return std::nullopt;
   return greeting;
 }

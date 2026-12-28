@@ -104,6 +104,10 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/stats_overlay.cpp
     src/video/crt_filter.cpp
     src/video/filter_row.cpp
+    src/moves/move_editor.cpp
+    src/moves/move_editor_draw.cpp
+    src/moves/move_list.cpp
+    src/moves/move_screen.cpp
     src/moves/new_moves.cpp
     src/moves/new_moves_hook.cpp
     src/moves/plates.cpp

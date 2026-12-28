@@ -17,6 +17,7 @@
 #include "live_player.h"
 #include "meeting_place.h"
 #include "router.h"
+#include "../moves/move_screen.h"
 
 REXCVAR_DEFINE_STRING(online_server, "https://sf3-online.syxofficial.workers.dev", "Online",
                       "Address of the server that shows the open matches; empty = play with codes only");
@@ -102,6 +103,7 @@ LinkOptions Options() {
   options.stand_in = {PlaceIp(LinkPlace(ThisPlayer())), kGamePort};
   options.port = uint16_t(options.port + ThisPlayer() - 1);
   options.open_port = &OpenRouterPort;
+  options.moves = moves::PackedCustoms();
   return options;
 }
 
@@ -358,6 +360,13 @@ void OfferColours(std::string packed) {
 std::string FriendColours() {
   const std::lock_guard lock(g_mutex);
   return TheLink().PeerColours();
+}
+
+std::optional<TwoMoves> SharedMoves() {
+  const std::lock_guard lock(g_mutex);
+  auto both = TheLink().Moves();
+  if (!both) return std::nullopt;
+  return TwoMoves{std::move(both->first), std::move(both->second)};
 }
 
 }  // namespace sf3tsoereborn::online

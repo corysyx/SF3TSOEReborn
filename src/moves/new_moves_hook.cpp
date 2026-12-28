@@ -13,7 +13,7 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 
-#include "colours/colour_screen.h"
+#include "moves/move_screen.h"
 #include "moves/new_moves.h"
 #include "moves/plates.h"
 
@@ -33,6 +33,7 @@ void sf3tsoereborn::moves::UseNewMoves(uint8_t*, bool) {}
 namespace {
 
 std::atomic<bool> g_allowed = false;  // by the fight's switches
+std::array<std::atomic<uint64_t>, 2> g_off{};     // places of commands that are taken off
 std::mutex g_mutex;
 std::array<int, 2> g_fighters{-1, -1};
 std::vector<int> g_with;  // whose moves are in the lists
@@ -46,10 +47,16 @@ void Choose(uint8_t* base)
     const std::lock_guard lock(g_mutex);
     std::array<int, 2> fighters;
     std::array<uint32_t, 2> wanted;
+    std::array<uint64_t, 2> off;
     for (int player = 0; player < 2; ++player) {
         const auto i = size_t(player);
         fighters[i] = base[kFighterOf + i];
-        wanted[i] = g_allowed && !moves::PlatesOf(fighters[i]).empty() ? moves::ChosenBy(base, player) : 0;
+        const auto custom = g_allowed ? moves::ChosenBy(base, player) : moves::Custom{};
+        wanted[i] = custom.added;
+        if (off[i] = custom.off; g_off[i] != off[i]) {
+            g_off[i] = off[i];
+            REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], off[i]);
+        }
     }
     const bool on = wanted[0] || wanted[1];
     if (on == g_on && fighters == g_fighters && wanted[0] == g_chosen[0] && wanted[1] == g_chosen[1]) return;
@@ -97,6 +104,25 @@ REX_HOOK_RAW(sub_8232F210)
     __imp__sub_8232F210(ctx, base);
 }
 
+namespace {
+
+// The game's own mark for a command that a fighter doesn't have, on the ones that this player took off. It's there again each time that the
+// game sets him up, so here it's put back each time that his inputs are read.
+void TakeOff(uint8_t* base)
+{
+    constexpr uint32_t kReader = 0x834366F8, kState = 0x16;
+    constexpr int kPlaces = 56;
+    const uint32_t fighter = Word(base, kReader);
+    if (!IsFighter(fighter)) return;
+    const uint64_t off = g_off[fighter != kFighters];
+    if (!off) return;
+    const uint32_t states = Word(base, fighter + kInput) + kState;
+    for (int place = 0; place < kPlaces; ++place)
+        if (off >> place & 1) base[states + 2 * uint32_t(place)] = base[states + 2 * uint32_t(place) + 1] = 0xFF;
+}
+
+}  // namespace
+
 // Reads the inputs of a fighter against his commands, each frame. The game makes only as many commands ready as it says he has, whenever
 // it sets him up, and turns the rest off; so the one that we added is made ready here, as soon as it's found turned off.
 REX_EXTERN(__imp__sub_8233AA40);
@@ -104,6 +130,7 @@ REX_EXTERN(sub_8233A768);  // (place): starts to read the command at kReading
 
 REX_HOOK_RAW(sub_8233AA40)
 {
+    TakeOff(base);
     constexpr uint32_t kReader = 0x834366F8, kReading = 0x83437C2C, kReadingPlayer = 0x83437362, kState = 0x16;
     const uint32_t fighter = g_on ? Word(base, kReader) : 0;
     for (int which = 0; IsFighter(fighter) && which < 4; ++which) {
