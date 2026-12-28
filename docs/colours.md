@@ -37,7 +37,34 @@ the game. `plNNplm.bin` (16 rows) hasn't been looked at; it may be the pictures 
 `data/colours/NN.txt`, one for each fighter, by the game's number (02 is Ryu). The format is in `src/colours/colour_set.h`. They
 only change what this PC shows. The other player online sees the normal colours.
 
-## The colour editor: the plan
+## The fighters' pictures: `assets/Player/plNN.bin`
+
+All numbers low byte first. Read by `src/colours/fighter_picture.cpp`, and checked by drawing all 19 fighters.
+
+- A list of offsets, one for each picture; the first offset divided by 4 is how many there are.
+- A picture: a count (2 bytes), then 8 bytes for each square: a step from the square before (left, up), flags (`0x8000` turned left to
+  right, `0x4000` top to bottom), and the square's number.
+- After the last picture, on a multiple of 4: a list of offsets of the squares, counted from that list.
+- A square: one byte, whose low two bits give the side (8, 16, 32), then the dots, packed as the game's `0x82302258` unpacks them:
+  `00` one dot; `01` 2 to 5 again from up to 16 back; `10` with the next byte, 2 to 65 again from up to 256 back; `11` pairs of dots
+  that share their upper two bits. The bits of a dot's place are y, x, y, x and so on, lowest first.
+
+File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 is the standing pose, but 17 for Oro.
+
+## Colour Edit
+
+**Built, all fighters but Gill, not yet seen in the running game.** `src/colours/`:
+
+| File | What |
+|---|---|
+| `menu_row.cpp` | Makes a copy of the player's `screens.zip` with a COLOUR EDIT row in `mainMenu.gfx`, each time the game starts |
+| `colour_screen.cpp` | Shows the game that copy (`data/colour_edit`), opens on the row's message (`0x822734A8`), takes the controller, saves |
+| `colour_editor.cpp` | What each press does |
+| `colour_editor_draw.cpp` | The drawing, with the lobby menu's canvas, now in `src/lobby/canvas.h` |
+
+If the row is missing, the log says why (`[colours] ...`).
+
+## The colour editor: the plan it was made from
 
 The user wants it like the Color Edit in djultra64's UMVC2 (a Marvel vs. Capcom 2 port), in the look of Third Strike. The points below come
 from its player guide. **Ideas only: its code is AGPL-3.0, so none of it may be copied or adapted here**, the same as 3SX.

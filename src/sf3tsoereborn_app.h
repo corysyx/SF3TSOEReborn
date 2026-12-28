@@ -27,6 +27,7 @@
 #pragma comment(lib, "winmm.lib")
 #endif
 
+#include "colours/colour_screen.h"
 #include "graphics_card.h"
 #include "icon.generated.h"
 #include "lobby/lobby_overlay.h"
@@ -112,6 +113,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // this it re-ran on every single open). See PrewarmSettingsDialogCaches.
     sf3tsoereborn::PrewarmSettingsDialogCaches();
 
+    // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
+    sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit");
+
     if (sf3tsoereborn::online::SeveralCopies())
       window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
 
@@ -151,16 +155,18 @@ class Sf3tsoerebornApp : public rex::ReXApp {
 
   // Says goodbye to the friend and closes the router port we opened.
   void OnShutdown() override {
+    colour_overlay_.reset();
     lobby_overlay_.reset();
     sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
   }
 
-  // The host's dip switch menu in the online lobby, in the game's own font.
+  // The host's dip switch menu in the online lobby, and the colour menu, in the game's own font.
   void OnConfigureFonts(ImFontAtlas* atlas) override {
-    if (sf3tsoereborn::online::Enabled()) sf3tsoereborn::lobby::AddMenuFont(atlas, game_data_root());
+    sf3tsoereborn::lobby::AddMenuFont(atlas, game_data_root());
   }
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
-    if (sf3tsoereborn::online::Enabled()) lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
+    colour_overlay_ = sf3tsoereborn::colours::CreateColourOverlay(drawer);
+    lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
   }
 
   // Override virtual hooks for customization:
@@ -173,7 +179,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:
-  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_;
+  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_;
   std::atomic<uint64_t> guest_frame_count_{0};
   std::chrono::steady_clock::time_point fps_poll_time_ = std::chrono::steady_clock::now();
   uint64_t fps_poll_frame_count_ = 0;

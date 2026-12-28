@@ -1,0 +1,20 @@
+// Puts a "COLOUR EDIT" row on the game's main menu, next to HELP & OPTIONS. The menu is a Flash file in assets/zip/screens.zip.
+// This makes a changed copy of the player's own file; the original stays as it is. Standard library only.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace sf3tsoereborn::colours {
+
+// What the menu tells the game when the row is picked. The game itself doesn't know it: 0x822734A8 is hooked for it.
+inline constexpr std::string_view kRowPicked = "ColourEdit";
+
+std::optional<std::vector<uint8_t>> AddMenuRow(std::span<const uint8_t> flash);
+// The whole of screens.zip, with the changed menu in it.
+std::optional<std::vector<uint8_t>> AddMenuRowToZip(std::span<const uint8_t> zip);
+
+}  // namespace sf3tsoereborn::colours

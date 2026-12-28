@@ -1,0 +1,321 @@
+#include "colours/colour_editor.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "colours/fighters.h"
+
+namespace sf3tsoereborn::colours {
+namespace {
+
+constexpr int kColumns = 16;  // boxes in a row on the screen
+constexpr uint32_t kDirections = Presses::kUp | Presses::kDown | Presses::kLeft | Presses::kRight;
+
+uint8_t Limit(double part) { return uint8_t(std::clamp(int(std::lround(part)), 0, 31)); }
+
+// The shade in another colour, as light or dark as it was.
+Colour Tinted(Colour shade, int tint)
+{
+    // red, green, blue; as many as Editor::kTints, without OFF
+    constexpr double kFull[][3] = {{1, .08, .08}, {1, .45, .05}, {1, .72, .10}, {1, .95, .10}, {.65, 1, .10}, {.10, .85, .25},
+        {.35, 1, .70}, {.10, .95, 1}, {.35, .70, 1}, {.10, .25, 1}, {.45, .15, .90}, {.75, .30, 1}, {1, .45, .80}, {1, .25, .45},
+        {.62, .62, .66}, {.24, .24, .28}};
+    static_assert(std::size(kFull) + 1 == Editor::kTints.size());
+    const auto& full = kFull[size_t(tint - 1)];
+    const double light = Brightness(shade) / 31.0;
+    // Dark shades are the colour with less light; the lightest ones go a little towards white.
+    const double strength = std::min(1.0, light * 1.15), white = std::max(0.0, light - 0.75) * (tint >= 15 ? 0.6 : 1.4);
+    const auto part = [&](double value) { return Limit(31 * (value * strength + (1 - value * strength) * white)); };
+    return {part(full[0]), part(full[1]), part(full[2])};
+}
+
+}  // namespace
+
+int Brightness(Colour colour)
+{
+    return (colour.red * 5 + colour.green * 9 + colour.blue * 2 + 8) / 16;
+}
+
+std::vector<Part> FindParts(const Palette& palette, int fighter)
+{
+    // Ryu's, Ken's, Sean's and Akuma's suits have the same shades several times over; one part is easier. By number: fighters.h.
+    if (fighter == 2 || fighter == 11 || fighter == 12)
+        return {{1, 1}, {2, 31}, {32, 33}, {34, 47}, {48, 51}, {52, 53}, {54, 63}};
+    if (fighter == 14) return {{1, 1}, {2, 31}, {32, 33}, {34, 47}, {48, 51}, {52, 63}};
+    std::vector<Part> parts;
+    for (int i = 1; i < kColours; ++i) {
+        const Colour now = palette[size_t(i)], before = palette[size_t(i - 1)];
+        const int up = i > 1 ? Brightness(now) - Brightness(before) : 99;
+        const int apart = std::abs(now.red - before.red - up) + std::abs(now.green - before.green - up) + std::abs(now.blue - before.blue - up);
+        // Shades go from light to dark, so a clear step up starts a new part, and so does a very different colour. One box on its own stays with the next.
+        if (parts.empty() || ((up >= 4 || apart >= 24) && i - parts.back().first >= 2)) {
+            parts.push_back({i, i});
+        } else {
+            parts.back().last = i;
+        }
+    }
+    return parts;
+}
+
+uint32_t Presses::Read(const lobby::Pad& pad, Time now)
+{
+    constexpr int kStick = 16000;
+    constexpr uint8_t kTrigger = 100;
+    uint32_t held = pad.buttons & kDirections;  // the same four bits as the game's
+    if (pad.stick_y > kStick) held |= kUp;
+    if (pad.stick_y < -kStick) held |= kDown;
+    if (pad.stick_x < -kStick) held |= kLeft;
+    if (pad.stick_x > kStick) held |= kRight;
+    constexpr std::pair<uint16_t, uint32_t> kButtons[] = {{0x1000, kA}, {0x2000, kB}, {0x4000, kX}, {0x8000, kY},
+                                                          {0x0100, kLB}, {0x0200, kRB}, {0x0010, kStart}, {0x0020, kBack}};
+    for (const auto& [bit, button] : kButtons)
+        if (pad.buttons & bit) held |= button;
+    if (pad.left_trigger >= kTrigger) held |= kLT;
+    if (pad.right_trigger >= kTrigger) held |= kRT;
+
+    uint32_t pressed = held & ~held_;
+    if (pressed & kDirections) {
+        repeats_ = 0;
+        repeat_ = now + std::chrono::milliseconds(350);
+    } else if ((held & kDirections) && now >= repeat_) {
+        pressed |= held & kDirections;
+        repeat_ = now + std::chrono::milliseconds(++repeats_ > 8 ? 45 : 90);
+    }
+    held_ = held;
+    return pressed;
+}
+
+void Editor::Loaded(FighterFiles files)
+{
+    files_ = std::move(files);
+    parts_ = FindParts(files_.original[0], fighter_);  // the same in every outfit, so that a part keeps its place
+    TakeOutfit();
+}
+
+void Editor::TakeOutfit()
+{
+    own_ = Original();
+    if (const auto found = files_.changes.find(outfit_); found != files_.changes.end())
+        for (const auto& [number, colour] : found->second) own_[size_t(number)] = colour;
+    saved_ = own_;
+    before_.clear();
+}
+
+Part Editor::Selected() const
+{
+    if (whole_part_)
+        for (const Part& part : parts_)
+            if (box_ >= part.first && box_ <= part.last) return part;
+    return {box_, box_};
+}
+
+void Editor::Remember()
+{
+    constexpr size_t kMost = 100;
+    if (!before_.empty() && before_.back() == own_) return;
+    if (before_.size() == kMost) before_.erase(before_.begin());
+    before_.push_back(own_);
+}
+
+void Editor::StartSliders()
+{
+    slider_start_ = own_;
+    moved_ = {};
+    slider_moved_ = false;
+}
+
+void Editor::ApplySliders()
+{
+    const Part part = Selected();
+    for (int i = part.first; i <= part.last; ++i) {
+        Colour colour = slider_start_[size_t(i)];
+        if (moved_[kTint]) colour = Tinted(colour, moved_[kTint]);
+        colour = {Limit(colour.red + moved_[kRed] + moved_[kShade]), Limit(colour.green + moved_[kGreen] + moved_[kShade]),
+                  Limit(colour.blue + moved_[kBlue] + moved_[kShade])};
+        own_[size_t(i)] = colour;
+    }
+}
+
+std::string Editor::SliderText(int slider) const
+{
+    if (slider == kTint) return kTints[size_t(moved_[kTint])];
+    const Part part = Selected();
+    if (part.first == part.last && slider != kShade) {
+        const Colour colour = own_[size_t(part.first)];
+        return std::to_string(slider == kRed ? colour.red : slider == kGreen ? colour.green : colour.blue);
+    }
+    const int moved = moved_[size_t(slider)];
+    return (moved > 0 ? "+" : "") + std::to_string(moved);
+}
+
+float Editor::SliderPlace(int slider) const
+{
+    if (slider == kTint) return float(moved_[kTint]) / float(kTints.size() - 1);
+    const Part part = Selected();
+    if (part.first == part.last && slider != kShade) {
+        const Colour colour = own_[size_t(part.first)];
+        return float(slider == kRed ? colour.red : slider == kGreen ? colour.green : colour.blue) / 31.0f;
+    }
+    return float(moved_[size_t(slider)] + 31) / 62.0f;
+}
+
+void Editor::MoveBox(uint32_t buttons)
+{
+    if (whole_part_) {
+        const int count = int(parts_.size());
+        int at = 0;
+        while (at < count - 1 && box_ > parts_[size_t(at)].last) ++at;
+        if (buttons & (Presses::kRight | Presses::kDown)) at = (at + 1) % count;
+        else at = (at + count - 1) % count;
+        box_ = parts_[size_t(at)].first;
+        return;
+    }
+    int row = box_ / kColumns, column = box_ % kColumns;
+    if (buttons & Presses::kUp) row = (row + 3) % 4;
+    if (buttons & Presses::kDown) row = (row + 1) % 4;
+    if (buttons & Presses::kLeft) column = (column + kColumns - 1) % kColumns;
+    if (buttons & Presses::kRight) column = (column + 1) % kColumns;
+    const int to = row * kColumns + column;
+    if (to) box_ = to;
+    else box_ = buttons & Presses::kLeft ? kColumns - 1 : 1;  // box 0 is see-through
+}
+
+Editor::Wish Editor::PressPick(uint32_t buttons)
+{
+    if (buttons & Presses::kB) return Wish::kClose;
+    if (buttons & (Presses::kUp | Presses::kDown)) {
+        const int count = int(kRoster.size()) - kFirstFighter;
+        fighter_ = kFirstFighter + (fighter_ - kFirstFighter + (buttons & Presses::kDown ? 1 : count - 1)) % count;
+        return Wish::kLoad;
+    }
+    if (buttons & (Presses::kLeft | Presses::kRight)) {
+        const int count = int(kPicked.size());
+        outfit_ = (outfit_ + (buttons & Presses::kRight ? 1 : count - 1)) % count;
+        TakeOutfit();
+    }
+    if ((buttons & Presses::kA) && !parts_.empty()) {
+        screen_ = Screen::kBoxes;
+        box_ = parts_.size() > 1 && parts_[0].first == parts_[0].last ? parts_[1].first : parts_[0].first;
+        whole_part_ = true;
+    }
+    return Wish::kNothing;
+}
+
+Editor::Wish Editor::Save()
+{
+    std::map<int, Colour> changed;
+    for (int i = 1; i < kColours; ++i)
+        if (own_[size_t(i)] != Original()[size_t(i)]) changed[i] = own_[size_t(i)];
+    if (changed.empty()) files_.changes.erase(outfit_);
+    else files_.changes[outfit_] = std::move(changed);
+    return Wish::kSave;
+}
+
+void Editor::Saved(bool worked)
+{
+    notice_ = worked ? "SAVED" : "IT COULDN'T BE SAVED";
+    if (worked) saved_ = own_;
+    if (worked && leave_after_save_) screen_ = Screen::kPick;
+    else if (!worked && leave_after_save_) screen_ = Screen::kBoxes;
+    leave_after_save_ = false;
+}
+
+Editor::Wish Editor::PressBoxes(uint32_t buttons)
+{
+    if (buttons & kDirections) MoveBox(buttons);
+    if (buttons & (Presses::kLT | Presses::kRT)) whole_part_ = !whole_part_;
+    if (buttons & Presses::kA) {
+        screen_ = Screen::kSliders;
+        slider_ = kTint;
+        StartSliders();
+    } else if (buttons & Presses::kB) {
+        screen_ = Unsaved() ? Screen::kLeave : Screen::kPick;
+        leaving_ = 0;
+    }
+    return Wish::kNothing;
+}
+
+void Editor::PressSliders(uint32_t buttons)
+{
+    if (buttons & (Presses::kA | Presses::kB)) {
+        screen_ = Screen::kBoxes;
+        return;
+    }
+    if (buttons & Presses::kUp) slider_ = (slider_ + kSliders_ - 1) % kSliders_;
+    if (buttons & Presses::kDown) slider_ = (slider_ + 1) % kSliders_;
+    if (!(buttons & (Presses::kLeft | Presses::kRight))) return;
+    if (!slider_moved_) Remember();
+    slider_moved_ = true;
+    int& moved = moved_[size_t(slider_)];
+    const int step = buttons & Presses::kRight ? 1 : -1;
+    const Part part = Selected();
+    if (slider_ == kTint) {
+        const int count = int(kTints.size());
+        moved = (moved + step + count) % count;
+    } else if (part.first == part.last && slider_ != kShade) {
+        // One box shows the colour's own numbers, so stop where they do.
+        const Colour colour = own_[size_t(part.first)];
+        const int value = slider_ == kRed ? colour.red : slider_ == kGreen ? colour.green : colour.blue;
+        if (value + step >= 0 && value + step <= 31) moved += step;
+    } else {
+        moved = std::clamp(moved + step, -31, 31);
+    }
+    ApplySliders();
+}
+
+Editor::Wish Editor::PressLeave(uint32_t buttons)
+{
+    const int count = int(kLeaving.size());
+    if (buttons & Presses::kUp) leaving_ = (leaving_ + count - 1) % count;
+    if (buttons & Presses::kDown) leaving_ = (leaving_ + 1) % count;
+    if (buttons & Presses::kB) screen_ = Screen::kBoxes;
+    else if (buttons & Presses::kA) {
+        if (leaving_ == 0) {
+            leave_after_save_ = true;
+            return Save();
+        }
+        if (leaving_ == 1) TakeOutfit();
+        screen_ = leaving_ == 1 ? Screen::kPick : Screen::kBoxes;
+    }
+    return Wish::kNothing;
+}
+
+Editor::Wish Editor::Press(uint32_t buttons, uint32_t held)
+{
+    if (buttons) notice_.clear();
+    comparing_ = (screen_ == Screen::kBoxes || screen_ == Screen::kSliders) && (held & Presses::kRB);
+    if (screen_ == Screen::kPick) return PressPick(buttons);
+    if (screen_ == Screen::kLeave) return PressLeave(buttons);
+
+    // These work on the boxes and on the sliders.
+    const Part part = Selected();
+    const size_t count = size_t(part.last - part.first + 1);
+    const Palette was = own_;
+    if (buttons & Presses::kX) {
+        copied_.assign(own_.begin() + part.first, own_.begin() + part.last + 1);
+        notice_ = "COPIED";
+    } else if (buttons & Presses::kBack) {
+        // Back to the game's own colours
+        Remember();
+        std::copy_n(Original().begin() + part.first, count, own_.begin() + part.first);
+        notice_ = "ORIGINAL COLOURS BACK";
+    } else if ((buttons & Presses::kY) && !copied_.empty()) {
+        Remember();
+        for (size_t i = 0; i < count; ++i) own_[size_t(part.first) + i] = copied_[i * copied_.size() / count];
+        notice_ = "PASTED";
+    } else if ((buttons & Presses::kLB) && !before_.empty()) {
+        own_ = before_.back();
+        before_.pop_back();
+        notice_ = "UNDONE";
+    } else if (buttons & Presses::kStart) {
+        return Save();
+    }
+    if (own_ != was) StartSliders();
+    if (screen_ == Screen::kSliders) {
+        PressSliders(buttons);
+        return Wish::kNothing;
+    }
+    return PressBoxes(buttons);
+}
+
+}  // namespace sf3tsoereborn::colours

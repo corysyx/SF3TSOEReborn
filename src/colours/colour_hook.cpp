@@ -7,39 +7,20 @@
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
 #include <array>
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <mutex>
 #include <span>
 #include <utility>
 
-#include <rex/filesystem.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/system/xmemory.h>
 
+#include "colours/colour_screen.h"
 #include "colours/colour_set.h"
 
 namespace {
 
 using namespace sf3tsoereborn::colours;
-
-// data/colours/02.txt is Ryu's, and so on. Read each time a fight loads, so a change shows in the next one.
-Changes LoadChanges(int fighter)
-{
-    char name[16];
-    std::snprintf(name, sizeof(name), "%02d.txt", fighter);
-    const auto path = rex::filesystem::GetExecutableFolder() / "data" / "colours" / name;
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return {};
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    std::string problem;
-    const auto changes = FromText(text, &problem);
-    if (!changes) REXLOG_WARN("[colours] {} has a mistake at {}; using the game's own colours", name, problem);
-    return changes.value_or(Changes{});
-}
 
 constexpr uint32_t kFighterOf = 0x83430FBC;  // one byte for each player
 constexpr uint32_t kOutfitOf = 0x8343630C;   // the same
@@ -75,7 +56,7 @@ REX_HOOK_RAW(sub_8230A300)
         Worn worn{fighter, outfit, {}, false};
         // Gill (0) is left out for now: his file is laid out differently.
         if (fighter > 0 && fighter < kFighters && file && size >= kFighterFileSize) {
-            const Changes changes = LoadChanges(fighter);
+            const Changes changes = LoadChanges(fighter);  // each time, so that a change shows in the next fight
             // Not base + file: on Windows the last part of the game's memory lies a little further on.
             Apply(changes, {rex::memory::GuestPtr<uint8_t*>(base, file), kFighterFileSize});
             if (const auto found = changes.find(outfit); found != changes.end()) worn.colours = found->second;

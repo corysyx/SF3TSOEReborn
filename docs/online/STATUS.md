@@ -252,3 +252,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   switches in the menu and in the lobby (RT). The lobby menu itself hasn't been tried there yet.
   - Corey's PC needs setup again to get the colours, and both need the same build to play (`kOnlineVersion` 4).
   - Colours are read from `data/colours/NN.txt` on each PC and aren't sent to the friend, so without that file he sees the original.
+- 2026-12-28 (Track B): **Colour Edit, a row on the main menu, is built on branch `colour-edit` and waits for a test on the laptop**
+  before it goes into `online`. Details in [colours.md](../colours.md). It touches Track A's files a little: the lobby menu's canvas moved
+  to `src/lobby/canvas.h` as it was; the menu font and overlay are there offline too; `XamInputGetState` asks the colour menu first.
+  `kOnlineVersion` stays 4. Next: sending a player's colours to the friend, so that both see the same. That will need a new version.

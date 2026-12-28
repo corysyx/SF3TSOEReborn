@@ -1,0 +1,32 @@
+// The colour menu, tied to the game: its row on the main menu, the controller, the player's files, and the drawing.
+#pragma once
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+
+#include "colours/colour_set.h"
+#include "lobby/switch_menu.h"
+
+namespace rex { class Runtime; }
+namespace rex::ui {
+class ImGuiDialog;
+class ImGuiDrawer;
+}  // namespace rex::ui
+
+namespace sf3tsoereborn::colours {
+
+// data/colours/NN.txt of a fighter, by the game's number. Nothing when there's none, or when it has a mistake.
+Changes LoadChanges(int fighter);
+
+// Before the game starts: from now on it sees its files with the changed main menu among them. The copy goes in `copies`.
+void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies);
+std::unique_ptr<rex::ui::ImGuiDialog> CreateColourOverlay(rex::ui::ImGuiDrawer* drawer);
+
+// Every time the game reads the controller. True: the game must see an untouched one.
+bool TakePad(const lobby::Pad& pad);
+bool PadTaken();
+
+}  // namespace sf3tsoereborn::colours

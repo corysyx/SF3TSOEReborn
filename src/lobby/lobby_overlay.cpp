@@ -53,6 +53,8 @@ void AddMenuFont(ImFontAtlas* atlas, const std::filesystem::path& game_files)
     g_fonts = {Add(atlas, *font, 28.0f), Add(atlas, *font, 60.0f)};
 }
 
+const Fonts& MenuFonts() { return g_fonts; }
+
 std::unique_ptr<rex::ui::ImGuiDialog> CreateOverlay(rex::ui::ImGuiDrawer* drawer)
 {
     // The toolkit takes the last font added for its own windows too; those keep the font they had.

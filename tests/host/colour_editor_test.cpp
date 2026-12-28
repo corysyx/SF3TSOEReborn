@@ -1,0 +1,144 @@
+// The colour menu without the game: parts, moving, sliders, undo, copy and paste, saving; reading a picture; the menu row's file.
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
+#include "colours/colour_editor.h"
+#include "colours/menu_row.h"
+
+using namespace sf3tsoereborn::colours;
+using P = Presses;
+
+static int failed = 0;
+#define CHECK(x) ((x) ? void() : (void)(++failed, std::printf("%s:%d: %s\n", __FILE__, __LINE__, #x)))
+
+static FighterFiles Files()
+{
+    FighterFiles files;
+    for (auto& palette : files.original)
+        for (int i = 1; i < kColours; ++i) palette[size_t(i)] = {uint8_t(31 - i % 16), uint8_t(31 - i % 16), uint8_t(31 - i % 16)};
+    files.changes[1][5] = {1, 2, 3};
+    return files;
+}
+
+int main()
+{
+    const auto parts = FindParts(Files().original[0]);
+    CHECK(parts.size() == 4 && parts[0].first == 1 && parts[0].last == 15 && parts[3].last == 63);
+    for (int fighter : {2, 11, 12, 14}) {  // by hand: all boxes, each once
+        int next = 1;
+        for (const Part part : FindParts({}, fighter)) CHECK(part.first == next && part.last >= part.first), next = part.last + 1;
+        CHECK(next == 64);
+    }
+
+    Editor e(2);
+    e.Loaded(Files());
+    const auto press = [&](uint32_t b, uint32_t held = 0) { return e.Press(b, b | held); };
+    CHECK(!e.HasOwn());
+    press(P::kRight);
+    CHECK(e.HasOwn() && e.Own()[5] == (Colour{1, 2, 3}));
+    press(P::kLeft);
+    press(P::kA);
+    CHECK(e.On() == Editor::Screen::kBoxes && e.Selected().first == 2 && e.Selected().last == 31);
+    // A tint changes the whole part, keeps light and dark in order, and one undo takes all of it back.
+    press(P::kA);
+    for (int i = 0; i < 6; ++i) press(P::kRight);
+    CHECK(e.SliderText(Editor::kTint) == "GREEN");
+    CHECK(e.Own()[2].green > e.Own()[2].red && Brightness(e.Own()[2]) > Brightness(e.Own()[15]) && e.Own()[34] == e.Original()[34]);
+    CHECK(e.Unsaved() && e.CanUndo());
+    press(P::kRB);
+    CHECK(e.Comparing());
+    press(0);
+    CHECK(!e.Comparing());
+    press(P::kLB);
+    CHECK(!e.Unsaved() && !e.CanUndo());
+    // There and back on a slider loses nothing.
+    press(P::kDown);
+    for (int i = 0; i < 40; ++i) press(P::kRight);
+    for (int i = 0; i < 31; ++i) press(P::kLeft);
+    CHECK(!e.Unsaved());
+    // One box: the numbers stop at 0 and 31.
+    press(P::kB);
+    press(P::kRT);
+    CHECK(e.Selected().first == e.Selected().last);
+    press(P::kA);
+    press(P::kDown);
+    for (int i = 0; i < 40; ++i) press(P::kRight);
+    CHECK(e.Own()[2].red == 31 && e.SliderText(Editor::kRed) == "31");
+    for (int i = 0; i < 40; ++i) press(P::kLeft);
+    CHECK(e.Own()[2].red == 0);
+    // Copy, move, paste, back to the original
+    press(P::kX);
+    press(P::kB);
+    press(P::kRight);
+    press(P::kY);
+    CHECK(e.Own()[3] == e.Own()[2]);
+    press(P::kBack);
+    CHECK(e.Own()[3] == e.Original()[3]);
+    // Leaving asks; Save keeps only what's different, and leaves the other buttons' colours.
+    press(P::kB);
+    CHECK(e.On() == Editor::Screen::kLeave);
+    press(P::kB);
+    CHECK(e.On() == Editor::Screen::kBoxes);
+    press(P::kB);
+    CHECK(press(P::kA) == Editor::Wish::kSave);
+    CHECK(e.AllChanges().at(0).size() == 1 && e.AllChanges().at(1).size() == 1);
+    e.Saved(true);
+    CHECK(e.On() == Editor::Screen::kPick && e.HasOwn() && !e.Unsaved());
+    CHECK(press(P::kDown) == Editor::Wish::kLoad && e.Fighter() == 3);
+    CHECK(press(P::kB) == Editor::Wish::kClose);
+
+    // Boxes: from any box, any direction ends on a real box.
+    Editor f(3);
+    f.Loaded(Files());
+    f.Press(P::kA, 0);
+    f.Press(P::kRT, 0);
+    for (int i = 0; i < 4000; ++i) {
+        f.Press(1u << (i * 7 % 13 % 4), 0);
+        CHECK(f.Box() >= 1 && f.Box() < kColours);
+    }
+
+    // A held direction repeats; a button doesn't.
+    P presses;
+    const P::Time start{};
+    int moves = 0, others = 0;
+    for (int ms = 0; ms < 1000; ms += 16) {
+        const uint32_t now = presses.Read({0x1001, 0, 0, 0, 0}, start + std::chrono::milliseconds(ms));
+        moves += (now & P::kUp) != 0, others += (now & P::kA) != 0;
+    }
+    CHECK(moves > 6 && others == 1);
+
+    // One picture with one 8 by 8 square: 63 dots of colour 5 by "again", then one of colour 9.
+    std::vector<uint8_t> file{4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0x24, 5, 0x80, 60, 9};
+    const auto picture = ReadPicture(file, 0);
+    CHECK(picture && picture->width == 8 && picture->height == 8 && picture->dots[5] == 63 && picture->dots[9] == 1);
+    CHECK(!ReadPicture(file, 1));
+    for (size_t size = 0; size < file.size(); ++size) CHECK(!ReadPicture(std::span(file).first(size), 0));
+    uint32_t seed = 1;
+    for (int i = 0; i < 20000; ++i) {  // damaged files: nothing may be read outside
+        auto broken = file;
+        for (int k = 0; k < 3; ++k) seed = seed * 1103515245 + 12345, broken[(seed >> 8) % broken.size()] = uint8_t(seed >> 20);
+        (void)ReadPicture(broken, 0);
+    }
+
+    // A small Flash file with a menu like the game's: a list, then init(), pop, end.
+    const std::string list = "mmArrXBOX", init = "init";
+    std::vector<uint8_t> code{0x96, uint8_t(list.size() + 2), 0, 0};
+    code.insert(code.end(), list.begin(), list.end());
+    code.insert(code.end(), {0, 0x17, 0x96, uint8_t(init.size() + 7), 0, 7, 0, 0, 0, 0, 0});
+    code.insert(code.end(), init.begin(), init.end());
+    code.insert(code.end(), {0, 0x3D, 0x17, 0});
+    std::vector<uint8_t> flash{'G', 'F', 'X', 8, 0, 0, 0, 0, 0x08, 0, 0, 0, 0, 0, 0x3F, 0x03, uint8_t(code.size()), 0, 0, 0};
+    flash.erase(flash.begin() + 13);  // the picture's size takes two bytes here, then speed and frames
+    flash.insert(flash.begin() + 13, uint8_t(0));
+    flash.insert(flash.end(), code.begin(), code.end());
+    flash.insert(flash.end(), {0, 0});
+    flash[4] = uint8_t(flash.size());
+    const auto row = AddMenuRow(flash);
+    CHECK(row && row->size() > flash.size() + 300 && ((*row)[4] | (*row)[5] << 8) == int(row->size()));
+    if (row) CHECK(std::ranges::search(*row, std::string("COLOUR EDIT"), {}, {}, [](char c) { return uint8_t(c); }).size() == 11);
+    CHECK(!AddMenuRow(std::span(flash).first(20)) && !AddMenuRowToZip(flash));
+
+    std::puts(failed ? "FAILED" : "ok");
+    return failed != 0;
+}

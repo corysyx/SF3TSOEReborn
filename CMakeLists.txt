@@ -80,8 +80,13 @@ set(SF3TSOEREBORN_SOURCES
     src/main.cpp
     src/settings.cpp
     src/graphics_card.cpp
+    src/colours/colour_editor.cpp
+    src/colours/colour_editor_draw.cpp
     src/colours/colour_hook.cpp
+    src/colours/colour_screen.cpp
     src/colours/colour_set.cpp
+    src/colours/fighter_picture.cpp
+    src/colours/menu_row.cpp
     src/lobby/game_font.cpp
     src/lobby/lobby_overlay.cpp
     src/lobby/lobby_rules.cpp

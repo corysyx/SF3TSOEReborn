@@ -30,6 +30,7 @@
 #include "live_log.h"
 #include "live_player.h"
 #include "live_signal.h"
+#include "colours/colour_screen.h"
 #include "lobby/lobby_rules.h"
 
 #ifdef _WIN32
@@ -311,23 +312,26 @@ SF3_WATCH(NetDll_listen, 3, kNone)
 SF3_WATCH(NetDll_WSAEventSelect, 4, kNone)
 SF3_ANSWER(NetDll_closesocket, 2, kNone, sf3tsoereborn::online::CloseSocket)
 
-// The controller. While the host's switch menu is open in the lobby, the game sees one that nobody touches.
+// The controller. While the host's switch menu in the lobby or the colour menu is open, the game sees one that nobody touches.
+// The colour menu is there offline too.
 REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetState");
   const uint32_t user = ctx.r3.u32, state = ctx.r5.u32;
   if (!original) return sf3tsoereborn::online::Unknown(ctx, base);
   original(ctx, base);
-  if (!sf3tsoereborn::online::Enabled() || !state || ctx.r3.u32 != 0) return;
+  if (!state || ctx.r3.u32 != 0) return;
   uint8_t* const pad = base + state + 4;  // after the packet number
   const auto word = [pad](int at) { return uint16_t(pad[at] << 8 | pad[at + 1]); };
   const bool first_player = (user & 0xFF) == 0 || (user & 0xFF) == 0xFF;
-  const bool taken = first_player ? sf3tsoereborn::lobby::TakePad({word(0), pad[2], pad[3], int16_t(word(4)), int16_t(word(6))})
-                                  : sf3tsoereborn::lobby::PadTaken();
+  const sf3tsoereborn::lobby::Pad now{word(0), pad[2], pad[3], int16_t(word(4)), int16_t(word(6))};
+  bool taken = first_player ? sf3tsoereborn::colours::TakePad(now) : sf3tsoereborn::colours::PadTaken();
+  if (!taken && sf3tsoereborn::online::Enabled())
+    taken = first_player ? sf3tsoereborn::lobby::TakePad(now) : sf3tsoereborn::lobby::PadTaken();
   if (taken) std::fill_n(pad, 12, uint8_t{0});
 }
 REX_HOOK_RAW(__imp__XamInputGetKeystrokeEx) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetKeystrokeEx");
   if (!original) return sf3tsoereborn::online::Unknown(ctx, base);
   original(ctx, base);
-  if (sf3tsoereborn::online::Enabled() && sf3tsoereborn::lobby::PadTaken()) ctx.r3.u64 = 4306;  // ERROR_EMPTY
+  if (sf3tsoereborn::colours::PadTaken() || (sf3tsoereborn::online::Enabled() && sf3tsoereborn::lobby::PadTaken())) ctx.r3.u64 = 4306;  // ERROR_EMPTY
 }
