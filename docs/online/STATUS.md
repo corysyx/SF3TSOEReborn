@@ -311,3 +311,9 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   (friends only) worked between the two homes at 01:50, colours of both players too. Now the game's search lists all open matches and
   connects on joining. Friends by name alone, or LT in the lobby. See [meeting-place.md](meeting-place.md). Old builds can't use the
   server any more: both run Setup.bat. `kOnlineVersion` stays 7. **To check in the real game:** joining from the search, and LT.
+- 2026-12-28 (Track B): **projectiles and effects, hit sparks and life bars are in Colour Edit**, asked for by the user. See
+  [colours.md](../colours.md). Projectiles and effects go with the fighter and online too; sparks and bars are only on the player's own
+  screen. **Not yet built on Windows or seen in the running game.** It touches Track A's files a little: `link.*`, `link_wire.*` and `play_online.*` have a
+  new packet, `kColours`. It's only for show and older builds drop it, so `kOnlineVersion` stays 7. The fight isn't changed.
+  - Checked: 16 host tests; the game's own functions as two PCs, also with the same fighter twice; the menu drawn from the player's files.
+  - To check in the game: Ken's Hadoken and fire, both screens online, sparks in the next fight, bars after a restart.

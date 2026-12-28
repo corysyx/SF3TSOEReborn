@@ -86,6 +86,7 @@ set(SF3TSOEREBORN_SOURCES
     src/colours/colour_screen.cpp
     src/colours/colour_set.cpp
     src/colours/fighter_picture.cpp
+    src/colours/life_bars.cpp
     src/colours/menu_row.cpp
     src/colours/tints.cpp
     src/lobby/game_font.cpp

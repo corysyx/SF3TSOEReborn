@@ -188,12 +188,16 @@ std::optional<Bytes> AddMenuRow(View flash)
 std::optional<Bytes> AddMenuRowToZip(View zip)
 {
     constexpr std::string_view kName = "flash/mainMenu.gfx";
-    constexpr size_t kEnd = 22;
-    if (zip.size() < kEnd || Get(zip, zip.size() - kEnd, 4) != 0x06054B50) return {};
     const auto packed = lobby::FromZip(zip, kName);
     const auto menu = packed ? AddMenuRow(*packed) : std::nullopt;
-    if (!menu) return {};
-    const Bytes data = Deflated(*menu);
+    return menu ? ReplaceInZip(zip, kName, *menu) : std::nullopt;
+}
+
+std::optional<Bytes> ReplaceInZip(View zip, std::string_view name, View file)
+{
+    constexpr size_t kEnd = 22;
+    if (zip.size() < kEnd || Get(zip, zip.size() - kEnd, 4) != 0x06054B50) return {};
+    const Bytes data = Deflated(file);
 
     const size_t list = Get(zip, zip.size() - kEnd + 16, 4);
     size_t local = 0, size = 0, row = 0;
@@ -201,7 +205,7 @@ std::optional<Bytes> AddMenuRowToZip(View zip)
     for (size_t at = list; at + 46 <= zip.size() && Get(zip, at, 4) == 0x02014B50;) {
         rows.push_back(at);
         const size_t length = Get(zip, at + 28, 2);
-        if (length == kName.size() && std::equal(kName.begin(), kName.end(), zip.begin() + std::ptrdiff_t(at + 46)))
+        if (length == name.size() && std::equal(name.begin(), name.end(), zip.begin() + std::ptrdiff_t(at + 46)))
             row = at, local = Get(zip, at + 42, 4), size = Get(zip, at + 20, 4);
         at += 46 + length + Get(zip, at + 30, 2) + Get(zip, at + 32, 2);
     }
@@ -213,11 +217,11 @@ std::optional<Bytes> AddMenuRowToZip(View zip)
     out.insert(out.end(), data.begin(), data.end());
     out.insert(out.end(), zip.begin() + std::ptrdiff_t(start + size), zip.end());
     const size_t more = data.size() - size;  // may go below 0: sums wrap around the same way
-    const uint32_t crc = Crc(*menu);
+    const uint32_t crc = Crc(file);
     const auto describe = [&](size_t at) {  // checksum, packed size, real size: in the same order in both places
         Set(out, at, crc, 4);
         Set(out, at + 4, uint32_t(data.size()), 4);
-        Set(out, at + 8, uint32_t(menu->size()), 4);
+        Set(out, at + 8, uint32_t(file.size()), 4);
     };
     describe(local + 14);
     describe(row + more + 16);

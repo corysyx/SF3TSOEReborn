@@ -27,13 +27,15 @@ void Panel(Canvas& canvas, float x, float y, float right, float bottom, bool lit
     canvas.Frame(x, y, right, bottom, lit ? kSelected : IM_COL32(80, 80, 80, 255));
 }
 
-// The fighter, standing at the bottom of the box. `flash`: these boxes go towards white, by `amount` 0 to 1.
-void DrawFighter(Canvas& canvas, float x, float y, float right, float bottom, const Picture* picture, const Palette& palette,
-                 Part flash = {0, -1}, float amount = 0)
+// The fighter, standing at the bottom of the box, or an effect in the middle. `flash`: these boxes go towards white, by `amount` 0 to 1.
+void DrawFighter(Canvas& canvas, float x, float y, float right, float bottom, const Look& look, const Palette& palette,
+                 Part flash = {0, -1, ""}, float amount = 0)
 {
+    const Picture* const picture = look.picture.get();
     if (!picture) return canvas.Text((x + right) / 2, (y + bottom) / 2, 20, kDim, "NO PICTURE", 0.5f);
     const float size = std::min({3.0f, (right - x - 16) / float(picture->width), (bottom - y - 24) / float(picture->height)});
-    const float left = (x + right - size * float(picture->width)) / 2, top = bottom - 12 - size * float(picture->height);
+    const float left = (x + right - size * float(picture->width)) / 2, high = size * float(picture->height);
+    const float top = look.stands ? bottom - 12 - high : (y + bottom - high) / 2;
     std::array<ImU32, kColours> colours;
     for (int i = 0; i < kColours; ++i) {
         ImVec4 c = ImGui::ColorConvertU32ToFloat4(Full(palette[size_t(i)]));
@@ -47,48 +49,59 @@ void DrawFighter(Canvas& canvas, float x, float y, float right, float bottom, co
 
 void DrawPick(Canvas& canvas, const Editor& editor)
 {
-    canvas.Text(640, 104, 20, kDim, "Pick a fighter, then the button you pick them with", 0.5f);
+    canvas.Text(640, 104, 20, kDim, "Pick a fighter, then what to colour", 0.5f);
     Panel(canvas, 90, 130, 370, 632);
-    constexpr float kStep = 26;
-    for (int i = kFirstFighter; i < int(kRoster.size()); ++i) {
-        const float y = 147 + kStep * float(i - kFirstFighter);
+    constexpr float kStep = 23;
+    for (int i = kFirstFighter; i < kEntries; ++i) {
+        const float y = 146 + kStep * float(i - kFirstFighter) + (i >= kHitSparks ? 10.0f : 0.0f);
         const bool selected = i == editor.Fighter();
         if (selected) {
-            canvas.Box(90, y - 13, 370, y + 13, kBlack, kBlack);
-            canvas.Box(80, y - 14, 92, y + 14, kSelected, IM_COL32(0x90, 0x80, 0, 255));
-            canvas.Triangle(92, y - 14, 100, y, 92, y + 14, kSelected);
+            canvas.Box(90, y - 12, 370, y + 12, kBlack, kBlack);
+            canvas.Box(80, y - 12, 92, y + 12, kSelected, IM_COL32(0x90, 0x80, 0, 255));
+            canvas.Triangle(92, y - 12, 100, y, 92, y + 12, kSelected);
         }
-        canvas.Text(112, y, 22, selected ? kSelected : kText, kRoster[size_t(i)].name);
+        canvas.Text(112, y, 21, selected ? kSelected : kText, EntryName(i));
     }
 
-    const int outfit = editor.OutfitNumber();
+    const Look& look = editor.Current();
     Panel(canvas, 410, 130, 790, 560);
-    DrawFighter(canvas, 410, 130, 790, 560, editor.Drawing().get(), editor.Own());
-    const std::string text = std::string(kPicked[size_t(outfit)].button) + "   " + kPicked[size_t(outfit)].what;
-    canvas.Text(600, 592, 24, kSelected, text, 0.5f);
+    DrawFighter(canvas, 410, 130, 790, 560, look, editor.Own());
+    canvas.Text(600, 592, 24, kSelected, look.button.empty() ? look.what : look.button + "   " + look.what, 0.5f);
     canvas.Triangle(426, 581, 410, 592, 426, 603, kWhite);
     canvas.Triangle(774, 581, 790, 592, 774, 603, kWhite);
     canvas.Text(600, 620, 18, editor.HasOwn() ? kChanged : kDim, editor.HasOwn() ? "YOUR COLOURS" : "ORIGINAL COLOURS", 0.5f);
 
-    canvas.Text(830, 147, 20, kDim, "BUTTONS");
-    for (int i = 0; i < int(kPicked.size()); ++i) {
-        const float y = 184 + 34 * float(i);
-        const bool own = editor.AllChanges().contains(i);
-        const ImU32 colour = i == outfit ? kSelected : kText;
-        canvas.Text(830, y, 20, colour, kPicked[size_t(i)].button);
-        canvas.Text(930, y, 20, colour, kPicked[size_t(i)].what);
-        canvas.Text(1190, y, 18, own ? kChanged : kDim, own ? "YOURS" : "ORIGINAL", 1);
+    const bool fighter = editor.Fighter() < kHitSparks;
+    canvas.Text(830, 147, 20, kDim, fighter ? "BUTTONS" : EntryName(editor.Fighter()));
+    constexpr float kLine = 26;
+    float line = 176;
+    bool effects = false;
+    for (int i = 0; i < int(editor.Looks().size()); ++i, line += kLine) {
+        const Look& each = editor.Looks()[size_t(i)];
+        if (each.IsEffect() && !effects) {
+            effects = true;
+            canvas.Text(830, line + 11, 20, kDim, "PROJECTILES AND EFFECTS");
+            line += 40;
+        }
+        const bool own = editor.AllChanges().contains(each.row);
+        const ImU32 colour = i == editor.LookAt() ? kSelected : kText;
+        canvas.Text(830, line, 20, colour, each.button.empty() ? each.what : each.button);
+        if (!each.button.empty()) canvas.Text(930, line, 20, colour, each.what);
+        canvas.Text(1190, line, 18, own ? kChanged : kDim, own ? "YOURS" : "ORIGINAL", 1);
     }
-    canvas.Text(830, 436, 18, kDim, "The colours are for how the fighter looks. "
-                "The fight itself stays the same, and so do the game's own files.", 0, 360);
 
     float x = canvas.Button(90, 676, "A", kGreen, "EDIT");
     canvas.Button(x, 676, "B", kRed, "MAIN MENU");
 
-    canvas.Text(830, 552, 20, kText, "OTHER PLAYER'S COLOURS");
-    canvas.Text(1190, 552, 20, editor.ShowsOther() ? kSelected : kDim, editor.ShowsOther() ? "ON" : "OFF", 1);
-    canvas.Text(830, 578, 18, kDim, "Online, you see the colours they made, and they see yours.", 0, 360);
-    canvas.Button(830, 632, "X", kBlue, editor.ShowsOther() ? "TURN OFF" : "TURN ON");
+    if (!fighter) {
+        canvas.Text(830, 280, 18, kDim, editor.Fighter() == kLifeBars ? "Only on your screen. They change the next time you start the game."
+                                                                        : "Only on your screen. They change in the next fight.", 0, 360);
+        return;
+    }
+    canvas.Text(830, 566, 20, kText, "OTHER PLAYER'S COLOURS");
+    canvas.Text(1190, 566, 20, editor.ShowsOther() ? kSelected : kDim, editor.ShowsOther() ? "ON" : "OFF", 1);
+    canvas.Text(830, 590, 18, kDim, "Online, you see the colours they made, and they see yours.", 0, 360);
+    canvas.Button(830, 644, "X", kBlue, editor.ShowsOther() ? "TURN OFF" : "TURN ON");
 }
 
 constexpr float kLeft = 716, kEnd = 1224;  // the right half of the screen
@@ -96,7 +109,7 @@ constexpr float kLeft = 716, kEnd = 1224;  // the right half of the screen
 void DrawTitle(Canvas& canvas, const Editor& editor)
 {
     const Part selected = editor.Selected();
-    canvas.Text(kLeft, 142, 18, kDim, editor.WholePart() ? "WHOLE PART" : "ONE COLOUR");
+    canvas.Text(kLeft, 142, 18, kDim, !editor.WholePart() ? "ONE COLOUR" : *selected.name ? selected.name : "WHOLE PART");
     const std::string number = selected.first == selected.last ? std::to_string(selected.first)
                                                                 : std::to_string(selected.first) + " - " + std::to_string(selected.last);
     canvas.Text(kEnd, 142, 18, kText, number, 1);
@@ -120,8 +133,8 @@ void DrawBoxes(Canvas& canvas, const Editor& editor)
         if (editor.Own()[size_t(i)] != editor.Original()[size_t(i)])
             canvas.Triangle(x + kSize - 10, y + 2, x + kSize - 2, y + 2, x + kSize - 2, y + 10, kChanged);
     }
-    canvas.Text(kLeft, 330, 18, kDim, dots ? "The part you're on blinks on the fighter. Press A to change it."
-                                           : "This part isn't in this picture. It shows in some other moves.", 0, 510);
+    canvas.Text(kLeft, 330, 18, kDim, dots ? "The part you're on blinks. Press A to change it."
+                                           : "This part isn't in this picture. It shows at other times.", 0, 510);
 }
 
 void DrawSliders(Canvas& canvas, const Editor& editor)
@@ -159,18 +172,19 @@ void DrawSliders(Canvas& canvas, const Editor& editor)
 
 void DrawEdit(Canvas& canvas, const Editor& editor, double seconds)
 {
-    const std::string name = std::string(kRoster[size_t(editor.Fighter())].name) + "   " + kPicked[size_t(editor.OutfitNumber())].button +
-                             "   " + kPicked[size_t(editor.OutfitNumber())].what;
+    const Look& look = editor.Current();
+    const std::string name = std::string(EntryName(editor.Fighter())) + "   " +
+                             (look.button.empty() ? look.what : look.button + "   " + look.what);
     canvas.Text(640, 104, 22, kSelected, name, 0.5f);
     const bool sliders = editor.On() == Editor::Screen::kSliders;
     constexpr float kTop = 130, kBottom = 560;
     Panel(canvas, 50, kTop, 360, kBottom);
     Panel(canvas, 380, kTop, 690, kBottom, true);
-    DrawFighter(canvas, 50, kTop, 360, kBottom, editor.Drawing().get(), editor.Original());
+    DrawFighter(canvas, 50, kTop, 360, kBottom, look, editor.Original());
     // While picking a box, it blinks on the fighter. While changing it, you see just the colours.
     const bool blinks = editor.On() == Editor::Screen::kBoxes && !editor.Comparing();
     const float amount = blinks ? 0.4f + 0.4f * float(std::sin(seconds * 7)) : 0;
-    DrawFighter(canvas, 380, kTop, 690, kBottom, editor.Drawing().get(), editor.Comparing() ? editor.Original() : editor.Own(),
+    DrawFighter(canvas, 380, kTop, 690, kBottom, look, editor.Comparing() ? editor.Original() : editor.Own(),
                 editor.Selected(), amount);
     canvas.Text(205, 582, 20, kDim, "ORIGINAL", 0.5f);
     canvas.Text(535, 582, 20, editor.Comparing() ? kDim : kChanged,

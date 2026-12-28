@@ -43,6 +43,7 @@ std::optional<Packet> ReadPacket(std::span<const uint8_t> bytes, uint64_t token)
     case Packet::Type::kRefused: right = body.size() == 1; break;
     case Packet::Type::kKnock:
     case Packet::Type::kBye: right = body.empty(); break;
+    case Packet::Type::kColours:
     case Packet::Type::kSession: right = true; break;
     case Packet::Type::kGame: right = !body.empty(); break;
     case Packet::Type::kSessionSeen:

@@ -16,5 +16,7 @@ inline constexpr std::string_view kRowPicked = "ColourEdit";
 std::optional<std::vector<uint8_t>> AddMenuRow(std::span<const uint8_t> flash);
 // The whole of screens.zip, with the changed menu in it.
 std::optional<std::vector<uint8_t>> AddMenuRowToZip(std::span<const uint8_t> zip);
+// A zip with another file in place of the one that's called `name`.
+std::optional<std::vector<uint8_t>> ReplaceInZip(std::span<const uint8_t> zip, std::string_view name, std::span<const uint8_t> file);
 
 }  // namespace sf3tsoereborn::colours

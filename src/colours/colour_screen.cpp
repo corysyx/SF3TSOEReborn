@@ -23,8 +23,11 @@
 
 #include "colours/colour_editor.h"
 #include "colours/colour_editor_draw.h"
+#include "colours/effects.h"
 #include "colours/fighters.h"
+#include "colours/life_bars.h"
 #include "colours/menu_row.h"
+#include "lobby/game_font.h"
 #include "lobby/lobby_overlay.h"
 
 namespace sf3tsoereborn::colours {
@@ -59,30 +62,81 @@ std::filesystem::path ChangesPath(int fighter)
 {
     char name[16];
     std::snprintf(name, sizeof(name), "%02d.txt", fighter);
-    return rex::filesystem::GetExecutableFolder() / "data" / "colours" / name;
+    return rex::filesystem::GetExecutableFolder() / "data" / "colours" /
+           (fighter == kHitSparks ? "hit-sparks.txt" : fighter == kLifeBars ? "life-bars.txt" : name);
 }
+
+constexpr const char* kBarsZip = "hirez.wad.zip";
 
 std::filesystem::path ShowPath() { return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "hide-other-player.txt"; }
 
+FighterFiles LoadHitSparks(const std::filesystem::path& game_files)
+{
+    FighterFiles files;
+    const Bytes effects = ReadFile(game_files / "Effect" / "ef06.bin");
+    std::vector<Picture> shown;
+    for (const size_t number : {1245, 1275, 1267})  // a hit, a parry's flash and a ring: together they have every colour in use
+        if (auto picture = ReadPicture(effects, number)) shown.push_back(std::move(*picture));
+    const auto picture = shown.empty() ? nullptr : std::make_shared<const Picture>(Stack(shown));
+    const auto built_in = BuiltInSparks();
+    for (int player = 0; player < 2; ++player) {
+        Look look{player, "", player ? "PLAYER 2'S HITS" : "PLAYER 1'S HITS", built_in[size_t(player)], picture, false, true, {}};
+        look.parts = {{1, 8}, {9, 15}, {16, 23}, {24, 32}, {33, 39}, {40, 47}, {48, 55}, {56, 63}};
+        files.looks.push_back(std::move(look));
+    }
+    files.changes = LoadChanges(kHitSparks);
+    return files;
+}
+
+FighterFiles LoadLifeBars(const std::filesystem::path& game_files)
+{
+    FighterFiles files;
+    const auto file = lobby::FromZip(ReadFile(game_files / "zip" / kBarsZip), kLifeBarFile);
+    const auto bars = file ? ReadLifeBars(*file) : std::nullopt;
+    if (!bars) REXLOG_WARN("[colours] the life bars' picture isn't as expected");
+    Look look{0, "", "ALL", bars ? bars->colours : Palette{}, bars ? std::make_shared<const Picture>(bars->picture) : nullptr, false, false, {}};
+    for (int part = 0; part < int(kBarParts.size()); ++part) look.parts.push_back({1 + part * kBarShades, (part + 1) * kBarShades, kBarParts[size_t(part)]});
+    files.looks.push_back(std::move(look));
+    files.changes = LoadChanges(kLifeBars);
+    return files;
+}
+
 FighterFiles Load(const std::filesystem::path& game_files, int fighter)
 {
+    if (fighter == kHitSparks) return LoadHitSparks(game_files);
+    if (fighter == kLifeBars) return LoadLifeBars(game_files);
     const Fighter& who = kRoster[size_t(fighter)];
     char name[16];
     FighterFiles files;
     std::snprintf(name, sizeof(name), "pl%02d.bin", who.file);
-    if (auto picture = ReadPicture(ReadFile(game_files / "Player" / name), size_t(who.pose)))
-        files.picture = std::make_shared<const Picture>(std::move(*picture));
-    else
-        REXLOG_WARN("[colours] no picture in {}", name);
+    const Bytes own = ReadFile(game_files / "Player" / name);
+    const auto picture = [](const Bytes& file, int number) -> std::shared_ptr<const Picture> {
+        auto read = ReadPicture(file, size_t(number));
+        return read ? std::make_shared<const Picture>(std::move(*read)) : nullptr;
+    };
+    const auto pose = picture(own, who.pose);
+    if (!pose) REXLOG_WARN("[colours] no picture in {}", name);
+
     std::snprintf(name, sizeof(name), "pl%02dpl.bin", who.file);
     const Bytes colours = ReadFile(game_files / "Colors" / name);
-    if (colours.size() < files.original.size() * kColours * 2) REXLOG_WARN("[colours] no colours in {}", name);
-    else
-        for (size_t outfit = 0; outfit < files.original.size(); ++outfit)
-            for (size_t i = 0; i < kColours; ++i) {
-                const size_t at = 2 * (outfit * kColours + i);
-                files.original[outfit][i] = FromGame(uint16_t(colours[at] | colours[at + 1] << 8));
-            }
+    if (colours.size() < size_t(kEndEffects) * kColours * 2) REXLOG_WARN("[colours] no colours in {}", name);
+    const auto add = [&](int row, std::string button, std::string what, std::shared_ptr<const Picture> shown, bool stands) {
+        Look look{row, std::move(button), std::move(what), {}, std::move(shown), stands, row >= kFirstEffect, {}};
+        for (size_t i = 0; i < kColours; ++i) {
+            const size_t at = 2 * (size_t(row) * kColours + i);
+            if (at + 2 <= colours.size()) look.original[i] = FromGame(uint16_t(colours[at] | colours[at + 1] << 8));
+        }
+        files.looks.push_back(std::move(look));
+    };
+    for (int outfit = 0; outfit < int(kPicked.size()); ++outfit)
+        add(outfit, kPicked[size_t(outfit)].button, kPicked[size_t(outfit)].what, pose, true);
+    const Bytes projectiles = ReadFile(game_files / "Effect" / "ef07_A.bin");
+    for (const Effect& effect : EffectsOf(fighter)) {
+        const bool posing = !effect.projectile && effect.picture == who.pose;
+        auto shown = posing ? pose : picture(effect.projectile ? projectiles : own, effect.picture);
+        if (shown) add(effect.row, "", effect.name, std::move(shown), posing);
+        else REXLOG_WARN("[colours] no picture for {}", effect.name);
+    }
     files.changes = LoadChanges(fighter);
     return files;
 }
@@ -101,7 +155,7 @@ bool SaveChanges(int fighter, const Changes& changes)
     fresh += ".new";
     {
         std::ofstream out(fresh, std::ios::binary);
-        out << "# " << kRoster[size_t(fighter)].name << ", made with Colour Edit on the main menu\n" << ToText(changes);
+        out << "# " << EntryName(fighter) << ", made with Colour Edit on the main menu\n" << ToText(changes);
         out.close();
         if (!out) return false;
     }
@@ -161,13 +215,13 @@ bool TakePad(const lobby::Pad& pad)
     case Editor::Wish::kNothing: break;
     case Editor::Wish::kLoad: editor.Loaded(Load(state.game_files, editor.Fighter())); break;
     case Editor::Wish::kSave: {
-        // Only this button's colours. The file may have others that weren't there when it was read.
+        // Only this button's or effect's colours. The file may have others that weren't there when it was read.
         Changes all = LoadChanges(editor.Fighter());
         const Changes& own = editor.AllChanges();
-        if (const auto found = own.find(editor.OutfitNumber()); found != own.end()) all[found->first] = found->second;
-        else all.erase(editor.OutfitNumber());
+        if (const auto found = own.find(editor.Row()); found != own.end()) all[found->first] = found->second;
+        else all.erase(editor.Row());
         const bool saved = SaveChanges(editor.Fighter(), all);
-        REXLOG_INFO("[colours] fighter {}, outfit {}: {}", editor.Fighter(), editor.OutfitNumber(), saved ? "saved" : "NOT saved");
+        REXLOG_INFO("[colours] fighter {}, colours {}: {}", editor.Fighter(), editor.Row(), saved ? "saved" : "NOT saved");
         editor.Saved(saved);
         break;
     }
@@ -237,6 +291,22 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
         return;
     }
 
+    // The life bars, only when the player changed them. An old copy must go: the game takes any file that's there.
+    std::filesystem::remove(copies / "zip" / kBarsZip, error);
+    if (const Changes bars = LoadChanges(kLifeBars); bars.contains(0)) {
+        const Bytes zip = ReadFile(game_files / "zip" / kBarsZip);
+        const auto file = lobby::FromZip(zip, kLifeBarFile);
+        const auto painted = file ? PaintLifeBars(*file, bars.at(0)) : std::nullopt;
+        const auto whole = painted ? ReplaceInZip(zip, kLifeBarFile, *painted) : std::nullopt;
+        if (whole) {
+            std::ofstream copy(copies / "zip" / kBarsZip, std::ios::binary);
+            copy.write(reinterpret_cast<const char*>(whole->data()), std::streamsize(whole->size()));
+            copy.close();
+            if (!copy) std::filesystem::remove(copies / "zip" / kBarsZip, error);  // half a file would be worse than none
+        }
+        REXLOG_INFO("[colours] life bars: {}", whole ? "the player's own colours" : "the picture isn't as expected; the normal colours");
+    }
+
     // The same folder again under another name, with the copy on top of it. Mods stay above both.
     constexpr const char* kPlace = "\\Device\\ColourEdit";
     auto layers = runtime.ModOverlayRoots("game");
@@ -258,6 +328,7 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
 #else
 
 bool OnScreenMessage(std::string_view) { return false; }
+std::array<Palette, 2> BuiltInSparks() { return {}; }
 void MountMenuRow(rex::Runtime&, const std::filesystem::path&, const std::filesystem::path&) {}
 
 #endif

@@ -56,11 +56,11 @@ std::string TintName(int tint)
 
 Colour TintSample(int tint) { return ToColour(Full(tint)); }
 
-Colour Tinted(Colour shade, int tint)
+Colour Tinted(Colour shade, int tint, bool glows)
 {
     const double light = Brightness(shade) / 31.0;
     // Dark shades are the colour with less light; the lightest ones go a little towards white.
-    const double strength = std::min(1.0, light * 1.15), white = std::max(0.0, light - 0.75) * 1.2;
+    const double strength = std::min(1.0, light * (glows ? 1.5 : 1.15)), white = glows ? std::pow(std::max(0.0, light - 0.5) * 2, 1.5) : std::max(0.0, light - 0.75) * 1.2;
     Parts parts = Full(tint);
     for (double& part : parts) part = part * strength + (1 - part * strength) * white;
     return ToColour(parts);

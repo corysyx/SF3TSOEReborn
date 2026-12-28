@@ -4,6 +4,8 @@
 //   that the fighter is painted with, and the file's colours are never seen. That's the normal case.
 // The game's own files on disk never change.
 
+// The hit sparks have their colours inside the game's program, a set for each player: 0x8230A170 copies them.
+
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
 #include <algorithm>
@@ -17,10 +19,13 @@
 
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
 #include "colours/colour_screen.h"
 #include "colours/colour_set.h"
+#include "colours/fighters.h"
+#include "online/play_online.h"
 
 namespace {
 
@@ -94,11 +99,26 @@ REX_HOOK_RAW(sub_821E66B0)
     __imp__sub_821E66B0(ctx, base);
     if (!set || pack != 0 || fighter < 1 || fighter >= kFighters) return;
     const Changes changes = LoadChanges(fighter);
+    // The game's message has no room for the effects, so they go by our own link. Also when there are none: that ends the old ones.
+    sf3tsoereborn::online::OfferColours(PackEffects(fighter, changes));
     const auto found = changes.find(outfit);
     if (found == changes.end()) return;
     ApplyFull(found->second, {rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize});
     REXLOG_INFO("[colours] picked fighter {}, outfit {}: {} colours of our own{}", fighter, outfit, found->second.size(),
                 OwnSide(base) ? ", for the other player too" : "");
+}
+
+// What the effects of this fighter have to be changed to, for a player on this side. `other`: played on the other PC.
+Changes EffectsFor(int fighter, bool other)
+{
+    if (other) {
+        if (!ShowsOther()) return {};
+        const auto theirs = UnpackEffects(sf3tsoereborn::online::FriendColours());
+        return theirs && theirs->fighter == fighter ? theirs->changes : Changes{};
+    }
+    Changes changes = LoadChanges(fighter);
+    std::erase_if(changes, [](const auto& each) { return each.first < kFirstEffect; });
+    return changes;
 }
 
 REX_EXTERN(__imp__sub_8230A300);
@@ -110,6 +130,9 @@ REX_HOOK_RAW(sub_8230A300)
     constexpr uint32_t kFighterFileSize = 0xE00;
 
     const auto read = [base](uint32_t at) { return Read(base, at); };
+    constexpr uint32_t kFreedAfter = 11;         // of a block: not 0 when the game gives the memory back as soon as it has copied
+    std::array<uint8_t, kFighterFileSize> as_it_was;
+    uint8_t* put_back = nullptr;
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
     if (uint8_t(ctx.r5.u32) == kFighterFile && (player == 0 || player == 1) && block >= 1) {
         const int fighter = base[kFighterOf + player];
@@ -122,7 +145,8 @@ REX_HOOK_RAW(sub_8230A300)
             // Not base + file: on Windows the last part of the game's memory lies a little further on.
             const std::span<uint8_t> colours{rex::memory::GuestPtr<uint8_t*>(base, file), kFighterFileSize};
             if (!worn.other) {
-                const Changes changes = LoadChanges(fighter);  // each time, so that a change shows in the next fight
+                Changes changes = LoadChanges(fighter);  // each time, so that a change shows in the next fight
+                std::erase_if(changes, [](const auto& each) { return each.first >= kFirstEffect; });
                 Apply(changes, colours);
                 if (const auto found = changes.find(outfit); found != changes.end()) worn.colours = found->second;
             } else if (outfit < kOutfits) {
@@ -137,6 +161,16 @@ REX_HOOK_RAW(sub_8230A300)
                 Apply({{outfit, worn.colours}}, colours);
                 worn.hidden = !shown;
             }
+            // The effects are the same rows for both players, so with the same fighter twice one player's mustn't stay in the file.
+            const Changes effects = EffectsFor(fighter, worn.other);
+            if (!effects.empty()) {
+                if (!base[kBlocks + 12 * uint32_t(block) + kFreedAfter]) {
+                    std::ranges::copy(colours, as_it_was.begin());
+                    put_back = colours.data();
+                }
+                Apply(effects, colours);
+                REXLOG_INFO("[colours] player {}: {} effects changed{}", player + 1, effects.size(), worn.other ? " by the other player" : "");
+            }
             REXLOG_INFO("[colours] player {}: fighter {}, outfit {}, {} colours changed{}", player + 1, fighter, outfit,
                         worn.colours.size(), !worn.other ? "" : worn.hidden ? " by the other player, not shown" : " by the other player");
         }
@@ -145,6 +179,7 @@ REX_HOOK_RAW(sub_8230A300)
         g_worn[size_t(player)] = std::move(worn);
     }
     __imp__sub_8230A300(ctx, base);
+    if (put_back) std::ranges::copy(as_it_was, put_back);
 }
 
 // (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.
@@ -163,6 +198,55 @@ REX_HOOK_RAW(sub_8222D8E8)
     ApplyFull(worn.colours, {rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize});
     if (!worn.colours.empty() && !std::exchange(worn.painted, true))
         REXLOG_INFO("[colours] player {}: {} colours changed in the full set", player + 1, worn.colours.size());
+}
+
+constexpr uint32_t kSparks = 0x820FF1C8;  // two sets of 64, big end first
+
+std::array<std::array<Colour, kColours>, 2> sf3tsoereborn::colours::BuiltInSparks()
+{
+    std::array<std::array<Colour, kColours>, 2> sparks{};
+    uint8_t* const base = rex::system::kernel_state()->memory()->virtual_membase();
+    for (size_t i = 0; i < 2 * size_t(kColours); ++i)
+        sparks[i / kColours][i % kColours] = FromGame(uint16_t(base[kSparks + 2 * i] << 8 | base[kSparks + 2 * i + 1]));
+    return sparks;
+}
+
+// Puts the sparks' colours into the table, in row 7 and row 15 of each player, and gives them to the graphics card.
+REX_EXTERN(__imp__sub_8230A170);
+REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
+REX_EXTERN(sub_8230B140);  // (first colour, 64 colours) for what's drawn in another way
+REX_EXTERN(sub_8230B4E0);  // sends those
+REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table
+
+REX_HOOK_RAW(sub_8230A170)
+{
+    constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80, kRowsEach = 16, kOther = 0x200;
+    __imp__sub_8230A170(ctx, base);
+    const Changes changes = LoadChanges(kHitSparks);
+    for (uint32_t player = 0; player < 2; ++player) {
+        const auto found = changes.find(int(player));
+        if (found == changes.end()) continue;
+        const uint32_t first = kRowsEach * player + 7, second = first + 8;
+        for (const auto& [number, colour] : found->second) {
+            ctx.r3.u64 = ToGame(colour);
+            sub_8230B1B0(ctx, base);
+            const uint32_t value = ctx.r3.u32;
+            for (const uint32_t row : {first, second}) {
+                const uint32_t at = kTable + row * kRowSize + 2 * uint32_t(number);
+                base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value);
+            }
+        }
+        ctx.r3.u64 = kColours + kOther * player;
+        ctx.r4.u64 = kTable + second * kRowSize;
+        sub_8230B140(ctx, base);
+        sub_8230B4E0(ctx, base);
+        for (const uint32_t row : {first, second}) {
+            ctx.r3.u64 = row;
+            ctx.r4.u64 = 1;
+            sub_8230B5A0(ctx, base);
+        }
+        REXLOG_INFO("[colours] hit sparks of player {}: {} colours changed", player + 1, found->second.size());
+    }
 }
 
 #endif

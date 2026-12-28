@@ -135,4 +135,21 @@ std::optional<Picture> ReadPicture(File file, size_t number)
     return picture;
 }
 
+Picture Stack(std::span<const Picture> pictures)
+{
+    constexpr int kGap = 8;
+    Picture all;
+    for (const Picture& each : pictures) all.width = std::max(all.width, each.width);
+    for (const Picture& each : pictures) {
+        const int left = (all.width - each.width) / 2, top = all.height ? all.height + kGap : 0;
+        for (Picture::Run run : each.runs) {
+            run.x = uint16_t(run.x + left), run.y = uint16_t(run.y + top);
+            all.runs.push_back(run);
+        }
+        for (size_t i = 0; i < all.dots.size(); ++i) all.dots[i] += each.dots[i];
+        all.height = top + each.height;
+    }
+    return all;
+}
+
 }  // namespace sf3tsoereborn::colours

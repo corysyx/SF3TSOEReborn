@@ -32,6 +32,7 @@ struct Packet {
     kPong,
     kBye,  // I'm leaving
     kSessionSeen,  // 4 bytes: the checksum of the last kSession that arrived
+    kColours,      // the sender's own colours for effects, only for show (colours/colour_set.h). Builds without it drop it
   } type;
   std::span<const uint8_t> body;
 };

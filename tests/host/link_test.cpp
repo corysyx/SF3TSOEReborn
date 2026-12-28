@@ -153,6 +153,12 @@ void PlayAndComeBack() {
   CHECK(one.link.Status().peer == CopyIdentity(2) && two.link.Status().peer == CopyIdentity(1));
   CHECK(Until([&] { return two.link.PeerSession() == "session of one"; }));
   CHECK(one.link.PeerSession().empty());
+  // The effect colours, both ways, before and after connecting; later ones too
+  one.link.SetColours("red");
+  two.link.SetColours("blue");
+  CHECK(Until([&] { return two.link.PeerColours() == "red" && one.link.PeerColours() == "blue"; }));
+  one.link.SetColours("green");
+  CHECK(Until([&] { return two.link.PeerColours() == "green"; }));
   one.link.SetSession("full");
   CHECK(Until([&] { return two.link.PeerSession() == "full"; }, 200ms));  // changes go at once
 

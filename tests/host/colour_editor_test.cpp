@@ -4,6 +4,8 @@
 #include <string>
 
 #include "colours/colour_editor.h"
+#include "colours/effects.h"
+#include "colours/life_bars.h"
 #include "colours/menu_row.h"
 #include "colours/tints.h"
 
@@ -16,15 +18,20 @@ static int failed = 0;
 static FighterFiles Files()
 {
     FighterFiles files;
-    for (auto& palette : files.original)
-        for (int i = 1; i < kColours; ++i) palette[size_t(i)] = {uint8_t(31 - i % 16), uint8_t(31 - i % 16), uint8_t(31 - i % 16)};
+    for (const int row : {0, 1, 2, 3, 4, 5, 6, 20}) {
+        Look look{row, "", "", {}, nullptr, true};
+        for (int i = 1; i < kColours; ++i) look.original[size_t(i)] = {uint8_t(31 - i % 16), uint8_t(31 - i % 16), uint8_t(31 - i % 16)};
+        files.looks.push_back(std::move(look));
+    }
+    files.looks.back().original[1] = {31, 31, 31};
     files.changes[1][5] = {1, 2, 3};
+    files.changes[20][5] = {1, 2, 3};
     return files;
 }
 
 int main()
 {
-    const auto parts = FindParts(Files().original[0]);
+    const auto parts = FindParts(Files().looks[0].original);
     CHECK(parts.size() == 4 && parts[0].first == 1 && parts[0].last == 15 && parts[3].last == 63);
     for (int fighter : {2, 11, 12, 14}) {  // by hand: all boxes, each once
         int next = 1;
@@ -118,6 +125,31 @@ int main()
     CHECK(Tinted({31, 0, 0}, 48).red == Tinted({31, 0, 0}, 48).green && TintName(48) == "WHITE");
     CHECK(Brightness(Tinted({31, 31, 31}, 58)) < 14 && TintName(58) == "BLACK");
 
+    // Effects come after the buttons, start on the part that shows, and stay white in the middle.
+    Editor h(2);
+    FighterFiles files = Files();
+    auto shown = std::make_shared<Picture>();
+    shown->dots[40] = 9;
+    files.looks.back().picture = shown;
+    files.looks.back().stands = false;
+    files.looks.back().glows = true;
+    h.Loaded(files);
+    h.Press(P::kLeft, 0);
+    CHECK(h.Row() == 20 && h.Current().IsEffect() && h.HasOwn() && h.Own()[5] == (Colour{1, 2, 3}));
+    h.Press(P::kA, 0);
+    CHECK(h.Selected().first <= 40 && h.Selected().last >= 40);
+    CHECK(Tinted({31, 31, 31}, 24, true) == (Colour{31, 31, 31}) && Tinted({31, 31, 31}, 24) != (Colour{31, 31, 31}));
+    h.Press(P::kB, 0);
+    h.Loaded(Files());
+    CHECK(h.Row() == 0);  // another fighter has other effects
+    for (int fighter = kFirstFighter; fighter < kFighters; ++fighter) {
+        std::vector<int> rows;
+        for (const Effect& effect : EffectsOf(fighter)) rows.push_back(effect.row);
+        CHECK(rows.size() >= 2 && rows.size() <= 6 && std::ranges::all_of(rows, [](int row) { return row >= kFirstEffect && row < kEndEffects; }));
+        std::ranges::sort(rows);
+        CHECK(std::ranges::adjacent_find(rows) == rows.end());
+    }
+
     // The switch for the other player's colours
     Editor g(2, false);
     g.Loaded(Files());
@@ -156,6 +188,32 @@ int main()
         for (int k = 0; k < 3; ++k) seed = seed * 1103515245 + 12345, broken[(seed >> 8) % broken.size()] = uint8_t(seed >> 20);
         (void)ReadPicture(broken, 0);
     }
+
+    // The life bars' picture: made up here, all in grey, with one solid colour for each bar.
+    std::vector<uint8_t> bars(128 + 1232 * 1280);
+    const std::string head = "DDS ", kind = "DXT5";
+    std::ranges::copy(head, bars.begin());
+    bars[13] = 5, bars[16] = 0xD0, bars[17] = 4;
+    std::ranges::copy(kind, bars.begin() + 84);
+    for (size_t at = 128; at < bars.size(); at += 16) bars[at] = bars[at + 1] = 255, bars[at + 8] = bars[at + 10] = 0x10, bars[at + 9] = bars[at + 11] = 0x84;
+    const auto read = ReadLifeBars(bars);
+    CHECK(read && read->colours[1] == (Colour{16, 16, 16}) && read->picture.dots[1] > 0 && read->picture.width > 100);
+    CHECK(PaintLifeBars(bars, {}) == bars);
+    std::map<int, Colour> red;
+    for (int i = 1; i <= kBarShades; ++i) red[i] = {31, 0, 0};
+    const auto painted = PaintLifeBars(bars, red);
+    const auto after = painted ? ReadLifeBars(*painted) : std::nullopt;
+    CHECK(after && after->colours[1] == (Colour{31, 0, 0}) && after->colours[1 + kBarShades] == (Colour{16, 16, 16}));
+    CHECK(!ReadLifeBars(std::span(bars).first(bars.size() - 1)) && !PaintLifeBars({}, red));
+    const Picture two[] = {*picture, *picture};
+    CHECK(Stack(two).height == 24 && Stack(two).dots[5] == 126);
+
+    // After the fighters come the hit sparks and the life bars, and then it starts over.
+    Editor last(kLifeBars);
+    last.Loaded(Files());
+    CHECK(last.Press(P::kX, 0) == Editor::Wish::kNothing);
+    CHECK(last.Press(P::kDown, 0) == Editor::Wish::kLoad && last.Fighter() == kFirstFighter);
+    CHECK(last.Press(P::kUp, 0) == Editor::Wish::kLoad && last.Fighter() == kLifeBars);
 
     // A small Flash file with a menu like the game's: a list, then init(), pop, end.
     const std::string list = "mmArrXBOX", init = "init";
