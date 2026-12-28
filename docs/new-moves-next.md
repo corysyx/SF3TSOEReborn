@@ -4,8 +4,8 @@ Written on 2026-12-28 by Track B for whoever goes on, now Track A. How everythin
 
 ## Where it stands
 
-Branch `new-moves` has `online` in it, plus the moves of the others and Akuma's two air Hadokens, with `kOnlineVersion` 22. **Dee hasn't tried it in the real game yet.** Checked so far only in an
-emulator and with `tests/host`. He gets it with `Get New Moves Test`. It goes into `online` when he has tried it and says so.
+Everything built so far (the moves of the others, Akuma's two air Hadokens) is in `online` since version 23, merged by Track A as Cory asked. **Nobody has tried it in the real game yet**, only the
+emulator and `tests/host` have. `new-moves` is `online` with these notes on top.
 
 To look at first when he does: the dive kick's three poses, Ken's Ryuubikyaku, Dragon Smash and Tornado and Sean's Tatsumaki (all redrawn on his PC), the Dive Flip's four ends, each hitting and
 blocked, online too, with both PCs on this version. If it crashes: the last lines of the newest file in the logs folder.
