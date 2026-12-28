@@ -22,7 +22,7 @@ inline constexpr Effect kEffects[] = {
     {8, 20, "HEALING", false, 612}, {8, 19, "MUSIC", false, 873},
     {9, 19, "ORB 1", false, 1300}, {9, 21, "ORB 2", false, 1320},
     {11, 20, "HADOKEN", true, 6}, {11, 21, "FIRE", false, 996}, {11, 19, "SUPER FIREBALL", true, 9},
-    {12, 20, "SUPER FIREBALL", true, 6},
+    {12, 20, "SUPER FIREBALL", true, 58},
     {13, 21, "FIRE", false, 1302}, {13, 20, "SUIT", false, 1218}, {13, 19, "WITHOUT THE SUIT", false, 1251},
     {14, 21, "FIREBALLS", true, 30}, {14, 19, "SUPER FIREBALL", true, 9}, {14, 20, "DEMON LIGHT", false, 1106},
     {15, 20, "KIKOKEN", true, 79}, {15, 19, "SUPER KIKOKEN", false, 1554},
