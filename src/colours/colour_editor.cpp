@@ -83,14 +83,30 @@ void Editor::Loaded(FighterFiles files)
 void Editor::TakeLook()
 {
     // A button's parts are the same for all of them, so that a part keeps its place.
-    parts_ = !Current().parts.empty()                            ? Current().parts
-             : Current().IsEffect() || fighter_ >= kFighters ? FindParts(Original())
+    const Look& look = Current();
+    parts_ = !look.parts.empty()                            ? look.parts
+             : look.IsEffect() || fighter_ >= kFighters ? FindParts(Original())
                                                                : FindParts(files_.looks[0].original, fighter_);
+    std::erase_if(parts_, [&](const Part& part) {
+        for (int i = part.first; i <= part.last; ++i)
+            if (look.Has(i)) return false;
+        return true;
+    });
+    for (Part& part : parts_) {  // without the ends that it doesn't have
+        while (!look.Has(part.first)) ++part.first;
+        while (!look.Has(part.last)) --part.last;
+    }
     own_ = Original();
     if (const auto found = files_.changes.find(Row()); found != files_.changes.end())
         for (const auto& [number, colour] : found->second) own_[size_t(number)] = colour;
     saved_ = own_;
     before_.clear();
+}
+
+bool Editor::HasOwn(const Look& look) const
+{
+    const auto found = files_.changes.find(look.row);
+    return found != files_.changes.end() && std::ranges::any_of(found->second, [&](const auto& each) { return look.Has(each.first); });
 }
 
 Part Editor::Selected() const
@@ -162,6 +178,12 @@ void Editor::MoveBox(uint32_t buttons)
         box_ = parts_[size_t(at)].first;
         return;
     }
+    if (Current().only_shown) {  // few boxes: just the next one
+        const int step = buttons & (Presses::kRight | Presses::kDown) ? 1 : kColours - 1;
+        do box_ = (box_ + step) % kColours;
+        while (!Current().Has(box_));
+        return;
+    }
     int row = box_ / kColumns, column = box_ % kColumns;
     if (buttons & Presses::kUp) row = (row + 3) % 4;
     if (buttons & Presses::kDown) row = (row + 1) % 4;
@@ -209,6 +231,15 @@ Editor::Wish Editor::Save()
     std::map<int, Colour> changed;
     for (int i = 1; i < kColours; ++i)
         if (own_[size_t(i)] != Original()[size_t(i)]) changed[i] = own_[size_t(i)];
+    if (const int also = Current().also; also >= 0) {
+        auto& other = files_.changes[also];
+        for (int i = 1; i < kColours; ++i) {
+            if (!Current().Has(i)) continue;
+            if (changed.contains(i)) other[i] = changed[i];
+            else other.erase(i);
+        }
+        if (other.empty()) files_.changes.erase(also);
+    }
     if (changed.empty()) files_.changes.erase(Row());
     else files_.changes[Row()] = std::move(changed);
     return Wish::kSave;

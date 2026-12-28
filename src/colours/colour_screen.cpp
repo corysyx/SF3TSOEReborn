@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <memory>
 #include <optional>
@@ -70,20 +71,48 @@ constexpr const char* kBarsZip = "hirez.wad.zip";
 
 std::filesystem::path ShowPath() { return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "hide-other-player.txt"; }
 
+// The pictures of an effect as one, or nothing when they can't all be read.
+std::shared_ptr<const Picture> Together(const std::vector<Shown>& pictures, const std::map<PictureFile, Bytes>& in)
+{
+    std::vector<Picture> all;
+    for (const Shown& shown : pictures) {
+        auto read = ReadPicture(in.at(shown.file), size_t(shown.picture));
+        if (!read) return nullptr;
+        all.push_back(std::move(*read));
+    }
+    return std::make_shared<const Picture>(Stack(all));
+}
+
+Palette Row(const Bytes& colours, int row)
+{
+    Palette palette{};
+    for (size_t i = 0; i < kColours; ++i) {
+        const size_t at = 2 * (size_t(row) * kColours + i);
+        if (at + 2 <= colours.size()) palette[i] = FromGame(uint16_t(colours[at] | colours[at + 1] << 8));
+    }
+    return palette;
+}
+
 FighterFiles LoadHitSparks(const std::filesystem::path& game_files)
 {
+    using enum PictureFile;
     FighterFiles files;
-    const Bytes effects = ReadFile(game_files / "Effect" / "ef06.bin");
-    std::vector<Picture> shown;
-    for (const size_t number : {1245, 1275, 1267})  // a hit, a parry's flash and a ring: together they have every colour in use
-        if (auto picture = ReadPicture(effects, number)) shown.push_back(std::move(*picture));
-    const auto picture = shown.empty() ? nullptr : std::make_shared<const Picture>(Stack(shown));
+    const std::map<PictureFile, Bytes> in{{kSparks, ReadFile(game_files / "Effect" / "ef06.bin")}, {kOwn, ReadFile(game_files / "Player" / "pl07.bin")}};
+    const auto add = [&](int row, std::string what, const Palette& colours, const std::vector<Shown>& pictures) {
+        auto shown = Together(pictures, in);
+        if (shown) files.looks.push_back({row, "", std::move(what), colours, std::move(shown), false, true, {}, -1, true});
+        else REXLOG_WARN("[colours] no picture for {}", what);
+    };
     const auto built_in = BuiltInSparks();
     for (int player = 0; player < 2; ++player) {
-        Look look{player, "", player ? "PLAYER 2'S HITS" : "PLAYER 1'S HITS", built_in[size_t(player)], picture, false, true, {}};
-        look.parts = {{1, 8}, {9, 15}, {16, 23}, {24, 32}, {33, 39}, {40, 47}, {48, 55}, {56, 63}};
-        files.looks.push_back(std::move(look));
+        const std::string whose = player ? "PLAYER 2  " : "PLAYER 1  ";
+        const Palette& colours = built_in[size_t(player)];
+        add(player, whose + "HITS", colours, {{kSparks, 1245}, {kSparks, 1166}});
+        add(player, whose + "FLASH", colours, {{kSparks, 1275}, {kSparks, 1257}});
+        add(player, whose + "RINGS", colours, {{kSparks, 1267}, {kSparks, 1265}});
+        add(player, whose + "IBUKI'S KUNAI", colours, {{kOwn, 1329}, {kOwn, 1601}, {kOwn, 790}});
     }
+    add(kFirstShared, "BLOCKS", Row(ReadFile(game_files / "Colors" / "default.bin"), 0), {{kSparks, 530}, {kSparks, 502}});
     files.changes = LoadChanges(kHitSparks);
     return files;
 }
@@ -94,7 +123,7 @@ FighterFiles LoadLifeBars(const std::filesystem::path& game_files)
     const auto file = lobby::FromZip(ReadFile(game_files / "zip" / kBarsZip), kLifeBarFile);
     const auto bars = file ? ReadLifeBars(*file) : std::nullopt;
     if (!bars) REXLOG_WARN("[colours] the life bars' picture isn't as expected");
-    Look look{0, "", "ALL", bars ? bars->colours : Palette{}, bars ? std::make_shared<const Picture>(bars->picture) : nullptr, false, false, {}};
+    Look look{0, "", "ALL", bars ? bars->colours : Palette{}, bars ? std::make_shared<const Picture>(bars->picture) : nullptr, false, false, {}, -1, false};
     for (int part = 0; part < int(kBarParts.size()); ++part) look.parts.push_back({1 + part * kBarShades, (part + 1) * kBarShades, kBarParts[size_t(part)]});
     files.looks.push_back(std::move(look));
     files.changes = LoadChanges(kLifeBars);
@@ -109,32 +138,21 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
     char name[16];
     FighterFiles files;
     std::snprintf(name, sizeof(name), "pl%02d.bin", who.file);
-    const Bytes own = ReadFile(game_files / "Player" / name);
-    const auto picture = [](const Bytes& file, int number) -> std::shared_ptr<const Picture> {
-        auto read = ReadPicture(file, size_t(number));
-        return read ? std::make_shared<const Picture>(std::move(*read)) : nullptr;
-    };
-    const auto pose = picture(own, who.pose);
+    std::map<PictureFile, Bytes> in{{PictureFile::kOwn, ReadFile(game_files / "Player" / name)},
+                                    {PictureFile::kProjectiles, ReadFile(game_files / "Effect" / "ef07_A.bin")}};
+    const auto pose = Together({{PictureFile::kOwn, who.pose}}, in);
     if (!pose) REXLOG_WARN("[colours] no picture in {}", name);
 
     std::snprintf(name, sizeof(name), "pl%02dpl.bin", who.file);
-    const Bytes colours = ReadFile(game_files / "Colors" / name);
+    const Bytes colours = ReadFile(game_files / "Colors" / name), shared = ReadFile(game_files / "Colors" / "default.bin");
     if (colours.size() < size_t(kEndEffects) * kColours * 2) REXLOG_WARN("[colours] no colours in {}", name);
-    const auto add = [&](int row, std::string button, std::string what, std::shared_ptr<const Picture> shown, bool stands) {
-        Look look{row, std::move(button), std::move(what), {}, std::move(shown), stands, row >= kFirstEffect, {}};
-        for (size_t i = 0; i < kColours; ++i) {
-            const size_t at = 2 * (size_t(row) * kColours + i);
-            if (at + 2 <= colours.size()) look.original[i] = FromGame(uint16_t(colours[at] | colours[at + 1] << 8));
-        }
-        files.looks.push_back(std::move(look));
-    };
     for (int outfit = 0; outfit < int(kPicked.size()); ++outfit)
-        add(outfit, kPicked[size_t(outfit)].button, kPicked[size_t(outfit)].what, pose, true);
-    const Bytes projectiles = ReadFile(game_files / "Effect" / "ef07_A.bin");
+        files.looks.push_back({outfit, kPicked[size_t(outfit)].button, kPicked[size_t(outfit)].what, Row(colours, outfit), pose, true, false, {}, -1, false});
     for (const Effect& effect : EffectsOf(fighter)) {
-        const bool posing = !effect.projectile && effect.picture == who.pose;
-        auto shown = posing ? pose : picture(effect.projectile ? projectiles : own, effect.picture);
-        if (shown) add(effect.row, "", effect.name, std::move(shown), posing);
+        const bool flash = effect.pictures.size() == 1 && effect.pictures[0].picture == who.pose;
+        auto shown = flash ? pose : Together(effect.pictures, in);
+        const Palette original = effect.row >= kFirstShared ? Row(shared, effect.row - kFirstShared) : Row(colours, effect.row);
+        if (shown) files.looks.push_back({effect.row, "", effect.name, original, std::move(shown), flash, true, {}, effect.also, !flash});
         else REXLOG_WARN("[colours] no picture for {}", effect.name);
     }
     files.changes = LoadChanges(fighter);
@@ -218,8 +236,11 @@ bool TakePad(const lobby::Pad& pad)
         // Only this button's or effect's colours. The file may have others that weren't there when it was read.
         Changes all = LoadChanges(editor.Fighter());
         const Changes& own = editor.AllChanges();
-        if (const auto found = own.find(editor.Row()); found != own.end()) all[found->first] = found->second;
-        else all.erase(editor.Row());
+        for (const int row : {editor.Row(), editor.Current().also}) {
+            if (row < 0) continue;
+            if (const auto found = own.find(row); found != own.end()) all[row] = found->second;
+            else all.erase(row);
+        }
         const bool saved = SaveChanges(editor.Fighter(), all);
         REXLOG_INFO("[colours] fighter {}, colours {}: {}", editor.Fighter(), editor.Row(), saved ? "saved" : "NOT saved");
         editor.Saved(saved);

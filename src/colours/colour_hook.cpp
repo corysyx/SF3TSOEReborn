@@ -121,6 +121,56 @@ Changes EffectsFor(int fighter, bool other)
     return changes;
 }
 
+// The table of two-byte colours in use, and what the game does with it.
+REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
+REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table to the graphics card
+constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80;
+
+// Changes a row of the table. Other steps of the game may follow, so only call it when a hooked function is done.
+void ChangeRow(PPCContext& ctx, uint8_t* base, uint32_t row, const std::map<int, Colour>& colours)
+{
+    for (const auto& [number, colour] : colours) {
+        ctx.r3.u64 = ToGame(colour);
+        sub_8230B1B0(ctx, base);
+        const uint32_t value = ctx.r3.u32, at = kTable + row * kRowSize + 2 * uint32_t(number);
+        base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value);
+    }
+}
+void SendRow(PPCContext& ctx, uint8_t* base, uint32_t row)
+{
+    ctx.r3.u64 = row;
+    ctx.r4.u64 = 1;
+    sub_8230B5A0(ctx, base);
+}
+
+// Rows from 32 on come from default.bin and are shared: the junk that Oro throws, Urien's sphere, the marks of a block. They stay from
+// one fight to the next, so the original ones are kept here and put back when nobody wants them changed any more.
+struct SharedRows {
+    std::array<Changes, 2> players;
+    std::map<int, std::array<uint8_t, kRowSize>> originals;
+};
+SharedRows g_shared;  // only the game's own thread uses it
+
+void PaintShared(PPCContext& ctx, uint8_t* base)
+{
+    Changes wanted;
+    for (const Changes& each : {g_shared.players[0], g_shared.players[1], LoadChanges(kHitSparks)})
+        for (const auto& [row, colours] : each)
+            if (row >= kFirstShared && row < kEndShared) wanted.try_emplace(row, colours);  // player 1 goes first
+    for (const auto& [row, original] : g_shared.originals) {
+        std::ranges::copy(original, base + kTable + uint32_t(row) * kRowSize);
+        if (!wanted.contains(row)) SendRow(ctx, base, uint32_t(row));
+    }
+    std::erase_if(g_shared.originals, [&](const auto& each) { return !wanted.contains(each.first); });
+    for (const auto& [row, colours] : wanted) {
+        const auto [kept, fresh] = g_shared.originals.try_emplace(row);
+        if (fresh) std::copy_n(base + kTable + uint32_t(row) * kRowSize, kRowSize, kept->second.begin());
+        ChangeRow(ctx, base, uint32_t(row), colours);
+        SendRow(ctx, base, uint32_t(row));
+    }
+    if (!wanted.empty()) REXLOG_INFO("[colours] {} shared effects changed", wanted.size());
+}
+
 REX_EXTERN(__imp__sub_8230A300);
 // (player 0 or 1, memory block, what kind of colours, a place)
 REX_HOOK_RAW(sub_8230A300)
@@ -134,12 +184,15 @@ REX_HOOK_RAW(sub_8230A300)
     std::array<uint8_t, kFighterFileSize> as_it_was;
     uint8_t* put_back = nullptr;
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
-    if (uint8_t(ctx.r5.u32) == kFighterFile && (player == 0 || player == 1) && block >= 1) {
+    const uint8_t kind = uint8_t(ctx.r5.u32);
+    const bool shared = kind == 2 && uint16_t(ctx.r6.u32) == kFirstShared;  // default.bin, all of it
+    if (kind == kFighterFile && (player == 0 || player == 1) && block >= 1) {
         const int fighter = base[kFighterOf + player];
         const uint32_t file = read(kBlocks + 12 * uint32_t(block)), size = read(kBlocks + 12 * uint32_t(block) + 4);
         const int outfit = base[kOutfitOf + player];
         const auto own = OwnSide(base);
         Worn worn{fighter, outfit, {}, own && *own != uint32_t(player), false, false};
+        g_shared.players[size_t(player)].clear();
         // Gill (0) is left out for now: his file is laid out differently.
         if (fighter > 0 && fighter < kFighters && file && size >= kFighterFileSize) {
             // Not base + file: on Windows the last part of the game's memory lies a little further on.
@@ -169,6 +222,7 @@ REX_HOOK_RAW(sub_8230A300)
                     put_back = colours.data();
                 }
                 Apply(effects, colours);
+                g_shared.players[size_t(player)] = effects;
                 REXLOG_INFO("[colours] player {}: {} effects changed{}", player + 1, effects.size(), worn.other ? " by the other player" : "");
             }
             REXLOG_INFO("[colours] player {}: fighter {}, outfit {}, {} colours changed{}", player + 1, fighter, outfit,
@@ -180,6 +234,8 @@ REX_HOOK_RAW(sub_8230A300)
     }
     __imp__sub_8230A300(ctx, base);
     if (put_back) std::ranges::copy(as_it_was, put_back);
+    if (shared) g_shared.originals.clear();  // they're fresh
+    if (shared || kind == kFighterFile) PaintShared(ctx, base);
 }
 
 // (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.
@@ -213,38 +269,24 @@ std::array<std::array<Colour, kColours>, 2> sf3tsoereborn::colours::BuiltInSpark
 
 // Puts the sparks' colours into the table, in row 7 and row 15 of each player, and gives them to the graphics card.
 REX_EXTERN(__imp__sub_8230A170);
-REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
 REX_EXTERN(sub_8230B140);  // (first colour, 64 colours) for what's drawn in another way
 REX_EXTERN(sub_8230B4E0);  // sends those
-REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table
 
 REX_HOOK_RAW(sub_8230A170)
 {
-    constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80, kRowsEach = 16, kOther = 0x200;
+    constexpr uint32_t kRowsEach = 16, kOther = 0x200;
     __imp__sub_8230A170(ctx, base);
     const Changes changes = LoadChanges(kHitSparks);
     for (uint32_t player = 0; player < 2; ++player) {
         const auto found = changes.find(int(player));
         if (found == changes.end()) continue;
         const uint32_t first = kRowsEach * player + 7, second = first + 8;
-        for (const auto& [number, colour] : found->second) {
-            ctx.r3.u64 = ToGame(colour);
-            sub_8230B1B0(ctx, base);
-            const uint32_t value = ctx.r3.u32;
-            for (const uint32_t row : {first, second}) {
-                const uint32_t at = kTable + row * kRowSize + 2 * uint32_t(number);
-                base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value);
-            }
-        }
+        for (const uint32_t row : {first, second}) ChangeRow(ctx, base, row, found->second);
         ctx.r3.u64 = kColours + kOther * player;
         ctx.r4.u64 = kTable + second * kRowSize;
         sub_8230B140(ctx, base);
         sub_8230B4E0(ctx, base);
-        for (const uint32_t row : {first, second}) {
-            ctx.r3.u64 = row;
-            ctx.r4.u64 = 1;
-            sub_8230B5A0(ctx, base);
-        }
+        for (const uint32_t row : {first, second}) SendRow(ctx, base, row);
         REXLOG_INFO("[colours] hit sparks of player {}: {} colours changed", player + 1, found->second.size());
     }
 }
