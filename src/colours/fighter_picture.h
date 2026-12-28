@@ -29,6 +29,10 @@ void NoSkinOnBelt(Changes& ryus);
 std::optional<std::vector<uint8_t>> WithOwnBelt(std::span<const uint8_t> file);
 // Turned around the point where the game has it, so that what flies level to the left flies down by this many degrees (up when negative).
 Picture Turned(const Picture& picture, double degrees);
+// The air Hadoken of Ryu and Ken (moves/new_moves.h) is drawn with the pictures of their heavy punch in a jump. These have Akuma's open hand
+// instead of the fist, in their own colours: the four use the same numbers for skin and gloves. Their file and his; nothing for another picture.
+inline constexpr int kFirstOpenHand = 581, kLastOpenHand = 582;
+std::optional<Picture> WithOpenHand(std::span<const uint8_t> file, std::span<const uint8_t> akumas, int number);
 // Pictures of our own in the game's format, in two parts as it wants them. The numbers of the first picture and the first square are ours
 // to choose: the parts are for a place in memory that begins that many numbers earlier. `row` is what they add to their row of colours.
 struct PictureParts { std::vector<uint8_t> pictures, squares; };

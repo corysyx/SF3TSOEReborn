@@ -323,6 +323,58 @@ Picture Turned(const Picture& picture, double degrees)
     return out;
 }
 
+std::optional<Picture> WithOpenHand(File file, File akumas, int number)
+{
+    // All in dots from the point where the game has the fighter: how far in front of him, and how far down (above is negative).
+    struct Place { int akumas, from, top, bottom, fist, hand, forward, down; };
+    constexpr Place kPlaces[] = {{771, 52, -70, -50, 59, 46, 8, 1}, {772, 30, -80, -60, 36, 44, -13, -5}};
+    if (number < kFirstOpenHand || number > kLastOpenHand) return {};
+    const Place& place = kPlaces[number - kFirstOpenHand];
+    const auto own = ReadPicture(file, size_t(number)), other = ReadPicture(akumas, size_t(place.akumas));
+    if (!own || !other) return {};
+
+    constexpr int kSide = 400, kMiddle = 200, kSkin = 34, kGlove = 54, kBand = 7;  // kBand: how wide the glove is before the hand begins
+    std::vector<uint8_t> dots(size_t(kSide) * kSide);
+    const auto at = [&](int forward, int down) -> uint8_t& { return dots[size_t(std::clamp(down + kMiddle, 0, kSide - 1) * kSide + std::clamp(kMiddle - 1 - forward, 0, kSide - 1))]; };
+    const auto each = [](const Picture& picture, const auto& use) {  // the pictures look to the left
+        for (const Picture::Run& run : picture.runs)
+            for (int x = run.x; x < run.x + run.width; ++x) use(-1 - (picture.left + x), picture.top + run.y, run.colour);
+    };
+    each(*own, [&](int forward, int down, uint8_t colour) {
+        const bool fist = forward >= place.from && down >= place.top && down < place.bottom && (colour >= kGlove || forward >= place.fist);
+        if (!fist) at(forward, down) = colour;
+    });
+    each(*other, [&](int forward, int down, uint8_t colour) {
+        if (forward < place.hand || down < -80 || down >= -50 || colour < kSkin || (colour < kGlove && forward < place.hand + kBand)) return;
+        switch (colour) {  // shades that only he has
+        case 40: case 46: case 47: colour = 39; break;
+        case 54: case 55: colour = 56; break;
+        case 58: colour = 59; break;
+        default: break;
+        }
+        at(forward + place.forward, down + place.down) = colour;
+    });
+
+    int left = kSide, right = -1, top = kSide, bottom = -1;
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x)
+            if (dots[size_t(y * kSide + x)]) left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+    if (right < 0) return {};
+    Picture out;
+    out.width = right - left + 1, out.height = bottom - top + 1, out.left = left - kMiddle, out.top = top - kMiddle;
+    for (int y = top; y <= bottom; ++y) {
+        for (int x = left; x <= right;) {
+            const uint8_t colour = dots[size_t(y * kSide + x)];
+            const int start = x;
+            while (x <= right && dots[size_t(y * kSide + x)] == colour) ++x;
+            if (!colour) continue;
+            out.runs.push_back({uint16_t(start - left), uint16_t(y - top), uint16_t(x - start), colour});
+            out.dots[colour] += uint32_t(x - start);
+        }
+    }
+    return out;
+}
+
 PictureParts MakePictures(std::span<const Picture> pictures, uint32_t first_picture, uint32_t first_square, uint32_t row)
 {
     constexpr int kSide = 32;

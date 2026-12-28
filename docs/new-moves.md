@@ -30,6 +30,10 @@ an unused number there.
 The colours are in `src/colours/projectile_hook.cpp` (`PrepareNewThrown`): Sean's file has black where the others have the blue of the
 Hadoken, and nobody else has Akuma's pictures, so both get rows of their own, for each player two of the free ones.
 
+The pictures for the air throw are those of the heavy punch in a jump, but with Akuma's open hand for the fist (`WithOpenHand` in
+`src/colours/fighter_picture.cpp`). They're made from the player's own files as a fight loads and lent to the game only while it draws the
+move, so the punch keeps its fist. Skin and gloves have the same colour numbers in all three files, so the hand follows every outfit.
+
 ## Checked
 
 The game's own code in an emulator, frame by frame: Sean's four against Ken's, the air ones of Ryu and Ken against Akuma's (states, timing,

@@ -26,6 +26,7 @@
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectiles.h"
+#include "moves/new_moves_hook.h"
 
 REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
 REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table to the graphics card
@@ -122,6 +123,20 @@ uint32_t Lend(uint8_t* base, const std::vector<uint8_t>& bytes)
     return at;
 }
 
+// Pictures of our own, with numbers for them.
+std::optional<Turn> LendPictures(uint8_t* base, const std::vector<Picture>& pictures, uint32_t row)
+{
+    if (pictures.empty() || g_next_turned + int(pictures.size()) - 1 > kLastTurned) return {};
+    const PictureParts parts = MakePictures(pictures, uint32_t(g_next_turned), g_next_square, row);
+    const uint32_t at = Lend(base, parts.pictures), squares = at ? Lend(base, parts.squares) : 0;
+    if (!squares) return {};
+    // Where the lists would begin if ours weren't the first in them.
+    const Turn turn{at - 4 * uint32_t(g_next_turned), squares - 4 * g_next_square, g_next_turned};
+    g_next_turned += int(pictures.size());
+    for (const Picture& picture : pictures) g_next_square += uint32_t((picture.width + 31) / 32 * ((picture.height + 31) / 32));  // at most
+    return turn;
+}
+
 // Made once, when a fighter first needs them. Nothing: he's drawn with the ones that there are.
 const Turn* TurnedPictures(uint8_t* base, int thrown, int which)
 {
@@ -139,15 +154,8 @@ const Turn* TurnedPictures(uint8_t* base, int thrown, int which)
         if (!picture) return nullptr;
         pictures.push_back(Turned(*picture, degrees));
     }
-    if (g_next_turned + int(pictures.size()) - 1 > kLastTurned) return nullptr;
-    const PictureParts parts = MakePictures(pictures, uint32_t(g_next_turned), g_next_square, RowOf(file, size_t(look.first)));
-    const uint32_t at = Lend(base, parts.pictures), squares = at ? Lend(base, parts.squares) : 0;
-    if (!squares) return nullptr;
-    // Where the lists would begin if ours weren't the first in them.
-    const Turn turn{at - 4 * uint32_t(g_next_turned), squares - 4 * g_next_square, g_next_turned};
-    g_next_turned += int(pictures.size());
-    for (const Picture& picture : pictures) g_next_square += uint32_t((picture.width + 31) / 32 * ((picture.height + 31) / 32));  // at most
-    return &g_turned.emplace(key, turn).first->second;
+    const auto turn = LendPictures(base, pictures, RowOf(file, size_t(look.first)));
+    return turn ? &g_turned.emplace(key, *turn).first->second : nullptr;
 }
 
 // Puts a set of 64 colours from a file, with the player's changes, into a row of the table.
@@ -220,6 +228,56 @@ std::optional<Drawing> DrawnNew(const uint8_t* base, uint32_t object)
     return Drawing{Half(base, object + kPicture), ready.row, ProjectileLooks()[size_t(ready.thrown->look)].file, 100};
 }
 
+// Ryu's and Ken's air Hadoken with an open hand. By fighter, and whether it's Ryu with a belt of its own; nothing if they couldn't be made.
+std::map<std::pair<int, bool>, std::optional<Turn>> g_hands;
+
+const Turn* OpenHands(uint8_t* base, int fighter)
+{
+    constexpr int kRyu = 2, kAkuma = 14;
+    const bool belt = fighter == kRyu && (g_belt[0] || g_belt[1]);
+    const auto [found, first] = g_hands.try_emplace({fighter, belt});
+    if (first) {
+        const auto player = [](int whose) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "Player/pl%02d.bin", kRoster[size_t(whose)].file);
+            return ReadGameFile(name);
+        };
+        const auto file = belt ? RyuWithOwnBelt() : player(fighter), akumas = player(kAkuma);
+        std::vector<Picture> pictures;
+        for (int i = kFirstOpenHand; i <= kLastOpenHand; ++i)
+            if (auto picture = WithOpenHand(file, akumas, i)) pictures.push_back(std::move(*picture));
+        if (int(pictures.size()) == kLastOpenHand - kFirstOpenHand + 1) found->second = LendPictures(base, pictures, RowOf(file, kFirstOpenHand));
+        REXLOG_INFO("[moves] fighter {}: open hand {}", fighter, found->second ? "ready" : "couldn't be made");
+    }
+    return found->second ? &*found->second : nullptr;
+}
+
+// Draws a fighter with an open hand, if he's just throwing it. His colours stay as they are.
+bool DrewOpenHand(PPCContext& ctx, uint8_t* base, uint32_t object)
+{
+    constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C;
+    constexpr int kAttacks = 4, kAirHadoken = 25;
+    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves()) return false;
+    const int fighter = Half(base, object + kNumber);
+    if ((fighter != 2 && fighter != 11) || Half(base, object + kState) != kAttacks || Half(base, object + kMove) != kAirHadoken) return false;
+    const uint16_t picture = Half(base, object + kPicture);
+    const int which = picture - Half(base, kFiles + kFileSize * uint32_t(fighter + 1)) - kFirstOpenHand;
+    if (which < 0 || which > kLastOpenHand - kFirstOpenHand) return false;
+    const Turn* hands = OpenHands(base, fighter);
+    if (!hands) return false;
+    const uint32_t loaded = kLoaded + kLoadedSize * uint32_t(kLentFile);
+    std::array<uint8_t, kLoadedSize> as_it_was;
+    std::copy_n(base + loaded, kLoadedSize, as_it_was.begin());
+    PutWord(base, loaded + 4, hands->squares);
+    PutWord(base, loaded + 8, hands->pictures);
+    base[loaded] = 1;
+    PutHalf(base, object + kPicture, Half(base, kFiles + kFileSize * uint32_t(kLentFile)) + uint32_t(hands->first + which));
+    __imp__sub_822EF440(ctx, base);
+    PutHalf(base, object + kPicture, picture);
+    std::ranges::copy(as_it_was, base + loaded);
+    return true;
+}
+
 }  // namespace
 
 void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
@@ -229,6 +287,7 @@ void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
     const auto all = AllNewThrown();
     const auto found = std::ranges::find(all, fighter, &NewThrown::fighter);
     if (found == all.end()) return;
+    if (fighter == 2 || fighter == 11) OpenHands(base, fighter);  // now, as reading the files takes a moment
     const ProjectileLook& look = ProjectileLooks()[size_t(found->look)];
     if (!HavePictures(base, look.file)) {
         REXLOG_WARN("[projectiles] no pictures for the new move of fighter {}", fighter);
@@ -303,6 +362,7 @@ REX_HOOK_RAW(sub_822EF440)
     using namespace sf3tsoereborn::colours;
     const uint32_t object = ctx.r3.u32;
     KeepBelt(base);
+    if (DrewOpenHand(ctx, base, object)) return;
     auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
     if (!as && Half(base, object + kType) == kProjectile) as = DrawnNew(base, object);
     if (!as) return __imp__sub_822EF440(ctx, base);
