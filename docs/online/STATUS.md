@@ -335,3 +335,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   which makes AI upscaled main menu characters from the player's own files. Only for show; `kOnlineVersion` stays 10. Checked: the script
   from start to end, and its names against the toolkit's code. **Not yet in the game**: faults in the picture at 4K, and whether the
   characters are replaced.
+- 2026-12-28 (Track A): **all pictures of the menus and fights** can be upscaled now, not only the main menu characters (`HD-Menus.bat` again). It
+  needs a new build: `src/menu/clean_pictures.cpp` makes the engine recognise them. **PlayStation button icons**: Esc, Controls, "Button icons"
+  (`src/menu/button_icons.cpp`); new menus should draw buttons with `Canvas::Button`. Both tested with the real menu files, not yet seen in the
+  running game.

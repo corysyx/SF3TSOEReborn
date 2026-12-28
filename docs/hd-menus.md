@@ -10,17 +10,27 @@ their text and shapes become really sharp. Pictures stay as they are.
 
 ## AI pictures
 
-`HD-Menus.bat` runs `scripts/hd_menus.py`. It takes the main menu characters out of the player's own `assets/zip/mainmenu.zip`, upscales
-them with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD 3-Clause; the ncnn build is MIT) on their graphics card, and writes a mod to
-`mods/hd-menus`, which the engine loads by itself. **The pictures are Capcom's art: never commit or share them.** `mods/`, `tools/` and
-`dumps/` are ignored by git.
+`HD-Menus.bat` runs `scripts/hd_menus.py`. It takes every picture of the menus and the fight screen (570 different ones) out of the player's own
+`assets/zip`, upscales them with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD 3-Clause; the ncnn build is MIT) on their graphics
+card, and writes a mod to `mods/hd-menus`, which the engine loads by itself. It can be stopped and goes on where it was. **The pictures are
+Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are ignored by git.
 
-- **Which model:** `realesrgan-x4plus`. The anime one made the painted faces into cartoons and changed their eyes. Neither is good with the
-  rough concrete of the menu backgrounds; those need something gentler.
-- **Eyes:** upscalers make them too white and bright. `faithful()` moves the colours back to the original's, everywhere a little and around the
-  eyes (`EYES`, a place for each character) a lot. Made small again, the eyes are then about three times as close to the original.
-- **How the engine knows a picture:** `textures/<16 hex digits>.dds`, the XXH3 of the picture as it is in the console's memory: DXT5, tiled, the
-  bytes of each half swapped (`guest_bytes()`; the same as the toolkit's `GetTiledOffset2D`, checked). Any size will do, as plain RGBA8.
-- **Not sure yet:** gill, hugo, sean and twelve have sizes that aren't powers of two. If the game's loader changes them, their digits are
-  others. Then start the game once with `texture_dump_enabled = true`, look at them on the main menu, and run `HD-Menus.bat` again: it
-  finds the digits in the names under `dumps/`.
+- **Which model:** `realesrgan-x4plus`. The anime one made the painted faces into cartoons and changed their eyes.
+- **Paintings of characters** (`painted()`): upscalers make eyes too white and bright. The colours are moved back to the original's, everywhere a
+  little and around the eyes (`EYES`, a place for each character) a lot.
+- **Everything else** (`gentle()`): the AI smears rough concrete and draws lines into soft shades. So its picture is only used where the original
+  has a strong edge: letters, icons, faces. The rest is the original, enlarged. A picture without any edges isn't made at all.
+- **Size:** 3 times, for 4K. Short animations are 2 times. All together about 3.6 GB on disk; the game loads only what it shows, but keeps it.
+- **How the engine knows a picture:** `textures/<16 hex digits>.dds`, the XXH3 of the picture as it is in the console's memory: DXT1 or DXT5,
+  tiled, the bytes of each half swapped (`guest_bytes()`; the same as the toolkit's `GetTiledOffset2D`, checked). The memory comes in areas of
+  128 by 128 dots, and what a picture didn't fill of them was left over from something else, so many were never found. `src/menu/clean_pictures.cpp`
+  clears it: **these pictures need our build**. If one still isn't found, start the game with `texture_dump_enabled = true`, show it, and run
+  `HD-Menus.bat` again: it reads the digits from the names under `dumps/`.
+- **Life bars** with the player's own colours are another picture, so they stay as they were.
+
+# Button icons
+
+Esc, Controls, "Button icons": Xbox or PlayStation. The game's menus have both sets, from the PlayStation 3 version, and pick with
+`_global.platform == "xbox"`. Telling them "ps3" would also change menu rows, messages and what presses do. `src/menu/button_icons.cpp` instead
+changes the 21 comparisons that only pick a picture, one byte each, in the copy of the menus that `colours::MountMenuRow` makes as the game starts.
+Our own menus ask `menu::ButtonName` and `Canvas::Button`.

@@ -37,6 +37,7 @@
 #include "menu/stats_overlay.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
+#include "menu/button_icons.h"
 #include "settings.h"
 #include "skills/skill_screen.h"
 #include "version.generated.h"
@@ -118,6 +119,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // SDK destroys and recreates the overlay on every close/open, so without
     // this it re-ran on every single open). See PrewarmSettingsDialogCaches.
     sf3tsoereborn::PrewarmSettingsDialogCaches();
+
+    sf3tsoereborn::menu::ShowPlayStationButtons(rex::cvar::GetFlagByName("button_icons") == "playstation");
 
     // The Colour Edit and Skill Edit rows on the main menu. The game hasn't opened any of its files yet.
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit");

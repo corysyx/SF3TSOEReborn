@@ -8,6 +8,7 @@
 #include <imgui.h>
 
 #include "lobby/switch_menu_draw.h"
+#include "menu/button_icons.h"
 
 namespace sf3tsoereborn::lobby {
 
@@ -60,11 +61,14 @@ public:
     // One of the controller's buttons, then what it does. Gives where the next one can start.
     float Button(float x, float y, const char* name, ImU32 colour, const std::string& what, ImU32 text = kText)
     {
-        const bool trigger = name[1] != '\0';
-        const float width = trigger ? std::max(28.0f, Width(name, 14) + 12) : 28;
+        const bool trigger = name[1] != '\0', playstation = menu::PlayStationButtons();
+        const char* const shown = trigger ? menu::ButtonName(name) : name;
+        const float width = trigger ? std::max(28.0f, Width(shown, 14) + 12) : 28;
         if (trigger) {
             list_.AddRectFilled(At(x, y - 11), At(x + width, y + 11), colour, 5 * scale_);
-            Centre(x + width / 2, y, 14, IM_COL32(30, 30, 30, 255), name);
+            Centre(x + width / 2, y, 14, IM_COL32(30, 30, 30, 255), shown);
+        } else if (playstation) {
+            Shape(x + 14, y, name[0]);
         } else {
             list_.AddCircleFilled(At(x + 14, y), 13 * scale_, colour);
             Centre(x + 14, y, 17, IM_COL32(20, 20, 20, 255), name);
@@ -74,6 +78,23 @@ public:
     }
 
 private:
+    // The PlayStation button in the place of an Xbox one
+    void Shape(float x, float y, char xbox)
+    {
+        list_.AddCircleFilled(At(x, y), 13 * scale_, IM_COL32(28, 28, 32, 255));
+        list_.AddCircle(At(x, y), 13 * scale_, IM_COL32(120, 120, 125, 255), 0, scale_);
+        const float thick = 2.2f * scale_;
+        if (xbox == 'A') {
+            list_.AddLine(At(x - 5.5f, y - 5.5f), At(x + 5.5f, y + 5.5f), IM_COL32(130, 170, 235, 255), thick);
+            list_.AddLine(At(x - 5.5f, y + 5.5f), At(x + 5.5f, y - 5.5f), IM_COL32(130, 170, 235, 255), thick);
+        } else if (xbox == 'B') {
+            list_.AddCircle(At(x, y), 6.5f * scale_, IM_COL32(240, 90, 90, 255), 0, thick);
+        } else if (xbox == 'X') {
+            list_.AddRect(At(x - 6, y - 6), At(x + 6, y + 6), IM_COL32(225, 145, 205, 255), 0, 0, thick);
+        } else {
+            list_.AddTriangle(At(x, y - 7.5f), At(x + 7, y + 4.5f), At(x - 7, y + 4.5f), IM_COL32(70, 205, 165, 255), thick);
+        }
+    }
     void Centre(float x, float y, float size, ImU32 colour, const char* text)
     {
         list_.AddText(font_, size * scale_, At(x - Width(text, size) / 2, y - 0.51f * size), colour, text);

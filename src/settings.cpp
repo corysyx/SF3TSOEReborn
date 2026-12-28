@@ -5,6 +5,7 @@
 
 #include "lobby/lobby_overlay.h"
 #include "lobby/switch_menu_draw.h"
+#include "menu/button_icons.h"
 #include "menu/menu_pad.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
@@ -48,6 +49,10 @@
 #if REX_HAS_VULKAN
 #include <rex/ui/vulkan/provider.h>
 #endif
+
+REXCVAR_DEFINE_STRING(button_icons, "xbox", "Game", "The buttons that the menus show")
+    .allowed({"xbox", "playstation"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 namespace sf3tsoereborn {
 
@@ -117,11 +122,11 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 18> kBasicCvarNames = {
+constexpr std::array<const char*, 19> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
-    "show_game_fps", "show_online_ping", "online_friends",
+    "show_game_fps", "button_icons", "show_online_ping", "online_friends",
     "online_friends_only"};
 
 
@@ -387,7 +392,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::Separator();
       if (ImGui::Button("Close (Esc)")) CloseMenu();
       ImGui::SameLine();
-      ImGui::TextDisabled("Pad: A picks, B closes, LB and RB change the tab");
+      ImGui::TextDisabled("Pad: %s picks, %s closes, %s and %s change the tab", menu::ButtonName("A"), menu::ButtonName("B"), menu::ButtonName("LB"),
+                          menu::ButtonName("RB"));
     }
     ImGui::End();
 
@@ -570,7 +576,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::TextDisabled("Not made yet: close the game and run HD-Menus.bat.");
       return;
     }
-    if (!ImGui::Checkbox("Sharper menu characters (after a restart)##hd", &hd_menus_->on)) return;
+    if (!ImGui::Checkbox("Sharper pictures in the menus and fights (after a restart)##hd", &hd_menus_->on)) return;
     const auto mods = ModState::ResolveModsRoot();
     auto list = ModState::LoadReconciled(mods);
     for (auto& mod : list)
@@ -645,6 +651,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
 
   void DrawControlsTab() {
     ImGui::SeparatorText("Controller");
+    static constexpr std::pair<const char*, const char*> kIcons[] = {{"xbox", "Xbox"}, {"playstation", "PlayStation"}};
+    DrawChoice("button_icons", "Button icons", kIcons);
+    Note("The buttons that the menus show. Only the pictures change, after a restart.");
     Note("The game's own controller settings are on its main menu, under Help & Options.");
 
     ImGui::SeparatorText("Keyboard");
@@ -653,7 +662,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::TableSetupColumn("button", ImGuiTableColumnFlags_WidthFixed, Px(150));
       ImGui::TableSetupColumn("move", ImGuiTableColumnFlags_WidthFixed, Px(200));
       ImGui::TableSetupColumn("key");
-      for (const KeyRow& row : kKeyRows) DrawKeyRow(row.cvar, row.button, row.move);
+      for (const KeyRow& row : kKeyRows) DrawKeyRow(row.cvar, menu::ButtonName(row.button), row.move);
       ImGui::EndTable();
     }
     if (ImGui::Button("Reset keyboard")) {
