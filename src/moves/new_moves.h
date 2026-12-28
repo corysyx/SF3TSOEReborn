@@ -32,7 +32,7 @@ const Fireball* FireballOf(int fighter, int record, bool effect = true);
 
 // The place of a fighter's new command among his, or 0. The game only takes as many commands as it says each fighter has, so this one has to
 // be made ready by itself, right after it did the others.
-int NewCommand(int fighter, int which = 0);  // 1: Sean's Shoryuken
+int NewCommand(int fighter, int which = 0);  // 1: Sean's Shoryuken; Ryu's new Super Arts: 2 in the air, 3 on the ground
 int ReplacedCommand(int fighter);           // the place of the one that it takes the motion of, or 0
 uint32_t CommandAt(const uint8_t* base, int fighter, int place);
 
@@ -40,6 +40,8 @@ uint32_t CommandAt(const uint8_t* base, int fighter, int place);
 bool InAirHadoken(const uint8_t* base, uint32_t fighter);
 inline constexpr uint32_t kPaths = 0x1E4;  // of a fighter: how his moves go through the air
 uint32_t AkumasPaths(const uint8_t* base);
+// Ryu's Shinku Tatsumaki Senpukyaku stays at the height that it gets to until the spinning is over. Before a frame of an attack of his.
+void HoldSpin(uint8_t* base, uint32_t fighter);
 
 // Sean's Shoryuken is Ken's to the last box, so while the game runs a frame of it he borrows Ken's paths, boxes and hits.
 bool InUppercut(const uint8_t* base, uint32_t fighter);

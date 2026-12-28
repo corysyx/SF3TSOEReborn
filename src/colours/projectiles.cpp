@@ -62,7 +62,7 @@ std::span<const Thrown> AllThrown()
 std::span<const NewThrown> AllNewThrown()
 {
     static const NewThrown kNew[] = {
-        {2, "AIR HADOKEN", {0x7A, 0x94}, kFromTheAirInBlue}, {11, "AIR HADOKEN", {0x7A, 0x94}, kFromTheAirInBlue}, {12, "HADOKEN", {0x07, 0x4F}, 0}};
+        {2, "AIR HADOKEN", {0x7A, 0x94, 0x7F}, kFromTheAirInBlue}, {11, "AIR HADOKEN", {0x7A, 0x94}, kFromTheAirInBlue}, {12, "HADOKEN", {0x07, 0x4F}, 0}};
     return kNew;
 }
 
@@ -71,7 +71,8 @@ std::span<const Livened> AllLivened()
     constexpr int kElectric = 2, kFire = 3;
     static const Livened kAll[] = {
         {2, 3, 7, kElectric, false}, {2, 44, 47, kElectric, false}, {2, 117, 117, kElectric, true},  // EX, Shinku Hadoken, EX in the air
-        {11, 43, 43, kFire, false}, {11, 117, 117, kFire, true},                                     // both EX
+        {2, 118, 121, kElectric, true, 1.7},                                                         // Shinku Hadoken in the air
+        {11, 43, 43, kFire, false},                                                                  // EX
     };
     return kAll;
 }

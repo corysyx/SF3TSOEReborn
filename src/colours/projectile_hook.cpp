@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <tuple>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -65,12 +66,13 @@ void PutWord(uint8_t* base, uint32_t at, uint32_t value) { PutHalf(base, at, val
 struct Turn { uint32_t pictures = 0, squares = 0; int first = 0; };
 constexpr int kLentFile = 1, kFirstTurned = 1380, kLastTurned = 1547;
 constexpr uint32_t kFirstTurnedSquare = 0x7000;
-std::map<std::pair<int, int>, Turn> g_turned;  // by the look, and which way
+std::map<std::tuple<int, int, int>, Turn> g_turned;  // by the look, which way, and the size in percent
 int g_next_turned = kFirstTurned;
 uint32_t g_next_square = kFirstTurnedSquare;
 
 struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row, size; const Turn* turn; };  // `row`: what to draw with; `size` in percent
 struct Ready { int fighter = 0; std::vector<Swapped> swaps; };
+constexpr int kKen = 11;
 struct NewReady { const NewThrown* thrown = nullptr; int row = 0; };
 std::array<NewReady, 2> g_new;
 std::array<Ready, 2> g_ready;            // only the game's own thread uses these
@@ -140,11 +142,11 @@ std::optional<Turn> LendPictures(uint8_t* base, const std::vector<Picture>& pict
 }
 
 // Made once, when a fighter first needs them. Nothing: he's drawn with the ones that there are.
-const Turn* TurnedPictures(uint8_t* base, int thrown, int which)
+const Turn* TurnedPictures(uint8_t* base, int thrown, int which, double size = 1)
 {
     const double degrees = TurnFor(thrown, which);
     if (degrees == 0) return nullptr;
-    const std::pair key{which, degrees < 0 ? -1 : 1};
+    const std::tuple key{which, degrees < 0 ? -1 : 1, int(size * 100)};
     if (const auto found = g_turned.find(key); found != g_turned.end()) return &found->second;
     const ProjectileLook& look = ProjectileLooks()[size_t(which)];
     char name[32];
@@ -154,7 +156,8 @@ const Turn* TurnedPictures(uint8_t* base, int thrown, int which)
     for (int i = look.first; i <= look.last; ++i) {
         const auto picture = ReadPicture(file, size_t(i));
         if (!picture) return nullptr;
-        pictures.push_back(Turned(*picture, degrees));
+        const auto mid = [&](int from, int length) { return int((from + length / 2) * size); };
+        pictures.push_back(Turned(size == 1 ? *picture : Shrunk(*picture, size, mid(picture->left, picture->width), mid(picture->top, picture->height)), degrees));
     }
     const auto turn = LendPictures(base, pictures, RowOf(file, size_t(look.first)));
     return turn ? &g_turned.emplace(key, *turn).first->second : nullptr;
@@ -227,7 +230,9 @@ std::optional<Drawing> DrawnNew(const uint8_t* base, uint32_t object)
     if (record < kRecords || record >= kRecords + kRecordCount * kRecordSize) return {};
     const auto& flies = ready.thrown->flies;
     if (std::ranges::find(flies, base[record + 8]) == std::end(flies)) return {};
-    return Drawing{Half(base, object + kPicture), ready.row, ProjectileLooks()[size_t(ready.thrown->look)].file, 100};
+    // Ken's fire is in the row before, and the pictures add one.
+    const bool fire = Half(base, object + kFighter) == kKen && moves::HasNewMoves(Half(base, object + kPlayer) & 1, moves::kSecondMove);
+    return Drawing{Half(base, object + kPicture), fire ? ready.row - 1 : ready.row, ProjectileLooks()[size_t(ready.thrown->look)].file, 100};
 }
 
 // Ryu's and Ken's air Hadoken with an open hand. By fighter, and whether it's Ryu with a belt of its own; nothing if they couldn't be made.
@@ -254,63 +259,21 @@ const Turn* OpenHands(uint8_t* base, int fighter)
     return found->second ? &*found->second : nullptr;
 }
 
-// Ryu drawing his hands back for the Shinku Hadoken, with electricity between them. By whether he has a belt of its own.
-constexpr int kElectricFrames = 8;
-constexpr struct { int first, last, shown, x, y; } kCharging[] = {{835, 842, 835, -32, -68}, {673, 673, 673, -32, -68}, {674, 674, 674, -30, -66}};
-std::map<bool, std::optional<Turn>> g_charging;
-
-const Turn* ChargingPictures(uint8_t* base)
-{
-    constexpr int kRyu = 2, kElectric = 2;
-    constexpr double kSize = 0.62;
-    // His outfit's row, then four on the first one of his fireballs, and their pictures add one.
-    constexpr uint32_t kTheirRow = 5;
-    const bool belt = g_belt[0] || g_belt[1];
-    const auto [found, first] = g_charging.try_emplace(belt);
-    if (first) {
-        char name[32];
-        std::snprintf(name, sizeof(name), "Player/pl%02d.bin", kRoster[size_t(kRyu)].file);
-        const auto file = belt ? RyuWithOwnBelt() : ReadGameFile(name), fireballs = ReadGameFile("Effect/ef07_A.bin");
-        const ProjectileLook& look = ProjectileLooks()[size_t(kElectric)];
-        std::vector<Picture> poses, sparks;
-        for (const auto& pose : kCharging) {
-            for (int i = 0; i < kElectricFrames; ++i) {
-                const auto body = ReadPicture(file, size_t(pose.shown)), ball = ReadPicture(fireballs, size_t(look.first + i));
-                if (!body || !ball) return nullptr;
-                poses.push_back(*body);
-                sparks.push_back(Shrunk(*ball, kSize, -pose.x, pose.y));  // the pictures look to the left
-            }
-        }
-        found->second = LendPictures(base, poses, RowOf(file, size_t(kCharging[0].shown)), sparks, kTheirRow);
-        REXLOG_INFO("[moves] electricity for the Shinku Hadoken: {}", found->second ? "ready" : "couldn't be made");
-    }
-    return found->second ? &*found->second : nullptr;
-}
-
 // Draws a fighter with a picture of ours instead of his own, in the moves that have one. His colours stay as they are.
 bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
 {
-    constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C, kBlink = 0x233, kSide = 0x0A;
-    constexpr int kAttacks = 4, kAirHadoken = 25, kShinku = 19;
-    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters, moves::kEveryMove)) return false;
-    const auto has = [&](uint32_t choice) { return moves::HasNewMoves(object != kFighters, choice); };
+    constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C;
+    constexpr int kAttacks = 4, kAirHadoken = 25;
+    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters, moves::kFirstMove)) return false;
     const int fighter = Half(base, object + kNumber), move = Half(base, object + kMove);
     if ((fighter != 2 && fighter != 11) || Half(base, object + kState) != kAttacks) return false;
     const uint16_t picture = Half(base, object + kPicture);
     const int shown = picture - Half(base, kFiles + kFileSize * uint32_t(fighter + 1));
     const Turn* ours = nullptr;
     int which = 0;
-    bool mirrored = false;
-    if (move == kAirHadoken && has(moves::kFirstMove) && shown >= kFirstOpenHand && shown <= kLastOpenHand) {
+    if (move == kAirHadoken && shown >= kFirstOpenHand && shown <= kLastOpenHand) {
         which = shown - kFirstOpenHand;
         ours = OpenHands(base, fighter);
-    } else if (fighter == 2 && move == kShinku && has(moves::kSecondMove) && !Half(base, object + kFlashRow) && !Half(base, object + kOtherRow)) {
-        // While he flashes his colours are elsewhere, and the ones of the electricity wouldn't be next to them.
-        const auto pose = std::ranges::find_if(kCharging, [&](const auto& each) { return shown >= each.first && shown <= each.last; });
-        if (pose == std::end(kCharging)) return false;
-        which = int(pose - std::begin(kCharging)) * kElectricFrames + Half(base, kFrames) / 2 % kElectricFrames;
-        ours = ChargingPictures(base);
-        mirrored = true;
     }
     if (!ours) return false;
     const uint32_t loaded = kLoaded + kLoadedSize * uint32_t(kLentFile);
@@ -320,11 +283,7 @@ bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
     PutWord(base, loaded + 8, ours->pictures);
     base[loaded] = 1;
     PutHalf(base, object + kPicture, Half(base, kFiles + kFileSize * uint32_t(kLentFile)) + uint32_t(ours->first + which));
-    // Fighters who look to the other side have another row, eight further on, for clothes that aren't the same on both sides. Ryu's are.
-    const uint8_t blink = base[object + kBlink];
-    if (mirrored) base[object + kBlink] = uint8_t(base[object + kSide] & 1);
     __imp__sub_822EF440(ctx, base);
-    base[object + kBlink] = blink;
     PutHalf(base, object + kPicture, picture);
     std::ranges::copy(as_it_was, base + loaded);
     return true;
@@ -337,18 +296,19 @@ std::vector<uint8_t> ColoursOf(int fighter)
     return ReadGameFile(name);
 }
 
-// A look's colours in the shades of Ryu's Hadoken. Light to dark they're the first ones of a row.
-std::map<int, Colour> InBlue(const ProjectileLook& look)
+// A look's colours in the shades of a fighter's projectiles. Light to dark they're the first ones of a row.
+std::map<int, Colour> InShades(const ProjectileLook& look, int fighter, int row)
 {
-    constexpr int kRyu = 2, kHadoken = 19, kLightToDark = 28;
+    constexpr int kLightToDark = 28;
     const auto shades = [](const std::vector<uint8_t>& from, int row) {
         std::map<int, Colour> out;
         for (int i = 1; i <= kLightToDark; ++i)
             if (const size_t at = 2 * (size_t(row) * kColours + size_t(i)); at + 2 <= from.size()) out[i] = FromGame(uint16_t(from[at] | from[at + 1] << 8));
         return out;
     };
-    return InShadesOf(shades(ColoursOf(look.fighter), look.row), shades(ColoursOf(kRyu), kHadoken));
+    return InShadesOf(shades(ColoursOf(look.fighter), look.row), shades(ColoursOf(fighter), row));
 }
+std::map<int, Colour> InBlue(const ProjectileLook& look) { return InShades(look, 2, 19); }  // Ryu's Hadoken
 
 // The fireballs that are lightning or fire with the new moves on. The colours are the fighter's own: his row stays.
 std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
@@ -369,7 +329,7 @@ std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
         if (found->down) {
             const auto all_thrown = AllThrown();
             const auto from_the_air = std::ranges::find_if(all_thrown, [](const Thrown& each) { return each.fighter == 14 && each.looks == 4; });
-            if (const Turn* turn = TurnedPictures(base, int(from_the_air - all_thrown.begin()), found->look))
+            if (const Turn* turn = TurnedPictures(base, int(from_the_air - all_thrown.begin()), found->look, found->size))
                 return Drawing{Half(base, kFiles + kFileSize * uint32_t(kLentFile)) + uint32_t(turn->first) + now, row, kLentFile, 100, turn};
         }
         return Drawing{Half(base, kFiles + kFileSize * uint32_t(look.file)) + uint32_t(look.first) + now, row, look.file, 100};
@@ -392,7 +352,6 @@ void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
     const auto found = std::ranges::find(all, fighter, &NewThrown::fighter);
     if (found == all.end()) return;
     if (fighter == 2 || fighter == 11) OpenHands(base, fighter);  // now, as reading the files takes a moment
-    if (fighter == 2) ChargingPictures(base);
     const ProjectileLook& look = ProjectileLooks()[size_t(found->look)];
     if (!HavePictures(base, look.file)) {
         REXLOG_WARN("[projectiles] no pictures for the new move of fighter {}", fighter);
@@ -405,6 +364,11 @@ void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
     if (look.blue) {
         const auto painted = InBlue(look);
         PaintRow(ctx, base, first + look.row - kFirstRow, ryus, kFirstRow, &painted);
+    }
+    if (fighter == kKen) {
+        constexpr int kFire = 21;
+        const auto painted = InShades(look, kKen, kFire);
+        PaintRow(ctx, base, first, ColoursOf(kKen), kFire, &painted);
     }
     ready = {&*found, first};
 }

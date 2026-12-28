@@ -352,3 +352,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `0x82462F08`, `0x82467A50`.
 - 2026-12-28 (Track A): `combo-edit` and `new-moves` are merged into `online`, asked for by both users. From here on both tracks go on from `online`.
   Both PCs need the new version (`kOnlineVersion` 13).
+- 2026-12-28 (Track B): on `new-moves`, not in `online` until the user has tried it: Ryu's Shinku Hadoken in the air and Shinku Tatsumaki Senpukyaku, each on a
+  plate of its own; Ken's air Hadokens in the colours of fire. `kOnlineVersion` is 14 there. New hook: `0x82358658`. See docs/new-moves.md.

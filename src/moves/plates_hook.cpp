@@ -63,7 +63,7 @@ void PutReal(uint8_t* base, uint32_t at, float value)
     PutWord(base, at, word);
 }
 
-std::filesystem::path File() { return rex::filesystem::GetExecutableFolder() / "data" / "new-moves.txt"; }
+std::filesystem::path File() { return rex::filesystem::GetExecutableFolder() / "data" / "chosen-moves.txt"; }
 
 // The lettering is the English one; the Japanese game has another.
 bool InEnglish(const uint8_t* base) { return Word(base, 0x82E2F4A4) != 5; }

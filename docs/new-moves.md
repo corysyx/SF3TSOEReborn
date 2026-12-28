@@ -68,7 +68,15 @@ After Ryu, Ken or Sean is picked, the plates of the Super Arts show what's new f
 - `sub_822DDF18(player, buttons just pressed)` is one frame of picking there. `0x834357FC` (two bytes for each player) is the row and `0x834350C2` which way the plates turn. Our choice is in the same two bytes (`Keep`), and once it's made in `0x8343544C`, the last Super Art (`KeepChoice`). The game saves both with its state, so online it's wound back with everything else and both PCs have it without a message of ours.
 - Objects of type 0x4F are the plates, 0x50 (`sub_8236C040`) the names on them, 0x32 the arrows. Sharp pictures are drawn by `sub_821FDC60(object, entry)`: a list at `0x82EFC698` of at most 256, 0x38 bytes each. The names are the entries at `0x82E59D40`, 0x8C bytes each, by `3 * (20 * player + fighter) + Super Art`. Our words are pieces of those same sheets, so nothing of the game is in here: only where each letter is.
 - `HasNewMoves(player, choice)`: the lists are shared by both fighters, so what differs between them is asked for each player. It's decided again each time that a fighter is set up (`sub_8232F210`).
-- What each had last is in `data/new-moves.txt`. It's what the plates start with offline; online they start with everything on, as both PCs have to say the same.
+- What each had last is in `data/chosen-moves.txt`. It's what the plates start with offline; online they start with everything on, as both PCs have to say the same.
 - Online the other player's plates only say NEW MOVES.
 
-While Ryu charges the Shinku Hadoken there's electricity in his hands (`ChargingPictures` in `src/colours/projectile_hook.cpp`).
+## Ryu's two Super Arts
+
+Each has its own plate, and comes out with whatever Super Art was picked: `sub_82358658` (may a Super Art come out now) is asked by the game first, and only after a no with ours, for which the command's place is lent to his gauge for that call.
+
+- **In the air** (place 38): Akuma's command, path, times and fireball (record 118), with the poses of Ryu's own air Hadoken. With Electricity on it's drawn as his electric Hadoken, turned and bigger, else as Akuma's in blue.
+- **On the ground** (place 23, down, down-back, back, twice, and a kick): his EX Tatsumaki after the flash of a Super Art, four times round. `HoldSpin` keeps him at the height of the EX one (13 dots) until the last hit. The pose of the flash has to last longer than the flash (about 50 frames): while everything stands still his attack's own code isn't run, he'd miss the start of his jump and never land.
+- Checked in the emulator: both come out, end and use the stock like his own; his three own Super Arts are the same to the frame. **Not checked: hitting somebody.**
+
+Ken's air Hadokens, EX too, have the shape of Akuma's. With Fire on they're in the shades of his fire (`InShades`), else in blue. There's no electricity in Ryu's hands any more while he charges the Shinku Hadoken: the user didn't like it.

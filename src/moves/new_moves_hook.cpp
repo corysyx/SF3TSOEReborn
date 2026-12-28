@@ -7,6 +7,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <rex/hook.h>
@@ -105,10 +106,10 @@ REX_HOOK_RAW(sub_8233AA40)
 {
     constexpr uint32_t kReader = 0x834366F8, kReading = 0x83437C2C, kReadingPlayer = 0x83437362, kState = 0x16;
     const uint32_t fighter = g_on ? Word(base, kReader) : 0;
-    for (int which = 0; IsFighter(fighter) && which < 2; ++which) {
-        if (!sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, which ? sf3tsoereborn::moves::kSecondMove : sf3tsoereborn::moves::kFirstMove)) continue;
+    for (int which = 0; IsFighter(fighter) && which < 4; ++which) {
+        if (!sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, 1u << which)) continue;
         const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number, which);
-        if (const int replaced = which ? sf3tsoereborn::moves::ReplacedCommand(number) : 0) {
+        if (const int replaced = which == 1 ? sf3tsoereborn::moves::ReplacedCommand(number) : 0) {
             const uint32_t off = Word(base, fighter + kInput) + kState + 2 * uint32_t(replaced);
             base[off] = base[off + 1] = 0xFF;
         }
@@ -181,7 +182,7 @@ bool DidAirHadoken(PPCContext& ctx, uint8_t* base)
 {
     using namespace sf3tsoereborn::moves;
     const uint32_t fighter = ctx.r3.u32;
-    if (!IsFighter(fighter) || !HasNewMoves(fighter != kFighters, kFirstMove) || !InAirHadoken(base, fighter)) return false;
+    if (!IsFighter(fighter) || !HasNewMoves(fighter != kFighters, kFirstMove | kAirSuper) || !InAirHadoken(base, fighter)) return false;
     const uint32_t own = Word(base, fighter + kPaths);
     PutWord(base, fighter + kPaths, AkumasPaths(base));
     sub_82465A78(ctx, base);
@@ -193,7 +194,10 @@ bool DidAirHadoken(PPCContext& ctx, uint8_t* base)
 
 REX_HOOK_RAW(sub_82462F08)
 {
-    if (!DidAirHadoken(ctx, base)) __imp__sub_82462F08(ctx, base);
+    if (DidAirHadoken(ctx, base)) return;
+    if (const uint32_t fighter = ctx.r3.u32; IsFighter(fighter) && sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, sf3tsoereborn::moves::kSpin))
+        sf3tsoereborn::moves::HoldSpin(base, fighter);
+    __imp__sub_82462F08(ctx, base);
 }
 
 REX_HOOK_RAW(sub_82467A50)
@@ -211,6 +215,31 @@ REX_HOOK_RAW(sub_82463350)
     if (!g_on || !IsFighter(fighter) || !sf3tsoereborn::moves::InUppercut(base, fighter)) return __imp__sub_82463350(ctx, base);
     const sf3tsoereborn::moves::UppercutTables kens(base, fighter);
     sub_82469AD8(ctx, base);
+}
+
+// Whether one of a fighter's Super Arts comes out now: the one on the ground or the one in the air that his gauge has. With all of them
+// available it tries one after the other. Ryu's new ones come after his own, with the same gauge.
+REX_EXTERN(__imp__sub_82358658);
+REX_EXTERN(__imp__sub_82358718);
+
+REX_HOOK_RAW(sub_82358658)
+{
+    using namespace sf3tsoereborn::moves;
+    constexpr uint32_t kGauge = 0x3CC, kHeight = 0x68, kOnTheGround = 2, kInTheAir = 5, kReady = 0x0A;  // the first two of a fighter
+    const uint32_t fighter = ctx.r3.u32;
+    PPCContext again = ctx;
+    __imp__sub_82358658(ctx, base);
+    if (!g_on || int16_t(ctx.r3.u32) || !IsFighter(fighter)) return;
+    const bool air = int16_t(Half(base, fighter + kHeight)) > 0;
+    if (!HasNewMoves(fighter != kFighters, air ? kAirSuper : kSpin)) return;
+    const int place = NewCommand(int(Half(base, fighter + kNumber)), air ? 2 : 3);
+    const uint32_t gauge = Word(base, fighter + kGauge);
+    if (!place || base[gauge + kReady] != 1) return;
+    const uint32_t at = gauge + (air ? kInTheAir : kOnTheGround);
+    const uint8_t own = std::exchange(base[at], uint8_t(place));
+    __imp__sub_82358718(again, base);
+    base[at] = own;
+    ctx.r3 = again.r3;
 }
 
 #endif

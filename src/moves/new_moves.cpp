@@ -16,7 +16,8 @@ constexpr uint32_t kLoadedData = 0x83372D20;  // here, by
 constexpr uint32_t kLoadedPlace = 0x82104F7C; // this byte
 constexpr uint32_t kDataSize = 100, kAttacks = 6 * 4, kLandings = 7 * 4, kPathsAt = 11 * 4;
 
-constexpr int kFirstMove = 28, kFirstAirMove = 46;  // among the commands
+constexpr int kFirstSuper = 20, kFirstMove = 28, kFirstAirMove = 46;  // among the commands
+constexpr int kSpinPlace = 23, kAirSuperPlace = 38;  // Ryu's new Super Arts
 constexpr int kUppercutPlace = 33, kSeansPlace = 34, kAirPlace = 47;  // the first that they have free: after the moves that ask for more, such
                                                                      // as the tackle. Sean's Shoryuken goes before his Hadoken, as Ken's.
 constexpr int kHadoken = 29, kShoryuken = 28, kAkumasAir = 46;  // Ken's, Ken's and Akuma's
@@ -27,9 +28,8 @@ constexpr uint32_t kCommandSize = 52, kLineSize = 6;  // a line: path, animation
 
 // Between the game's last variable and the end of its page. Always the same address, so both PCs in an online fight agree.
 constexpr uint32_t kRoom = 0x8350EC40, kRoomEnd = 0x83510000;
-// Only two of the three can be in a fight. Sean's is twice as big; Ryu's goes where the other one isn't.
-constexpr uint32_t kRoomEach = 0x600, kSeansRoom = 2 * kRoomEach;
-static_assert(kRoom + kSeansRoom + kRoomEach <= kRoomEnd);
+// Only two of the three can be in a fight. Ryu's goes where the other one isn't.
+constexpr uint32_t kSeansRoom = 0xB30, kRoomEach = kRoomEnd - kRoom - kSeansRoom;
 
 uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
 uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
@@ -57,8 +57,9 @@ constexpr uint32_t kNewAnimations = 6;  // four strengths, and for the air two l
 constexpr uint32_t kUppercuts = kNewAnimations;  // Sean has six more, the same way, after his Hadoken's four and two that are nothing
 bool g_ryu_and_ken = false;                      // in the same fight
 uint32_t RoomOf(const Fighter& fighter) { return fighter.number == kSean || (fighter.number == kRyu && g_ryu_and_ken) ? kRoom : kRoom + kSeansRoom; }
-uint32_t SizeOf(const Fighter& fighter) { return fighter.number == kSean ? kSeansRoom : kRoomEach; }
-uint32_t AllAnimations(const Fighter& fighter) { return fighter.animations + kNewAnimations + (fighter.number == kSean ? kNewAnimations : 0); }
+uint32_t SizeOf(const Fighter& fighter) { return RoomOf(fighter) == kRoom ? kSeansRoom : kRoomEach; }
+constexpr uint32_t kSupers = 2;  // Ryu's: on the ground, in the air
+uint32_t AllAnimations(const Fighter& fighter) { return fighter.animations + kNewAnimations + (fighter.number == kSean ? kNewAnimations : fighter.number == kRyu ? kSupers : 0); }
 uint32_t Attacks(const uint8_t* base, int fighter) { return Word(base, kFighterData + kDataSize * uint32_t(fighter) + kAttacks); }
 uint32_t Attack(const uint8_t* base, int fighter, uint32_t number)
 {
@@ -179,11 +180,62 @@ void UppercutStep(Writer& out, uint32_t from, uint32_t light)
     }
 }
 
-struct Made { uint32_t attacks, command, lines, tackle, uppercut; };
+// Ryu's two new Super Arts, each the same with all three buttons. `Step` is one of theirs: time, sound, picture, boxes, what it does.
+constexpr uint32_t kSuperCommandSize = 76;
+constexpr uint32_t kKicksTwice = 0x82108C40;  // a command of Akuma's with the motion: down, down-back, back, twice, and a kick
+constexpr uint32_t kRyusSupers = 0x82DF3A6C, kRyusAirSupers = 0x82DF4804;
+struct Step { uint32_t time, sound, picture, boxes, flags, does; };
+void Put(Writer& out, const Step& step)
+{
+    for (const uint32_t half : {step.time, step.sound, 0u, step.picture ? 0x0A20 + step.picture : 0, step.boxes >> 16, step.boxes & 0xFFFF, step.flags, step.does}) out.Half(half);
+}
+void Do(Writer& out, uint32_t what, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0)
+{
+    for (const uint32_t half : {what, a, b, c, 0u, 0u, 0u, 0u}) out.Half(half);
+}
+constexpr uint32_t kUntouchable = 0x000B4000, kInAJump = 0x00008000, kScript = 8, kLoop = 0x0C, kLoopEnd = 0x0D;
+
+// The Shinku Tatsumaki Senpukyaku: his EX kick, which stays where it is, after the flash of a Super Art and for longer.
+void Spin(Writer& out, uint32_t ex)
+{
+    constexpr uint32_t kLandingScript = 0x32, kFlashScript = 25, kRounds = 4, kFirstOfRound = 9, kLastOfRound = 14, kAfter = 16;
+    Do(out, kAlso, kScript, kLandingScript, 1);
+    Do(out, kAlso, kScript, kFlashScript, 1);
+    Put(out, {0x0600, 0, 0x177, kUntouchable, 0, 0x0D28});
+    Put(out, {0x2C00, 0, 0x177, kUntouchable, 0, 0});  // past the flash: until then the move itself stands still, and he'd miss his jump
+    Put(out, {0x0200, 0x2100, 0x2BC, kUntouchable, 0, 0x2032});
+    Put(out, {0x0200, 0, 0x2BD, kUntouchable, 0, 0});
+    Put(out, {0x0214, 0, 0x2BE, 0x00108000, 0, 0x2033});
+    Put(out, {0x0200, 0, 0x2BF, 0x00108000, 0, 0});
+    Do(out, kLoop, 0, 0, kRounds);
+    for (uint32_t n = kFirstOfRound; n <= kLastOfRound; ++n) out.Copy(ex + kShortStep * (n - 1), kShortStep);
+    Do(out, kLoopEnd);
+    Do(out, kGoTo, 5, 35, kAfter);
+}
+
+// The Shinku Hadoken in the air: Akuma's Tenma Gou Zankuu in time and path, with the poses of Ryu's air Hadoken.
+void AirSuper(Writer& out, uint32_t hadoken)
+{
+    constexpr uint32_t kFlashScript = 25, kFalls = 12;  // a step of the light Hadoken
+    LandingSteps(out, hadoken + 4);
+    Do(out, kAlso, kScript, kFlashScript, 1);
+    Put(out, {0x0300, 0, 578, kUntouchable, 0, 0x0D2F});
+    Put(out, {0x0400, 0x2120, 578, kUntouchable, 0, 0});
+    Put(out, {0x2A00, 0, 578, kUntouchable, 0, 0});
+    Put(out, {0x0814, 0x20D0, 579, kUntouchable, 0, 0x1F01});
+    Put(out, {0x0100, 0x1400, 581, kInAJump, 0x40, 0x0276});
+    Put(out, {0x030A, 0, 582, kInAJump, 0x40, 0x1500});
+    Put(out, {0x0900, 0, 582, kInAJump, 0, 0});
+    Do(out, kGoTo, 5, hadoken, kFalls);
+}
+
+struct Made { uint32_t attacks, command, lines, tackle, uppercut, spin, supers, air_supers; };  // the last two are lines
 Made Places(const Fighter& f)
 {
     const uint32_t attacks = RoomOf(f), command = attacks + 4 * AllAnimations(f), tackle = command + kCommandSize, uppercut = tackle + kOurTackleSize;
-    return {attacks, command, f.number == kSean ? uppercut + kCommandSize : tackle, tackle, uppercut};
+    if (f.number != kRyu) return {attacks, command, f.number == kSean ? uppercut + kCommandSize : tackle, tackle, uppercut, 0, 0, 0};
+    const uint32_t spin = tackle, supers = spin + kSuperCommandSize, air_supers = supers + 4 * kLineSize * uint32_t(kSpinPlace - kFirstSuper + 1);
+    return {attacks, command, air_supers + 4 * kLineSize, 0, 0, spin, supers, air_supers};
 }
 
 bool Known(const uint8_t* base)
@@ -212,7 +264,7 @@ bool Make(uint8_t* base, const Fighter& f)
     for (uint32_t i = 0; i < f.animations; ++i) PutWord(base, at.attacks + 4 * i, Word(base, own + 4 * i) + own - at.attacks);
 
     const uint32_t from = Word(base, Word(base, kCommands + 4 * uint32_t(sean ? kKen : kAkuma)) + 4 * uint32_t(sean ? kHadoken : kAkumasAir));
-    Writer command{base, at.command, at.lines};
+    Writer command{base, at.command, f.number == kRyu ? at.supers : at.lines};
     command.Copy(from, kCommandSize);
     if (!sean) {
         // With an EX one, as in their own Hadoken's command. (0x400: two buttons for the fourth strength.)
@@ -229,6 +281,21 @@ bool Make(uint8_t* base, const Fighter& f)
         for (const uint32_t half : {1u, kFrames, 0u, kDownBack}) command.Half(half);
         command.Copy(kOwnTackle + kUpToBack, kTackleSize - kUpToBack);
         command.Copy(Word(base, Word(base, kCommands + 4 * uint32_t(kKen)) + 4 * uint32_t(kShoryuken)), kCommandSize);
+    }
+
+    if (f.number == kRyu) {
+        constexpr uint32_t kFirstNumber = 3, kSpinning = 18;
+        command.Copy(kKicksTwice, kSuperCommandSize);
+        for (uint32_t n = 0; n < 4; ++n) PutHalf(base, at.spin + 2 * (kFirstNumber + n), kSpinning);
+        const uint32_t spin = f.animations + kNewAnimations;
+        Writer supers{base, at.supers, at.lines};
+        supers.Copy(kRyusSupers, 4 * kLineSize * uint32_t(kSpinPlace - kFirstSuper));
+        for (uint32_t n = 0; n < 4; ++n)
+            for (const uint32_t half : {0u, spin, 45u}) supers.Half(half);  // 45: the path of his EX one
+        const uint32_t akumas_path = Half(base, Word(base, kSteps + 16 * kAkuma + 8));
+        for (uint32_t n = 0; n < 4; ++n)
+            for (const uint32_t half : {akumas_path, spin + 1, 0u}) supers.Half(half);
+        if (!supers.fits) return false;
     }
 
     const uint32_t lines_end = at.lines + kLineSize * 4 * uint32_t(f.place - f.first + 1);
@@ -282,6 +349,12 @@ bool Make(uint8_t* base, const Fighter& f)
         PutWord(base, at.attacks + 4 * (uppercut + strength), out.at - at.attacks);
         LandingSteps(out, uppercut + 4);
         for (uint32_t step = source + kShortStep;; step += kShortStep) {
+            // Without the flames the heavy one ends as the light one does.
+            constexpr uint32_t kHeavy = 2, kFalling = 13, kLightFalling = 8;
+            if (strength == kHeavy && step == source + kShortStep * (kFalling - 1)) {
+                Do(out, kGoTo, 5, uppercut, kLightFalling + kLandingSteps - 1);
+                break;
+            }
             UppercutStep(out, step, uppercut);
             const uint32_t kind = Half(base, step);
             if (!out.fits || kind == kGoTo || kind == 1) break;
@@ -296,6 +369,13 @@ bool Make(uint8_t* base, const Fighter& f)
             if (!out.fits || Half(base, step) >> 8 == 0xFA) break;
         }
     }
+    if (f.number == kRyu)
+        for (uint32_t i = 0; i < kSupers; ++i) {
+            constexpr uint32_t kExKick = 35;
+            for (const uint32_t half : {4u, 0x0020u, 0x0A00u, 0x0004u}) out.Half(half);  // as his other Super Arts have it, but for short steps
+            PutWord(base, at.attacks + 4 * (f.animations + kNewAnimations + i), out.at - at.attacks);
+            i ? AirSuper(out, f.animations) : Spin(out, Attack(base, kRyu, kExKick));
+        }
     // The two places that are nothing: his Hadoken again, so that every number leads somewhere.
     for (uint32_t i = 4; sean && i < kNewAnimations; ++i) PutWord(base, at.attacks + 4 * (f.animations + i), Word(base, at.attacks + 4 * f.animations));
     return command.fits && lines.fits && out.fits;
@@ -317,11 +397,19 @@ bool SetNewMoves(uint8_t* base, std::span<const int> fighters, bool tackle)
         const uint32_t commands = Word(base, kCommands + 4 * uint32_t(f.number));
         for (const uint32_t set : {0u, 56u}) {
             PutWord(base, commands + 4 * (set + uint32_t(f.place)), on ? made.command : kNoCommand);
+            if (f.number == kRyu) {
+                PutWord(base, commands + 4 * (set + uint32_t(kSpinPlace)), on ? made.spin : kNoCommand);
+                PutWord(base, commands + 4 * (set + uint32_t(kAirSuperPlace)), on ? Word(base, Word(base, kCommands + 4 * uint32_t(kAkuma)) + 4 * (set + uint32_t(kAirSuperPlace))) : kNoCommand);
+            }
             if (f.number != kSean) continue;
             PutWord(base, commands + 4 * (set + uint32_t(kUppercutPlace)), on ? made.uppercut : kNoCommand);
             PutWord(base, commands + 4 * (set + uint32_t(kTackle)), on && tackle ? made.tackle : kOwnTackle);
         }
         PutWord(base, kSteps + 16 * uint32_t(f.number) + 4 * uint32_t(f.group), on ? made.lines : OwnLines(f));
+        if (f.number == kRyu) {
+            PutWord(base, kSteps + 16 * uint32_t(f.number), on ? made.supers : kRyusSupers);
+            PutWord(base, kSteps + 16 * uint32_t(f.number) + 8, on ? made.air_supers : kRyusAirSupers);
+        }
     }
     KeepAnimations(base, fighters);
     return true;
@@ -345,6 +433,7 @@ const Fireball* FireballOf(int fighter, int record, bool effect)
         {kRyu, 4, 7, kElectricity},                         // Shinku Hadoken
         {kRyu, 44, 47, kElectricity},
         {kRyu, 117, 117, kElectricity, kRyusEx, 2},         // EX in the air
+        {kRyu, 118, 121, kElectricity},                     // Shinku Hadoken in the air
         {kKen, 40, 42, kFire},                              // only to look at
         {kKen, 114, 116, kFire},
         {kKen, 43, 43, kFire, kAkumasFire, 3},              // EX: Akuma's strongest fire Hadoken
@@ -362,6 +451,7 @@ const Fireball* FireballOf(int fighter, int record, bool effect)
 int NewCommand(int fighter, int which)
 {
     if (which == 1) return fighter == kSean ? kUppercutPlace : 0;
+    if (which > 1) return fighter != kRyu ? 0 : which == 2 ? kAirSuperPlace : kSpinPlace;
     for (const Fighter& f : kFighters)
         if (f.number == fighter) return f.place;
     return 0;
@@ -396,6 +486,23 @@ bool InAirHadoken(const uint8_t* base, uint32_t fighter)
 {
     constexpr uint32_t kMove = 0x28;
     return Half(base, fighter + kMove) == kAirNumber;
+}
+
+void HoldSpin(uint8_t* base, uint32_t fighter)
+{
+    constexpr uint32_t kMove = 0x28, kPhase = 0x2A, kAnimation = 0x208, kAlong = 0x7C, kUp = 0x80, kAlongMore = 0x84, kUpMore = 0x88;
+    constexpr uint32_t kSpinning = 18, kInTheAir = 2, kExKick = 35, kSlow = 128 << 8, kFalls = uint32_t(-32 * 256);  // the last as in the EX one
+    if (Half(base, fighter + kMove) != kSpinning || Half(base, fighter + kPhase) != kInTheAir) return;
+    const uint32_t animation = Half(base, fighter + kAnimation);
+    uint32_t spin = 0;
+    for (const Fighter& f : kFighters)
+        if (f.number == kRyu) spin = f.animations + kNewAnimations;
+    if (animation == spin && int32_t(Word(base, fighter + kUp)) <= 0) {
+        PutWord(base, fighter + kAlong, kSlow);
+        for (const uint32_t at : {kUp, kAlongMore, kUpMore}) PutWord(base, fighter + at, 0);
+    } else if (animation == kExKick && !Word(base, fighter + kUpMore)) {
+        PutWord(base, fighter + kUpMore, kFalls);
+    }
 }
 
 uint32_t AkumasPaths(const uint8_t* base) { return Word(base, kFighterData + kDataSize * kAkuma + kPathsAt); }

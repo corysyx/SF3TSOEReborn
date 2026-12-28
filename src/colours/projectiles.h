@@ -52,12 +52,12 @@ inline constexpr int kFirstSwap = 600;
 constexpr int SwapRow(int thrown, int look) { return kFirstSwap + 20 * thrown + look; }
 
 // The new moves (moves/new_moves.h) throw projectiles that the game has no colours of for these fighters: his flies like `flies` and
-// looks like `look`, in the blue of Ryu's Hadoken.
-struct NewThrown { int fighter; const char* name; uint8_t flies[2]; int look; };
+// looks like `look`, in the blue of Ryu's Hadoken; Ken's in the colours of his fire, with that on.
+struct NewThrown { int fighter; const char* name; uint8_t flies[3]; int look; };
 std::span<const NewThrown> AllNewThrown();
 bool IsNew(int thrown);  // a place in AllThrown
 // And these look like another one with the new moves on, in the fighter's own colours for it: lightning and fire, as they hurt.
-struct Livened { int fighter, first, last, look; bool down; };  // records in 0x820CCCF0; `down`: from the air
+struct Livened { int fighter, first, last, look; bool down; double size = 1; };  // records in 0x820CCCF0; `down`: from the air
 std::span<const Livened> AllLivened();
 // A set of colours with the shades of another one, light for light.
 std::map<int, Colour> InShadesOf(const std::map<int, Colour>& colours, const std::map<int, Colour>& shades);

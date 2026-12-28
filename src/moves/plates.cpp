@@ -9,7 +9,8 @@ namespace sf3tsoereborn::moves {
 namespace {
 
 constexpr Plate kOriginals{"ORIGINAL MOVES", Plate::kOriginal}, kGo{"READY", Plate::kReady};
-constexpr Plate kRyus[] = {{"AIR HADOU-KEN", Plate::kMove, kFirstMove, true}, {"ELECTRICITY", Plate::kEffect, kSecondMove}, kOriginals, kGo};
+constexpr Plate kRyus[] = {{"AIR HADOU-KEN", Plate::kMove, kFirstMove, true}, {"ELECTRICITY", Plate::kEffect, kSecondMove},
+                          {"AIR SHINKUU", Plate::kMove, kAirSuper}, {"SUPER TATSUMAKI", Plate::kMove, kSpin}, kOriginals, kGo};
 constexpr Plate kKens[] = {{"AIR HADOU-KEN", Plate::kMove, kFirstMove, true}, {"FIRE", Plate::kEffect, kSecondMove}, kOriginals, kGo};
 constexpr Plate kSeans[] = {{"HADOU-KEN", Plate::kMove, kFirstMove, true}, {"SHORYU-KEN", Plate::kMove, kSecondMove}, kOriginals, kGo};
 

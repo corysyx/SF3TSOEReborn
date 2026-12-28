@@ -37,12 +37,14 @@ int main()
     }
     Choosing now;
     const auto plates = PlatesOf(2);
-    CHECK(!Press(now, plates) && now.chosen == kSecondMove && !Press(now, plates) && now.chosen == kEveryMove);
+    CHECK(!Press(now, plates) && now.chosen == (kEveryMove & ~kFirstMove) && !Press(now, plates) && now.chosen == kEveryMove);
     now.plate = 1;
-    CHECK(!Press(now, plates) && now.chosen == kFirstMove);
+    CHECK(!Press(now, plates) && now.chosen == (kEveryMove & ~kSecondMove));
     now.plate = 3;
-    CHECK(Press(now, plates) && now.chosen == kFirstMove);
-    now.plate = 2;
+    CHECK(!Press(now, plates) && now.chosen == (kFirstMove | kAirSuper));
+    now.plate = 5;
+    CHECK(Press(now, plates) && now.chosen == (kFirstMove | kAirSuper));
+    now.plate = 4;
     CHECK(Press(now, plates) && now.chosen == 0);
     CHECK(!IsOurs(0) && !IsOurs(2) && !IsOurs(0xFFFF) && !HasChoice(0) && !HasChoice(2) && !HasChoice(0xFF) && ArtOf(1) == 1);
     for (int art = 0; art < 3; ++art)

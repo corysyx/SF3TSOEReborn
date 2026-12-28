@@ -1,3 +1,4 @@
+#include <algorithm>
 // The lists need the game's own, which can't be in here: SetNewMoves only has to notice that they're missing and leave all as it is.
 // Whether the moves are right is tested with the game's own code, see docs/new-moves.md.
 #include "moves/new_moves.h"
@@ -23,5 +24,9 @@ int main()
     const auto out = colours::InShadesOf(pink, blue);
     CHECK(out.at(1) == blue.at(1) && out.at(3) == blue.at(3) && out.size() == 3);
     CHECK(colours::AllNewThrown().size() == 3);
+    // Ken's air Hadokens keep Akuma's shape, EX as well, and only take the colours of fire; Ryu's Super Art from the air is lightning.
+    for (const auto& each : colours::AllLivened()) CHECK(each.fighter != 11 || each.last < 114 || each.first > 117);
+    const auto live = colours::AllLivened();
+    CHECK(std::ranges::any_of(live, [](const auto& each) { return each.fighter == 2 && each.first == 118 && each.last == 121 && each.down; }));
     return failed;
 }

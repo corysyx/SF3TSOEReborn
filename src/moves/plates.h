@@ -12,8 +12,8 @@
 namespace sf3tsoereborn::moves {
 
 // What can be chosen, one bit each. By fighter: Ryu's and Ken's Hadoken in the air, Sean's Hadoken; Ryu's lightning, Ken's fire, Sean's
-// Shoryuken.
-enum Choice : uint32_t { kFirstMove = 1, kSecondMove = 2, kEveryMove = 3 };
+// Shoryuken; and Ryu's Super Arts: the Shinku Hadoken in the air, the Shinku Tatsumaki Senpukyaku.
+enum Choice : uint32_t { kFirstMove = 1, kSecondMove = 2, kAirSuper = 4, kSpin = 8, kEveryMove = 15 };
 
 struct Plate {
     enum Kind : uint8_t { kMove, kEffect, kOriginal, kReady };
