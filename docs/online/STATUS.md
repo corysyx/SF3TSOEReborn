@@ -358,3 +358,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   after it. Check new engine functions against `sdk/lib/rexruntime.lib`.
 - 2026-12-28 (Track B): tried by the user and, as he asked, in `online`: Ryu's Shinku Hadoken in the air and Shinku Tatsumaki Senpukyaku, each on a
   plate of its own; Ken's air Hadokens in the colours of fire. Both PCs need the new version (`kOnlineVersion` 14). New hook: `0x82358658`. See docs/new-moves.md.
+- 2026-12-28 (Track A): **CRT filters on Vulkan too**: `shaders/final_picture.frag`, the same picture as the Direct3D one on software drivers.
+  Not yet seen in the real game on Vulkan. With Direct3D 12 on an Intel chip they still can't show; the Esc menu now says to pick Vulkan.
+  To check a PC: `Loaded replacement SPIR-V 3CA0229867680A80` (Vulkan) or `Loaded replacement DXBC 3CA0229867680A80` (Direct3D) in the log.

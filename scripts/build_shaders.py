@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Turns shaders/final_picture.hlsl into src/video/final_picture_shader.h. Only for people who change the shader; Windows only.
+"""Turns shaders/final_picture.hlsl into src/video/final_picture_shader.h, for Direct3D 12, and with --spirv final_picture.frag into
+src/video/final_picture_spirv.h, for Vulkan. Only for people who change the shader. Both have to be made again then.
 
 It uses Microsoft's compiler, d3dcompiler_47.dll, which every Windows 10 and 11 has.  Run:  python scripts/build_shaders.py
 On another system `--blob FILE` takes a file that was compiled elsewhere (entry point main, ps_5_1, with
 D3DCOMPILE_ENABLE_UNBOUNDED_DESCRIPTOR_TABLES), and `--source FILE` writes the source as one file for that.
+
+--spirv needs glslangValidator and spirv-opt, which are in the Vulkan SDK and in most Linux systems.
 """
 import argparse
 import ctypes
 import pathlib
 import re
+import subprocess
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -37,23 +42,40 @@ def compiled(text):
     return content(code)
 
 
+def header(data, name, file, source_name):
+    rows = "\n".join("    " + "".join(f"{b}," for b in data[i:i + 40]) for i in range(0, len(data), 40))
+    (ROOT / "src/video" / file).write_text(
+        f"// Made by scripts/build_shaders.py from shaders/{source_name}. Don't change it by hand.\n#pragma once\n\n"
+        f"namespace sf3tsoereborn::video {{\n\n// clang-format off\ninline constexpr unsigned char {name}[] = {{\n"
+        f"{rows}\n}};\n// clang-format on\n\n}}  // namespace sf3tsoereborn::video\n", encoding="utf-8", newline="\n")
+    print(f"src/video/{file}: {len(data)} bytes")
+
+
+def spirv():
+    with tempfile.TemporaryDirectory() as folder:
+        plain, small = pathlib.Path(folder) / "plain.spv", pathlib.Path(folder) / "small.spv"
+        subprocess.run(["glslangValidator", "--target-env", "vulkan1.0", f"-I{ROOT / 'shaders'}", str(ROOT / "shaders/final_picture.frag"),
+                        "-o", str(plain)], check=True)
+        subprocess.run(["spirv-opt", "--target-env=vulkan1.0", "-O", "--strip-debug", str(plain), "-o", str(small)], check=True)
+        return small.read_bytes()
+
+
 def main():
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("--blob", type=pathlib.Path)
     arguments.add_argument("--source", type=pathlib.Path)
+    arguments.add_argument("--spirv", action="store_true")
     chosen = arguments.parse_args()
+    if chosen.spirv:
+        header(spirv(), "kFinalPictureSpirv", "final_picture_spirv.h", "final_picture.frag")
+        return
     if chosen.source:
         chosen.source.write_text(source(), encoding="utf-8")
         return
     data = chosen.blob.read_bytes() if chosen.blob else compiled(source())
     if data[:4] != b"DXBC":
         raise SystemExit("That isn't a compiled shader.")
-    rows = "\n".join("    " + "".join(f"{b}," for b in data[i:i + 40]) for i in range(0, len(data), 40))
-    (ROOT / "src/video/final_picture_shader.h").write_text(
-        "// Made by scripts/build_shaders.py from shaders/final_picture.hlsl. Don't change it by hand.\n#pragma once\n\n"
-        "namespace sf3tsoereborn::video {\n\n// clang-format off\ninline constexpr unsigned char kFinalPictureShader[] = {\n"
-        f"{rows}\n}};\n// clang-format on\n\n}}  // namespace sf3tsoereborn::video\n", encoding="utf-8", newline="\n")
-    print(f"src/video/final_picture_shader.h: {len(data)} bytes")
+    header(data, "kFinalPictureShader", "final_picture_shader.h", "final_picture.hlsl")
 
 
 main()

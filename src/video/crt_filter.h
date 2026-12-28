@@ -45,6 +45,7 @@ std::optional<std::vector<uint8_t>> AddFilterRow(std::span<const uint8_t> flash)
 // As the game starts, in this order. Prepare() says whether the filters can work here; only then is the row changed.
 bool Prepare(const std::filesystem::path& settings);          // before the game's files are opened
 bool Ready();
+bool NeedsVulkan();  // the engine draws here in a way that the filters aren't for: Direct3D 12 on an Intel chip
 void PutShader(rex::Runtime& runtime, bool with_pictures);    // once before the engine makes its shaders and once after
 
 // Picks a filter and saves it. "Smooth edges" goes off with it, as it would smear the filter's fine pattern.

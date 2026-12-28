@@ -648,6 +648,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::EndCombo();
     }
     if (!row) return;
+    if (video::NeedsVulkan())
+      ImGui::TextWrapped("On this graphics chip the filters need Vulkan. Pick it below, under Graphics card and testing, and restart.");
     int strength = std::atoi(rex::cvar::GetFlagByName("crt_strength").c_str());
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("CRT strength");

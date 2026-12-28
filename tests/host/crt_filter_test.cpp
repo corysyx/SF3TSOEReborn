@@ -8,6 +8,7 @@
 #include "lobby/game_font.h"
 #include "video/crt_filter.h"
 #include "video/final_picture_shader.h"
+#include "video/final_picture_spirv.h"
 
 using namespace sf3tsoereborn::video;
 
@@ -69,6 +70,9 @@ int main(int count, char** words)
 
     CHECK(std::string_view(reinterpret_cast<const char*>(kFinalPictureShader), 4) == "DXBC");
     CHECK((kFinalPictureShader[24] | size_t(kFinalPictureShader[25]) << 8) == (sizeof kFinalPictureShader & 0xFFFF));
+
+    CHECK(kFinalPictureSpirv[0] == 0x03 && kFinalPictureSpirv[1] == 0x02 && kFinalPictureSpirv[2] == 0x23 && kFinalPictureSpirv[3] == 0x07);
+    CHECK(sizeof kFinalPictureSpirv % 4 == 0);
 
     if (count > 1) {
         std::ifstream in(words[1], std::ios::binary);

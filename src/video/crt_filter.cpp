@@ -2,6 +2,7 @@
 
 #include <bit>
 #include <fstream>
+#include <span>
 #include <string>
 #include <system_error>
 
@@ -13,6 +14,7 @@
 #include <rex/system/interfaces/graphics.h>
 
 #include "video/final_picture_shader.h"
+#include "video/final_picture_spirv.h"
 
 REXCVAR_DEFINE_STRING(crt_filter, "off", "Video", "Makes fights look like an old screen")
     .allowed({"off", "arcade", "trinitron", "dots", "tv", "cabinet", "lines"});
@@ -21,7 +23,7 @@ REXCVAR_DEFINE_INT32(crt_strength, 100, "Video", "How strong the CRT filter is, 
 namespace sf3tsoereborn::video {
 
 struct State {
-    bool ready = false;
+    bool ready = false, needs_vulkan = false;
     std::filesystem::path settings, folder;
 };
 State& TheState()
@@ -31,6 +33,7 @@ State& TheState()
 }
 
 bool Ready() { return TheState().ready; }
+bool NeedsVulkan() { return TheState().needs_vulkan; }
 
 void Pick(size_t row)
 {
@@ -44,19 +47,20 @@ void Pick(size_t row)
     if (!TheState().settings.empty()) rex::cvar::SaveConfigSubset(TheState().settings, changed);
 }
 
-#if REX_PLATFORM_WIN32 && !defined(SF3TSOEREBORN_TU)  // the shader is for Direct3D; the addresses for the game without an update
+#ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
 namespace {
 
-// The engine looks for <the original's fingerprint>_<how it's drawn>.dxbc. "How" is five values from the corners, and the early
-// depth test, which the engine leaves out where the picture's alpha is tested.
+// The engine looks for <the original's fingerprint>_<how it's drawn>, .dxbc for Direct3D 12 and .spv for Vulkan.
+// "How" is five values from the corners, and the early depth test, which the engine leaves out where the picture's alpha is tested.
 constexpr const char* kUsual = "3CA0229867680A80_000040000000001F.dxbc";
 constexpr const char* kWithAlphaTest = "3CA0229867680A80_000000000000001F.dxbc";
+constexpr const char* kOnVulkan[] = {"3CA0229867680A80_000040000000001F.spv", "3CA0229867680A80_000000000000001F.spv"};
 
-bool Write(const std::filesystem::path& path)
+bool Write(const std::filesystem::path& path, std::span<const unsigned char> shader)
 {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(kFinalPictureShader), sizeof kFinalPictureShader);
+    out.write(reinterpret_cast<const char*>(shader.data()), std::streamsize(shader.size()));
     out.close();
     return bool(out);
 }
@@ -68,29 +72,28 @@ bool Prepare(const std::filesystem::path& settings)
     State& state = TheState();
     state.settings = settings;
     state.folder = settings.parent_path() / "crt-filter";
-    if (rex::cvar::GetFlagByName("gpu_backend") == "vulkan" || rex::cvar::GetFlagByName("render_target_path_d3d12") == "rov" ||
-        rex::cvar::GetFlagByName("d3d12_bindless") == "false") {
-        REXLOG_INFO("[crt] the filters need Direct3D 12; the game keeps its own scan lines");
-        return false;
-    }
     std::error_code error;
     std::filesystem::create_directories(state.folder, error);
     std::filesystem::remove(state.folder / kWithAlphaTest, error);
-    state.ready = Write(state.folder / kUsual);
+    state.ready = Write(state.folder / kUsual, kFinalPictureShader);
+    for (const char* name : kOnVulkan) state.ready = Write(state.folder / name, kFinalPictureSpirv) && state.ready;
     if (!state.ready) REXLOG_WARN("[crt] the filters' file couldn't be written; the game keeps its own scan lines");
     return state.ready;
 }
 
 void PutShader(rex::Runtime& runtime, bool with_pictures)
 {
-    const State& state = TheState();
+    State& state = TheState();
     auto* const graphics = runtime.graphics_system();
     if (!state.ready || !graphics) return;
-    // On Intel cards the engine draws in another way that this shader isn't for. Its list of shaders is named after the way.
+    // With Direct3D 12 on Intel chips the engine draws in another way that this shader isn't for. Its list of shaders is named after the
+    // way. On Vulkan it's one way for all.
     std::error_code none;
     const auto lists = runtime.cache_root() / "shaders" / "shareable";
-    if (std::filesystem::exists(lists / "58410B16.rtv.d3d12.xpso", none) && !std::filesystem::exists(lists / "58410B16.rov.d3d12.xpso", none))
-        Write(state.folder / kWithAlphaTest);
+    const bool usual = std::filesystem::exists(lists / "58410B16.rtv.d3d12.xpso", none);
+    const bool other = std::filesystem::exists(lists / "58410B16.rov.d3d12.xpso", none);
+    if (usual && !other) Write(state.folder / kWithAlphaTest, kFinalPictureShader);
+    state.needs_vulkan = other && !usual && rex::cvar::GetFlagByName("gpu_backend") != "vulkan";
     rex::system::AssetReplacementConfig config;
     config.shader_mod_roots = runtime.ModOverlayRoots("shaders");
     config.shader_mod_roots.push_back(state.folder);
@@ -112,7 +115,7 @@ void PutShader(rex::Runtime&, bool) {}
 
 }  // namespace sf3tsoereborn::video
 
-#if REX_PLATFORM_WIN32 && !defined(SF3TSOEREBORN_TU)
+#ifndef SF3TSOEREBORN_TU
 
 namespace {
 
