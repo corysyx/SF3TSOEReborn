@@ -214,8 +214,7 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
     constexpr const char* kPlace = "\\Device\\ColourEdit";
     auto layers = runtime.ModOverlayRoots("game");
     layers.push_back(copies);
-    auto device = std::make_unique<rex::filesystem::HostPathDevice>(kPlace, std::filesystem::absolute(game_files),
-                                                                    !REXCVAR_GET(allow_game_relative_writes));
+    auto device = std::make_unique<rex::filesystem::HostPathDevice>(kPlace, std::filesystem::absolute(game_files), true);
     device->set_overlay_roots(std::move(layers));
     auto* const files = runtime.file_system();
     if (!files || !device->Initialize() || !files->RegisterDevice(std::move(device))) {
