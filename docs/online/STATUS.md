@@ -384,3 +384,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   move), and Akuma can have Ryu's or Ken's EX moves. See docs/new-moves.md. `kOnlineVersion` is **20** there. New hook: `0x8233AA40`.
   Seen by the user in the real game with version 18: Ryu with Ken's Shoryuken and Tatsumaki and with Akuma's Tatsumaki (he can combo after it), Ken and Akuma with each other's moves, Sean's
   Shoryuken: all worked, no crash. **Not yet seen:** every version of the Hadoken (hits, colours, strengths, air), borrowed moves blocked, parried and against a jumping opponent, online with them.
+- 2026-12-28 (Track B): **custom inputs and EX moves for Akuma are in `online`**: the user tried them and asked for it. `kOnlineVersion` is **20**, so both PCs need this version. Seen by him in the real game, without a crash:
+  Akuma with Ryu's EX moves, Sean's Tackle and three of Remy's moves with other inputs. **Not yet seen:** an online match with them, Akuma with Ken's EX moves (not certain from his log).
+  Next, once he has said yes to the pictures: Akuma's Dive Flip for Ryu and Sean's Ryuubikyaku for Ken.
