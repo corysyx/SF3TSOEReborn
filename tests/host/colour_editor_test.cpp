@@ -69,9 +69,94 @@ static void Chart()
     CHECK(TintName(kGis[0].top) == "BRIGHT RED" && TintName(kGis[0].top_shadow) == "DEEP RED" && TintName(kGis[5].top) == "WHITE");
 }
 
+// The two sliders: nothing at 0, never turned around, and found again from the colours alone.
+static void Sliders()
+{
+    std::vector<Colour> shades;
+    for (int i = 0; i < 14; ++i) shades.push_back({uint8_t(30 - 2 * i), uint8_t(24 - i), uint8_t(18 - i)});
+    CHECK(Adjusted({9, 20, 3}, {}) == (Colour{9, 20, 3}));
+    const Colour grey = Adjusted({30, 10, 4}, {0, -kMostAdjust}), strong = Adjusted({22, 14, 10}, {0, 6});
+    CHECK(std::abs(grey.red - grey.green) <= 1 && std::abs(grey.green - grey.blue) <= 1 && strong.red > 22 && strong.blue < 10);
+    CHECK(Adjusted({0, 0, 0}, {kMostAdjust, kMostAdjust}) == (Colour{0, 0, 0}));  // outlines stay black
+    for (int by = -kMostAdjust; by < kMostAdjust; ++by) {
+        CHECK(Brightness(Adjusted({16, 12, 8}, {by, 0})) <= Brightness(Adjusted({16, 12, 8}, {by + 1, 0})));
+        for (int light = 0; light < 31; ++light) {
+            const auto a = uint8_t(light), b = uint8_t(light + 1);
+            CHECK(Brightness(Adjusted({a, a, a}, {by, 0})) <= Brightness(Adjusted({b, b, b}, {by, 0})));
+        }
+    }
+    for (const Dye dye : {Dye{}, Dye{-1, -1, {3, 0}}, Dye{-1, -1, {-4, 5}}, Dye{75, 75, {0, 0}}, Dye{75, 75, {-3, 4}}, Dye{90, 130, {2, -3}}, Dye{TintAt(kGreyRow, 3), TintAt(kGreyRow, 3), {1, 0}}}) {
+        const auto dyed = Dyed(shades, dye, false);
+        const auto found = FindDye(shades, dyed, false);
+        CHECK(found && Dyed(shades, *found, false) == dyed);
+    }
+    auto odd = shades;
+    odd[3] = {0, 31, 0};
+    CHECK(!FindDye(shades, odd, false));
+}
+
+// Three rows of looks, the packs' kept apart from the original ones; Gill has two.
+static void Looks()
+{
+    FighterFiles files;
+    for (int i = 0; i < kLooks; ++i) {
+        Look look;
+        look.row = RowOfLook(i), look.there = i / kLooksEach != 1;  // without the first pack
+        for (int c = 1; c < kColours; ++c) look.original[size_t(c)] = {uint8_t(i), uint8_t(31 - c / 2), 9};
+        files.looks.push_back(look);
+    }
+    Editor e(3);
+    e.Loaded(files);
+    const auto press = [&](uint32_t b) { return e.Press(b, b); };
+    press(P::kA), press(P::kRight), press(P::kRight), press(P::kDown);
+    CHECK(e.Button() == 16 && e.Row() == RowOfLook(16) && IsPackRow(e.Row()) && !e.Current().IsEffect() && !e.HasOwnLook(16));
+    press(P::kDown);
+    CHECK(e.Button() == 2);
+    press(P::kUp), press(P::kLeft), press(P::kLeft), press(P::kLeft);
+    CHECK(e.Button() == 20);
+    // The sliders, below the chart: down from its last row, or from ORIGINAL
+    press(P::kA), press(P::kA), press(P::kDown);
+    CHECK(e.On() == Editor::Screen::kPieces && e.OnAdjust() == 1);
+    press(P::kLeft), press(P::kLeft), press(P::kDown), press(P::kRight);
+    CHECK(e.OnAdjust() == 2 && e.PieceAdjust() == (Adjust{-2, 1}) && e.Unsaved() && e.PieceTones() == (Editor::Tones{-1, -1}));
+    press(P::kDown);
+    CHECK(e.OnAdjust() == 0);
+    press(P::kRight);
+    CHECK(e.PieceTones().light >= 0 && e.PieceAdjust() == (Adjust{-2, 1}));  // another colour, just as dark
+    press(P::kUp);
+    CHECK(e.OnAdjust() == 2);  // up from the first row, the other way round
+    const Palette made = e.Own();
+    CHECK(press(P::kA) == Editor::Wish::kSave && e.AllChanges().contains(RowOfLook(20)) && !e.AllChanges().contains(6));
+    e.Saved(true);
+    press(P::kA);
+    CHECK(e.Own() == made && e.PieceTones().light >= 0);  // what was made is there again, and so is how
+    press(P::kX);
+    CHECK(e.Own() == e.Original() && e.PieceAdjust() == Adjust{});
+    // A pack's whole look on an original button is that look, also when nothing of it was changed.
+    press(P::kB), press(P::kDown), press(P::kA);
+    if (e.On() == Editor::Screen::kPieces) press(P::kB);
+    Editor c(3);
+    c.Loaded(files);
+    for (const uint32_t b : {P::kA, P::kDown, P::kBack, P::kDown, P::kRight}) c.Press(b, b);
+    CHECK(c.Button() == 1 && c.Press(P::kStart, P::kStart) == Editor::Wish::kSaveLook && c.Own() == files.looks[14].original);
+
+    Editor gill(0);
+    for (size_t i = 2; i < files.looks.size(); ++i) files.looks[i].there = false;
+    gill.Loaded(files);
+    gill.Press(P::kA, 0);
+    gill.Press(P::kRight, 0);
+    CHECK(gill.Button() == 1);
+    gill.Press(P::kRight, 0);
+    CHECK(gill.Button() == 0);
+    gill.Press(P::kDown, 0);
+    CHECK(gill.Button() == 0);
+}
+
 int main()
 {
     Chart();
+    Sliders();
+    Looks();
     const auto parts = FindParts(Files().looks[0].original);
     CHECK(parts.size() == 4 && parts[0].first == 1 && parts[0].last == 15 && parts[3].last == 63);
     for (int fighter : {2, 11, 12, 14}) {  // by hand: all boxes, each once
@@ -87,9 +172,9 @@ int main()
     CHECK(!e.HasOwn() && !e.OnList());
     press(P::kA);
     CHECK(e.PickStep() == Editor::Step::kButton && e.Button() == 0 && !e.HasOwnLook(0) && e.HasOwnLook(1));
-    press(P::kDown);
+    press(P::kRight);
     CHECK(e.Button() == 1 && e.HasOwn() && e.Own()[5] == (Colour{1, 2, 3}));
-    press(P::kUp), press(P::kA);
+    press(P::kLeft), press(P::kA);
     CHECK(e.OnList() && e.Order() == (std::vector<int>{0, 7}));
     for (const uint32_t b : {P::kRight, P::kLeft, P::kBack, P::kStart}) CHECK(press(b) == Editor::Wish::kNothing && e.Button() == 0 && !e.HasCopy());
     // The easy screen: a part, and its colour, which shows right away.
@@ -116,9 +201,9 @@ int main()
     // Copied to another button, and put back
     press(P::kB), press(P::kBack);
     CHECK(e.HasCopy());
-    press(P::kDown), press(P::kDown);
+    press(P::kRight), press(P::kRight);
     CHECK(press(P::kStart) == Editor::Wish::kSaveLook && e.AllChanges().at(2) == e.AllChanges().at(0));
-    press(P::kUp), press(P::kUp), press(P::kA);
+    press(P::kLeft), press(P::kLeft), press(P::kA);
     press(P::kA), press(P::kX);
     CHECK(!e.HasOwn() || e.Own() == e.Original());
     press(P::kA);

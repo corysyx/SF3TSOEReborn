@@ -54,6 +54,8 @@ endif()
 add_host_test(graphics_card_test graphics_card_test.cpp)
 
 # Fighter colours (Track B)
+add_host_test(pick_look_test pick_look_test.cpp ${REPO_SRC}/colours/pick_look.cpp ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/moves/plates.cpp
+              ${REPO_SRC}/moves/move_list.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/moves/versions.cpp)
 add_host_test(colour_set_test colour_set_test.cpp ${REPO_SRC}/colours/colour_set.cpp)
 add_host_test(colour_editor_test colour_editor_test.cpp ${REPO_SRC}/colours/colour_editor.cpp
               ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/life_bars.cpp

@@ -73,7 +73,7 @@ MoveEditor::Wish MoveEditor::PressFighters(uint32_t buttons)
         screen_ = Screen::kSlots;
         return Wish::kNothing;
     }
-    fighter_ = 1 + Step(buttons, fighter_ - 1, kFighterCount - 1);  // without Gill
+    fighter_ = Step(buttons, fighter_, kFighterCount);
     slot_ = 0;
     return Wish::kNothing;
 }

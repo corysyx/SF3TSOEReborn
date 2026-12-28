@@ -111,6 +111,7 @@ struct Side {
     options.stand_in = {PlaceIp(LinkPlace(place)), kPort};
     options.port = 0;
     options.moves = "moves of " + std::to_string(place);
+    options.packs = uint8_t(2 * place);
     options.home_ip = kThisPc;
     options.address_servers = {{"127.0.0.1", server}};
     options.lost_after = 1000ms;

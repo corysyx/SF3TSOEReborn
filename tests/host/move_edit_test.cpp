@@ -24,10 +24,10 @@ static const Move& Named(int fighter, std::string_view name)
 
 static void List()
 {
-    CHECK(MovesOf(0).empty() && MovesOf(-1).empty() && MovesOf(20).empty());
-    for (int fighter = 1; fighter < kFighterCount; ++fighter) {
+    CHECK(MovesOf(-1).empty() && MovesOf(20).empty());
+    for (int fighter = 0; fighter < kFighterCount; ++fighter) {
         const auto moves = MovesOf(fighter);
-        CHECK(moves.size() >= 7 && moves.size() <= 13);
+        CHECK(moves.size() >= 6 && moves.size() <= 13);
         uint64_t places = 0;
         int supers = 0;
         for (const Move& move : moves) {
@@ -37,7 +37,7 @@ static void List()
             for (std::string word; words >> word;)
                 CHECK(std::ranges::contains(std::initializer_list<std::string>{"d", "df", "f", "db", "b", "u", "P", "K", "PP", "PPP", "JUMP", "CHARGE", "360", "720"}, word));
         }
-        CHECK(supers >= 3 && !(places & ((uint64_t(1) << 20) - 1)) && places < uint64_t(1) << 56);
+        CHECK(supers >= (fighter ? 3 : 2) && !(places & ((uint64_t(1) << 20) - 1)) && places < uint64_t(1) << 56);
         CHECK(std::ranges::is_sorted(moves, {}, [](const Move& move) { return move.kind == Move::kSuper ? 1 : move.kind == Move::kEffect ? 2 : 0; }));
     }
 }
@@ -82,8 +82,8 @@ static void Keeping()
     CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 9 * 5);
     for (auto& fighter : all)
         for (Custom& each : fighter) each.used = true;
-    CHECK(Pack(all).size() <= 1300);
-    CHECK(Unpack("short") == Customs{} && Unpack(std::string(9, '\xFF')) == Customs{} && Unpack(std::string(9, '\0')) == Customs{});
+    CHECK(Pack(all).size() <= 1300);  // of what fits a greeting
+    CHECK(Unpack("short") == Customs{} && Unpack(std::string(9, '\xFF')) == Customs{});
 
     const auto file = std::filesystem::temp_directory_path() / "move_edit_test" / "custom-moves.txt";
     std::filesystem::remove_all(file.parent_path());
@@ -126,7 +126,7 @@ static void Motions()
     // However it's pressed about: every motion is somebody's, no two moves have the same, and it's the same after a trip to the file or the friend.
     uint32_t next = 7;
     const auto random = [&](size_t below) { next = next * 1103515245 + 12345; return size_t(next >> 16) % below; };
-    for (int fighter = 1; fighter < kFighterCount; ++fighter) {
+    for (int fighter = 0; fighter < kFighterCount; ++fighter) {
         Custom custom;
         custom.used = true;
         const auto moves = MovesOf(fighter);
@@ -192,8 +192,10 @@ static void Menu()
     MoveEditor menu({}, kRyu);
     const auto press = [&](std::initializer_list<uint32_t> buttons) { Wish wish = Wish::kNothing; for (const uint32_t button : buttons) wish = menu.Press(button); return wish; };
     press({P::kUp, P::kUp});
+    CHECK(menu.Fighter() == 0);
+    press({P::kUp});
     CHECK(menu.Fighter() == 19);
-    press({P::kDown, P::kDown, P::kA, P::kDown, P::kA});
+    press({P::kDown, P::kDown, P::kDown, P::kA, P::kDown, P::kA});
     CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 8 && menu.New().size() == 4);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kSlots && !menu.At(1).used);  // nothing done, nothing made
     press({P::kA, P::kA});  // his Hadouken off

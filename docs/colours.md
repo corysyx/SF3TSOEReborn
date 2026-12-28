@@ -4,7 +4,8 @@ Found on 2026-12-27 by reading `default.xex` (SHA-256 `1eb11602...cfab6e`), for 
 
 ## The files
 
-`assets/Colors/plNNpl.bin`, 3584 bytes: 28 rows of 64 colours. Gill's (`pl00pl.bin`) is twice as long and laid out differently.
+`assets/Colors/plNNpl.bin`, 3584 bytes: 28 rows of 64 colours. Gill's (`pl00pl.bin`) is twice as long: the same 28 rows, then again with the
+fire (17 to 31) and the ice (1 to 15) on the other side, for when he turns around. He has two outfits, 0 for the punches and 1 for the kicks.
 
 | Rows | What |
 |---|---|
@@ -53,7 +54,7 @@ File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 i
 
 ## Colour Edit
 
-**Built, all fighters but Gill, not yet seen in the running game.** `src/colours/`:
+**Built, all fighters, used in the running game; the parts from 28 December (evening) not yet.** `src/colours/`:
 
 | File | What |
 |---|---|
@@ -63,6 +64,22 @@ File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 i
 | `colour_editor_draw.cpp` | The drawing, with the lobby menu's canvas, now in `src/lobby/canvas.h` |
 
 If the row is missing, the log says why (`[colours] ...`).
+
+**21 looks for each fighter** (7 of Gill's are 2): the original ones, and 7 from each colour pack that's installed. A pack's look is its number, `pack * 7 + outfit`; in the text
+file it's `outfit 100` to `113` (`RowOfLook`), and its projectiles are under `outfit 7` to `20`. **Brightness and saturation** (`Adjusted` in `tints.cpp`) are only in the colours: when a
+part is picked again, `FindDye` finds the chart's colour and both sliders from them. They come after the chart's colour, and with ORIGINAL they change the original colours.
+
+## The colour packs, and the menu after picking a fighter
+
+- `0x821E66B0` has a table of 20 fighters by 10 sets. 0 is the original, 1 a second set of the game's own with 6 outfits (its icons are called ColorpakWinning; file rows 7 to 12), and each colour pack
+  goes in the first free place, **in the order they were opened**. So a pack is found by its name at `+0xA04`: `DLC_CP1`, `DLC_CP2` (`pack_looks.cpp`). The table hangs on who's signed in, at `+0x2E6B10`.
+- In a pack's text file `Default` is the heavy kick (`0x82A8C478` has the names in order).
+- Picking goes in steps for each player, `0x83436520 + 4 * player`: 2 a fighter, 3 waiting, 4 a Super Art, 5 ready; `0x822DC5C0` runs one frame of them. `pick_look_hook.cpp` doesn't let step 4 run while
+  the menu is there. The choice is in the row of the Super Art (`0x834357FC`), as the versions of Move Edit are afterwards, with other marks (`pick_look.h`).
+- Taking a look sets the outfit, lends the game the pack's place in the player's setting (`+0x294` + fighter), and has the full set filled in again, online sent again (`0x82219EF8`).
+- Online both PCs go through the menu with the same buttons, so each must know which packs the other has: a byte in the greeting (`Greeting::packs`, `kOnlineVersion` 19). The other player's box only says that he's choosing.
+- **Checked** with this code itself on the game's own steps in an emulator: both players, packs in any order, the same fighter twice, time running out; the colours in the fight; and as two PCs of which one has no
+  packs. **Not yet seen in the running game.**
 
 ## Online: both players see each other's colours
 
@@ -99,6 +116,7 @@ rows and the pictures.
 - Rows +1 to +6 of each player in the table `0x833771A0` (and again at +9 to +14) are file rows 16 to 21, from `0x8230A300`; 22 to 25 go to table rows 502 to 509.
 - A picture's square says in its flags (`& 0x3FFF`) how many rows further on its colours are. From 32 on that's a row of `default.bin`, shared by
   both players: `effect 32` to `effect 63` in the text files, `PaintShared` in the hook. Player 1's changes go first when both want the same row.
+- Gill's effects aren't in the menu: they're twice in his file, too.
 - Rows 16, 18 and 22 to 25 are the whole fighter in one colour, 17 is grey smoke.
 - Kept in the fighter's text file as `effect 16` and so on. Older builds don't know all of these and then use none of the file.
 - They're the same rows for both players. When both pick the same fighter, one player's mustn't get to the other, so the hook puts

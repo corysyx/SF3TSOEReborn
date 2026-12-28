@@ -25,14 +25,25 @@ std::optional<std::vector<int>> Numbers(std::string_view line)
 
 }  // namespace
 
-bool IsRow(int row) { return (row >= 0 && row < kOutfits) || (row >= kFirstEffect && row < kEndEffects) || (row >= kFirstShared && row < kEndShared); }
+bool IsRow(int row) { return (row >= 0 && row < kOutfits) || (row >= kFirstEffect && row < kEndEffects) || (row >= kFirstShared && row < kEndShared) || IsPackRow(row); }
+
+Changes WithTurnedGill(const Changes& changes)
+{
+    Changes both;
+    for (const auto& [row, colours] : changes) {
+        if (row < 0 || row >= kLooksEach) continue;
+        both[row] = colours;
+        for (const auto& [number, colour] : colours) both[row + kGillTurned][OnTurnedGill(number)] = colour;
+    }
+    return both;
+}
 
 std::string ToText(const Changes& changes)
 {
     std::string text;
     for (const auto& [outfit, colours] : changes) {
         if (colours.empty()) continue;
-        text += (outfit < kFirstEffect ? "outfit " : "effect ") + std::to_string(outfit) + "\n";
+        text += (!IsEffectRow(outfit) ? "outfit " : "effect ") + std::to_string(outfit) + "\n";
         for (const auto& [number, c] : colours)
             text += std::to_string(number) + " = " + std::to_string(c.red) + " " + std::to_string(c.green) + " " +
                     std::to_string(c.blue) + "\n";
@@ -55,7 +66,7 @@ std::optional<Changes> FromText(std::string_view text, std::string* problem)
         bool good = false;
         if (line.starts_with(kOutfit) || line.starts_with(kEffect)) {
             const auto n = Numbers(line.substr(kOutfit.size()));
-            good = n && n->size() == 1 && IsRow((*n)[0]) && ((*n)[0] >= kFirstEffect) == line.starts_with(kEffect);
+            good = n && n->size() == 1 && IsRow((*n)[0]) && IsEffectRow((*n)[0]) == line.starts_with(kEffect);
             if (good) outfit = (*n)[0];
         } else if (outfit) {
             const auto n = Numbers(line);
@@ -72,9 +83,12 @@ std::optional<Changes> FromText(std::string_view text, std::string* problem)
 
 void Apply(const Changes& changes, std::span<uint8_t> file)
 {
+    // Gill's file goes on to where other files have ended. Row 32 on is another file's for the others, so his turned rows have to be asked for.
+    const bool gills = file.size() >= kGillFile;
     for (const auto& [outfit, colours] : changes) {
         const size_t start = size_t(outfit) * kColours * 2;
-        if (!IsRow(outfit) || outfit >= kFirstShared || start + kColours * 2 > file.size()) continue;
+        const bool turned = gills && outfit >= kGillTurned && outfit < kGillTurned + kLooksEach;
+        if ((!turned && (!IsRow(outfit) || outfit >= kFirstShared)) || start + kColours * 2 > file.size()) continue;
         for (const auto& [number, colour] : colours) {
             if (number < 1 || number >= kColours) continue;
             const uint16_t value = ToGame(colour);

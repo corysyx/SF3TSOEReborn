@@ -104,7 +104,7 @@ void Editor::PickButton(int button)
     for (const int kind : {0, 1, 2}) {
         for (int i = 0; i < int(files_.looks.size()); ++i) {
             Look& look = files_.looks[size_t(i)];
-            if ((look.thrown >= 0 ? 1 : look.IsEffect() || !fighter ? 2 : 0) != kind || (kind == 0 && look.row != button)) continue;
+            if ((look.thrown >= 0 ? 1 : look.IsEffect() || !fighter ? 2 : 0) != kind || (kind == 0 && fighter && look.row != RowOfLook(button))) continue;
             if (kind == 1) {
                 const auto found = Swapped().looks.find(look.thrown);
                 MakeLike(look, found == Swapped().looks.end() ? -1 : found->second, files_.choices);
@@ -183,23 +183,31 @@ void Editor::FindPieces()
     if (pieces_.empty()) add("EVERYTHING", {{1, kColours - 1}});
 }
 
-Editor::Tones Editor::TonesOf(const Piece& piece) const
-{
-    std::vector<Colour> now, original;
-    for (const int i : piece.colours) now.push_back(own_[size_t(i)]), original.push_back(Original()[size_t(i)]);
-    if (now == original) return {-1, -1};
-    if (const auto found = FindTones(original, now, Current().glows)) return {found->first, found->second};
-    return {-2, -2};
-}
-
 void Editor::PickPiece(int piece)
 {
     piece_ = piece;
     piece_from_ = -1;
     on_shadow_ = false;
-    tones_ = TonesOf(pieces_[size_t(piece)]);
+    piece_start_.clear();
+    std::vector<Colour> original;
+    for (const int i : pieces_[size_t(piece)].colours) piece_start_.push_back(own_[size_t(i)]), original.push_back(Original()[size_t(i)]);
+    const auto dye = FindDye(original, piece_start_, Current().glows);
+    tones_ = dye ? Tones{dye->light, dye->shadow} : Tones{-2, -2};
+    adjust_ = dye ? dye->adjust : Adjust{};
     column_ = tones_.light < 0 ? 0 : tones_.light % kTintColumns + 1;
     line_ = tones_.light < 0 ? kBrightRow : tones_.light / kTintColumns;
+}
+
+// Always from the original colours, so that trying many loses nothing. Colours that were made shade by shade are only made brighter or stronger.
+void Editor::DyePiece()
+{
+    const Piece& piece = pieces_[size_t(piece_)];
+    std::vector<Colour> shades;
+    for (const int i : piece.colours) shades.push_back(Original()[size_t(i)]);
+    if (tones_.light == -2) shades = piece_start_;
+    shades = Dyed(shades, {std::max(tones_.light, -1), std::max(tones_.shadow, -1), adjust_}, Current().glows);
+    for (size_t i = 0; i < shades.size(); ++i) own_[size_t(piece.colours[i])] = shades[i];
+    piece_from_ = -100;  // no more blinking
 }
 
 bool Editor::CanWearGi() const { return WearsGi(fighter_) && !Current().IsEffect(); }
@@ -240,26 +248,41 @@ Editor::Wish Editor::PressPieces(uint32_t buttons)
             return Wish::kNothing;
         }
         on_shadow_ = !on_shadow_;
+        on_adjust_ = 0;
         const int tint = on_shadow_ ? tones_.shadow : tones_.light;
         column_ = tint % kTintColumns + 1, line_ = tint / kTintColumns;
         return Wish::kNothing;
     }
     if (buttons & kDirections) {
-        constexpr int kWide = kTintColumns + 1;
+        constexpr int kWide = kTintColumns + 1, kAdjusts = 2;
+        if (on_adjust_ && (buttons & (Presses::kLeft | Presses::kRight))) {
+            int& at = on_adjust_ == 1 ? adjust_.brightness : adjust_.saturation;
+            at = std::clamp(at + (buttons & Presses::kRight ? 1 : -1), -kMostAdjust, kMostAdjust);
+            DyePiece();
+            return Wish::kNothing;
+        }
+        // Down from the last row of the chart are the sliders, and then its first row again. ORIGINAL is as high as the chart.
+        const bool up = buttons & Presses::kUp, down = buttons & Presses::kDown;
+        if (on_adjust_ && (up || down)) {
+            on_adjust_ += down ? 1 : -1;
+            if (on_adjust_ >= 1 && on_adjust_ <= kAdjusts) return Wish::kNothing;
+            on_adjust_ = 0;
+            line_ = down ? 0 : kTintRows - 1;
+            if (column_ == 0) return Wish::kNothing;
+        } else if (up || down) {
+            if (column_ == 0 || line_ == (down ? kTintRows - 1 : 0)) {
+                on_adjust_ = down ? 1 : kAdjusts;
+                return Wish::kNothing;
+            }
+            line_ += down ? 1 : -1;
+        }
         if (buttons & Presses::kLeft) column_ = (column_ + kWide - 1) % kWide;
         if (buttons & Presses::kRight) column_ = (column_ + 1) % kWide;
-        if (column_ > 0 && (buttons & Presses::kUp)) line_ = (line_ + kTintRows - 1) % kTintRows;
-        if (column_ > 0 && (buttons & Presses::kDown)) line_ = (line_ + 1) % kTintRows;
         const int tint = line_ * kTintColumns + column_ - 1;
         if (column_ == 0) tones_ = on_shadow_ ? Tones{tones_.light, tones_.light} : Tones{-1, -1};  // for the shadows: as the rest
         else if (on_shadow_) tones_.shadow = tint;
         else tones_ = {tint, tones_.light >= 0 && tones_.shadow != tones_.light ? tones_.shadow : tint};
-        const Piece& piece = pieces_[size_t(piece_)];
-        std::vector<Colour> shades;  // always from the original ones, so that trying many colours loses nothing
-        for (const int i : piece.colours) shades.push_back(Original()[size_t(i)]);
-        if (tones_.light >= 0) shades = TwoTone(shades, tones_.light, tones_.shadow, Current().glows);
-        for (size_t i = 0; i < shades.size(); ++i) own_[size_t(piece.colours[i])] = shades[i];
-        piece_from_ = -100;  // no more blinking
+        DyePiece();
     }
     if (buttons & Presses::kX) {
         own_ = Original();
@@ -325,6 +348,7 @@ void Editor::ApplySliders()
         if (tint_ >= 0) colour = Tinted(colour, tint_, Current().glows);
         colour = {Limit(colour.red + moved_[kRed] + moved_[kShade]), Limit(colour.green + moved_[kGreen] + moved_[kShade]),
                   Limit(colour.blue + moved_[kBlue] + moved_[kShade])};
+        colour = Adjusted(colour, {0, moved_[kSaturation]});
         own_[size_t(i)] = colour;
     }
 }
@@ -333,7 +357,7 @@ std::string Editor::SliderText(int slider) const
 {
     if (slider == kTint) return tint_ < 0 ? "" : TintName(tint_);
     const Part part = Selected();
-    if (part.first == part.last && slider != kShade) {
+    if (part.first == part.last && slider < kShade) {
         const Colour colour = own_[size_t(part.first)];
         return std::to_string(slider == kRed ? colour.red : slider == kGreen ? colour.green : colour.blue);
     }
@@ -344,11 +368,12 @@ std::string Editor::SliderText(int slider) const
 float Editor::SliderPlace(int slider) const
 {
     const Part part = Selected();
-    if (part.first == part.last && slider != kShade) {
+    if (part.first == part.last && slider < kShade) {
         const Colour colour = own_[size_t(part.first)];
         return float(slider == kRed ? colour.red : slider == kGreen ? colour.green : colour.blue) / 31.0f;
     }
-    return float(moved_[size_t(slider)] + 31) / 62.0f;
+    const int most = slider == kSaturation ? kMostAdjust : 31;
+    return float(moved_[size_t(slider)] + most) / float(2 * most);
 }
 
 void Editor::MoveBox(uint32_t buttons)
@@ -406,35 +431,40 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
     }
     // Whole looks are copied where they are picked, so that it can't happen while colouring.
     if ((buttons & Presses::kBack) && step_ == Step::kButton) {
-        const auto colours = files_.changes.find(button_);
-        copy_ = WholeLook{fighter_, colours == files_.changes.end() ? std::map<int, Colour>{} : colours->second, Swapped(), {}};
-        for (int i = kTopFirst; i <= kTrousersLast; ++i) {
-            const auto changed = copy_->colours.find(i);
-            copy_->suit[size_t(i)] = changed != copy_->colours.end() ? changed->second : files_.looks[size_t(button_)].original[size_t(i)];
-        }
-        notice_ = std::string("COPIED THE WHOLE LOOK OF ") + kPicked[size_t(button_)].what;
+        copy_ = WholeLook{fighter_, files_.looks[size_t(button_)].original, Swapped()};
+        if (const auto changed = files_.changes.find(RowOfLook(button_)); changed != files_.changes.end())
+            for (const auto& [number, colour] : changed->second) copy_->colours[size_t(number)] = colour;
+        notice_ = std::string("COPIED THE WHOLE LOOK OF ") + LookName(fighter_, button_);
         return Wish::kNothing;
     }
     if ((buttons & Presses::kStart) && step_ == Step::kButton && HasCopy()) {
-        if (copy_->fighter != fighter_) {
-            auto& to = files_.changes[button_];
-            const Palette& original = files_.looks[size_t(button_)].original;
-            for (int i = kTopFirst; i <= kTrousersLast; ++i) {
-                if (i > kTopLast && i < kTrousersFirst) continue;
-                if (copy_->suit[size_t(i)] == original[size_t(i)]) to.erase(i);
-                else to[i] = copy_->suit[size_t(i)];
-            }
-            if (to.empty()) files_.changes.erase(button_);
-        } else {
-            if (copy_->colours.empty()) files_.changes.erase(button_);
-            else files_.changes[button_] = copy_->colours;
-            files_.swaps[size_t(button_)] = copy_->swaps;
+        // What differs from the colours that this one had. For another fighter only the suit goes over.
+        const int row = RowOfLook(button_);
+        const bool all = copy_->fighter == fighter_;
+        auto& to = files_.changes[row];
+        const Palette& original = files_.looks[size_t(button_)].original;
+        for (int i = 1; i < kColours; ++i) {
+            if (!all && !(i >= kTopFirst && i <= kTopLast) && !(i >= kTrousersFirst && i <= kTrousersLast)) continue;
+            if (copy_->colours[size_t(i)] == original[size_t(i)]) to.erase(i);
+            else to[i] = copy_->colours[size_t(i)];
         }
+        if (all && fighter_ == 2 && to.contains(kBlack)) to.try_emplace(kBelt, copy_->colours[size_t(kBelt)]);
+        if (to.empty()) files_.changes.erase(row);
+        if (all) files_.swaps[size_t(button_)] = copy_->swaps;
         PickButton(button_);
         return Wish::kSaveLook;
     }
     if (step_ == Step::kButton) {
-        if (buttons & (Presses::kUp | Presses::kDown)) PickButton((button_ + (buttons & Presses::kDown ? 1 : kButtons - 1)) % kButtons);
+        // A row for the original and for each colour pack; up and down go to the next one that there is.
+        int to = button_;
+        if (buttons & (Presses::kLeft | Presses::kRight)) {
+            const int first = to / kLooksEach * kLooksEach, count = LooksOf(fighter_);
+            to = first + (to - first + (buttons & Presses::kRight ? 1 : count - 1)) % count;
+        }
+        if (buttons & (Presses::kUp | Presses::kDown))
+            do to = (to + (buttons & Presses::kDown ? kLooksEach : kLooks - kLooksEach)) % kLooks;
+            while (!HasLook(to) && to != button_);
+        if (to != button_ && HasLook(to)) PickButton(to);
         if (buttons & Presses::kA) step_ = Step::kThing;
         return Wish::kNothing;
     }
@@ -476,6 +506,7 @@ void Editor::OpenPieces()
     }
     if (pieces_.empty()) return;
     screen_ = Screen::kPieces;
+    on_adjust_ = 0;
     PickPiece(0);
 }
 
@@ -570,13 +601,14 @@ void Editor::PressSliders(uint32_t buttons)
     int& moved = moved_[size_t(slider_)];
     const int step = buttons & Presses::kRight ? 1 : -1;
     const Part part = Selected();
-    if (part.first == part.last && slider_ != kShade) {
+    if (part.first == part.last && slider_ < kShade) {
         // One box shows the colour's own numbers, so stop where they do.
         const Colour colour = own_[size_t(part.first)];
         const int value = slider_ == kRed ? colour.red : slider_ == kGreen ? colour.green : colour.blue;
         if (value + step >= 0 && value + step <= 31) moved += step;
     } else {
-        moved = std::clamp(moved + step, -31, 31);
+        const int most = slider_ == kSaturation ? kMostAdjust : 31;
+        moved = std::clamp(moved + step, -most, most);
     }
     ApplySliders();
 }
@@ -598,9 +630,14 @@ void Editor::Try(TryOut out)
     screen_ = Screen::kTry;
 }
 
+bool Editor::HasLook(int look) const
+{
+    return look >= 0 && look < int(files_.looks.size()) && files_.looks[size_t(look)].there && files_.looks[size_t(look)].row == RowOfLook(look);
+}
+
 bool Editor::HasOwnLook(int button) const
 {
-    return files_.changes.contains(button) || files_.swaps[size_t(button)] != Swaps{};
+    return files_.changes.contains(RowOfLook(button)) || files_.swaps[size_t(button)] != Swaps{};
 }
 
 // A grid of all projectiles, the fighter's own first.

@@ -67,10 +67,10 @@ void Motion(Canvas& canvas, float right, float y, const char* motion, ImU32 colo
 
 void DrawFighters(Canvas& canvas, const MoveEditor& editor, bool lit)
 {
-    constexpr float kStep = 25.6f;
+    constexpr float kStep = 24.4f;
     Panel(canvas, 60, kTop, 320, kBottom, lit);
-    for (int i = 1; i < kFighterCount; ++i) {
-        const float y = 149 + kStep * float(i - 1);
+    for (int i = 0; i < kFighterCount; ++i) {
+        const float y = 149 + kStep * float(i);
         const bool at = i == editor.Fighter();
         if (at && lit) Bar(canvas, 60, 320, y, 25);
         else if (at) canvas.Box(61, y - 12.5f, 319, y + 12.5f, kBlack, kBlack);

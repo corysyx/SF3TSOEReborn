@@ -61,5 +61,8 @@ std::string FriendColours();
 // The versions of the fighters that each made (moves/move_list.h), packed, as they were when the two connected. Nothing if they never did.
 struct TwoMoves { std::string ours, theirs; };
 std::optional<TwoMoves> SharedMoves();
+// The same for the colour packs that each has (colours/pack_looks.h)
+struct TwoPacks { uint8_t ours, theirs; };
+std::optional<TwoPacks> SharedPacks();
 
 }  // namespace sf3tsoereborn::online

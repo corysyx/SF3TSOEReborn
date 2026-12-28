@@ -47,6 +47,7 @@ struct LinkOptions {
   PortOpener open_port;  // may be empty
   uint32_t home_ip = 0;  // 0 = find out
   std::string moves;     // our versions of the fighters, packed; the friend gets them as we connect
+  uint8_t packs = 0;     // our colour packs, the same way
   uint32_t version = 0;  // 0 = kOnlineVersion; tests pretend to be another
   std::chrono::milliseconds lost_after{10000};
   std::chrono::milliseconds give_up_finding{6000};  // for our internet address
@@ -78,6 +79,7 @@ class Link {
   // Our versions of the fighters and the friend's, as they were when the two connected. Nothing if they never did. They stay when the
   // connection is lost, as the fight that's on may still need them.
   std::optional<std::pair<std::string, std::string>> Moves() const;
+  std::optional<std::pair<uint8_t, uint8_t>> Packs() const;
   std::string PeerColours() const;
 
  private:

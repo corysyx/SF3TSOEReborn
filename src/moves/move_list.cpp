@@ -53,13 +53,18 @@ void GiveBack(int fighter, Custom& custom, const Move& move)
 }
 void TakeOffSame(int fighter, Custom& custom, const Move& move)
 {
-    for (const Move& other : MovesOf(fighter)) {
-        if (&other == &move || !Has(custom, other) || !SameMotion(fighter, custom, move, other)) continue;
-        if (other.choice) {
-            custom.added &= ~other.choice;
-            GiveBack(fighter, custom, other);
-        } else {
-            custom.off |= other.places;
+    // A new one that goes gives its motion back, and so one that was fine before can be the next to have the same. Each time one goes.
+    for (bool again = true; again;) {
+        again = false;
+        for (const Move& other : MovesOf(fighter)) {
+            if (&other == &move || !Has(custom, other) || !SameMotion(fighter, custom, move, other)) continue;
+            again = true;
+            if (other.choice) {
+                custom.added &= ~other.choice;
+                GiveBack(fighter, custom, other);
+            } else {
+                custom.off |= other.places;
+            }
         }
     }
 }
@@ -107,7 +112,7 @@ Custom Checked(int fighter, Custom custom)
 std::span<const Move> MovesOf(int fighter)
 {
     static constexpr std::array<std::span<const Move>, size_t(kFighterCount)> kAll{
-        std::span<const Move>{}, kMoves1, kMoves2, kMoves3, kMoves4, kMoves5, kMoves6, kMoves7, kMoves8, kMoves9,
+        kMoves0, kMoves1, kMoves2, kMoves3, kMoves4, kMoves5, kMoves6, kMoves7, kMoves8, kMoves9,
         kMoves10, kMoves11, kMoves12, kMoves13, kMoves14, kMoves15, kMoves16, kMoves17, kMoves18, kMoves19};
     return fighter >= 0 && fighter < kFighterCount ? kAll[size_t(fighter)] : std::span<const Move>{};
 }

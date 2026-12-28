@@ -24,7 +24,7 @@ struct Move {
     std::span<const Shot> shots;
 };
 inline constexpr int kFighterCount = 20;
-std::span<const Move> MovesOf(int fighter);  // by the game's number; none for Gill
+std::span<const Move> MovesOf(int fighter);  // by the game's number
 
 struct Custom {
     bool used = false;

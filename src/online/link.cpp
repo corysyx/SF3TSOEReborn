@@ -119,6 +119,11 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     if (!peer_moves_) return std::nullopt;
     return std::pair{options_.moves, *peer_moves_};
   }
+  std::optional<std::pair<uint8_t, uint8_t>> Packs() const {
+    const std::lock_guard lock(mutex_);
+    if (!peer_moves_) return std::nullopt;
+    return std::pair{options_.packs, peer_packs_};
+  }
   uint64_t token() const { return code_.token; }
   bool host() const { return host_; }
 
@@ -327,14 +332,16 @@ class Link::Run : public std::enable_shared_from_this<Run> {
           return;
         }
         if (!peer_.Known()) Connect(from, hello->identity);
+        peer_packs_ = hello->packs;
         peer_moves_ = hello->moves;  // also when it's the same friend again, with the game started anew
-        Send(from, Type::kWelcome, WriteGreeting({options_.version, options_.identity, options_.moves}));
+        Send(from, Type::kWelcome, WriteGreeting({options_.version, options_.identity, options_.moves, options_.packs}));
         return;
       }
       case Type::kWelcome: {
         const auto welcome = ReadGreeting(packet.body);
         if (host_ || peer_.Known() || !welcome || welcome->identity == options_.identity) return;
         Connect(from, welcome->identity);
+        peer_packs_ = welcome->packs;
         peer_moves_ = welcome->moves;
         return;
       }
@@ -457,7 +464,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         if (host_) {
           Send(address, Packet::Type::kKnock);
         } else {
-          Send(address, Packet::Type::kHello, WriteGreeting({options_.version, options_.identity, options_.moves}));
+          Send(address, Packet::Type::kHello, WriteGreeting({options_.version, options_.identity, options_.moves, options_.packs}));
         }
       }
     }
@@ -492,6 +499,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   std::vector<std::vector<uint8_t>> colour_parts_;
   ColourParts peer_parts_;
   std::optional<std::string> peer_moves_;
+  uint8_t peer_packs_ = 0;
   bool session_changed_ = false, peer_has_session_ = false;
   Clock::time_point heard_{}, joining_since_{};
   Every ask_address_{kAskAddressEvery}, knock_{kKnockEvery}, ping_{kPingEvery}, send_session_{kSessionEvery},

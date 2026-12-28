@@ -62,9 +62,11 @@ Ken's in every frame, height, box and hit, without the fire, on the motion of th
 
 ## Move Edit (`src/moves/move_list.*`, `move_editor*`, `move_screen.*`)
 
-A row on the main menu, under COLOUR & PROJECTILE. For each fighter but Gill the player makes up to five versions: any special move or Super Art taken off, any of the new moves added, and a name.
+A row on the main menu, under COLOUR & PROJECTILE. For each fighter the player makes up to five versions: any special move or Super Art taken off, any of the new moves added, and a name.
 
 - `move_table.inc` has every fighter's moves: which of his 56 commands each one is, its motion, and the pictures and times of its animation for the preview. All of it was read from the game. The names of the Super Arts are the game's; which command belongs to which Super Art comes from `sub_822C22F8`.
+- Gill has his four special moves and two of his Super Arts. His Resurrection isn't there: it comes by itself, and what the game does without it isn't known. All six were tried in the emulator: on, off, and the special
+  moves with each other's motions.
 - Taking a move off: its command gets the game's own mark for one that the fighter doesn't have (0xFFFF), each time before `sub_8233AA40` reads his inputs. Tried in the emulator for nearly every move of all 19: the move is gone, and what else its motion can be (a Shoryuken in a double quarter circle) comes out as before.
 - Kept in `data/custom-moves.txt`. The first time Ryu, Ken and Sean have one called NEW MOVES, with all of theirs.
 - One motion does one move: turning a move on turns off another one that has the same motion at that time (Sean's Shoryuken and his Dragon Smash).
@@ -127,6 +129,6 @@ same in every frame (step, place, height, hit, boxes' numbers). Tackle and Roll,
 And in whole fights, hitting and blocked: the other one's flight, the times and the pictures are the same, but for 1 or 2 dots sideways and 1 to 3 points of life.
 Those 2 dots can decide whether somebody just out of reach still blocks. **Not checked: the running game.**
 
-`kOnlineVersion` is 18. A version is still nine bytes when it's sent. In the file a line can have `=motions:versions` before the name.
+`kOnlineVersion` is 19. A version is still nine bytes when it's sent. In the file a line can have `=motions:versions` before the name.
 
 When Sean lands from his Shoryuken without holding down, his chewing-gum pose (811 and 812) showed for four frames. It's 330 and 409 now.

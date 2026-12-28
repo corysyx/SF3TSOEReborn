@@ -57,7 +57,7 @@ int main()
         CHECK(!UnpackLook(packed + packed.substr(2)));  // everything twice
         for (size_t size = 0; size < packed.size(); ++size)  // cut off: nothing, or whole records
             if (const auto part = UnpackLook(std::string_view(packed).substr(0, size))) CHECK(PackLook(*part) == packed.substr(0, size));
-        CHECK(!UnpackLook("") && !UnpackLook(packed + "x") && !UnpackLook(PackLook({0, {}, {}})) && !UnpackLook(PackLook({20, {}, {}})));
+        CHECK(!UnpackLook("") && !UnpackLook(packed + "x") && UnpackLook(PackLook({0, {}, {}})) && !UnpackLook(PackLook({20, {}, {}})));
         std::string another = packed;  // the same projectiles, but said to be Ryu's
         another[1] = 2;
         CHECK(!UnpackLook(another));
@@ -102,7 +102,7 @@ int main()
     CHECK(!ryu.at(0).contains(kBelt) && ryu.at(0).size() == 2 && ryu.at(1).contains(kBelt) && ryu.at(2).contains(kBelt) && ryu.at(19).size() == 2);
     std::string problem;
     const std::string row = std::to_string(SwapRow(hadoken, 9));
-    for (const std::string& bad : std::initializer_list<std::string>{"HADOKEN = DAN", "KIKOKEN = SEAN SUPER", "HADOKEN", "colour 19 5 = 1 2 3", "size 19 = 70", "size " + row + " = 20", "outfit 7", "outfit", "outfit 12", "size " + row + " = 7x", "size " + row + " = ", "colour " + row + " 0 = 1 2 3",
+    for (const std::string& bad : std::initializer_list<std::string>{"HADOKEN = DAN", "KIKOKEN = SEAN SUPER", "HADOKEN", "colour 19 5 = 1 2 3", "size 19 = 70", "size " + row + " = 20", "outfit 21", "outfit", "outfit -1", "outfit 1x", "size " + row + " = 7x", "size " + row + " = ", "colour " + row + " 0 = 1 2 3",
                                   "colour " + row + " 5 = 1 2", "colour " + row + " 5 = 1 2 32", "colour " + row + " 5 = 1 2 3 4", "colour 99999 5 = 1 2 3", "colour " + row + " 5 = 1 -2 3"})
         CHECK(!SwapsFromText("# one\n" + bad, 11, &problem) && problem == "line 2");
     CHECK(!SwapsFromText(SwapsToText(swaps), 2));  // Ryu's own rows are others
@@ -112,7 +112,7 @@ int main()
     using Wish = Editor::Wish;
     const auto picture = [] { auto p = std::make_shared<Picture>(); p->dots[3] = 9; p->dots[4] = 9; return p; };
     FighterFiles files;
-    for (int button = 0; button < kButtons; ++button) files.looks.push_back({button, "", ""});
+    for (int button = 0; button < kLooks; ++button) files.looks.push_back({RowOfLook(button), "", ""});
     files.looks.push_back({19, "", "HADOKEN", {}, picture(), false, true, {}, -1, true});
     files.looks.back().thrown = hadoken;
     for (size_t i = 0; i < looks.size(); ++i) {
@@ -148,7 +148,7 @@ int main()
     CHECK(editor.On() == Editor::Screen::kPick && editor.HasOwn());
     // The next button has his normal Hadoken, and back again
     const auto to_button = [&](uint32_t which) { press(P::kB), press(which), press(P::kA), press(P::kDown); };
-    to_button(P::kDown);
+    to_button(P::kRight);
     CHECK(editor.Button() == 1 && editor.Current().thrown == hadoken && editor.Current().like == -1);
     // Its colours belong to the button too, and are what the other player is told.
     press(P::kY), press(P::kRight), press(P::kA);
@@ -156,12 +156,12 @@ int main()
     CHECK(editor.Swapped().looks.at(hadoken) == 0);
     const auto told = UnpackLook(PackLook({11, {}, editor.Swapped()}));
     CHECK(told && told->swaps.looks == editor.Swapped().looks && told->swaps.colours == editor.Swapped().colours);
-    to_button(P::kUp);
+    to_button(P::kLeft);
     CHECK(editor.Current().like == 9 && editor.HasOwn());
     // Copying takes the projectile along.
-    press(P::kB), press(P::kBack), press(P::kDown), press(P::kDown);
+    press(P::kB), press(P::kBack), press(P::kRight), press(P::kRight);
     CHECK(press(P::kStart) == Wish::kSaveLook && editor.AllSwaps()[2] == editor.AllSwaps()[0]);
-    press(P::kUp), press(P::kUp), press(P::kA), press(P::kDown);
+    press(P::kLeft), press(P::kLeft), press(P::kA), press(P::kDown);
     CHECK(editor.Current().thrown == hadoken);
     press(P::kA);
     for (int i = 0; i < 10 && editor.LikeAt() >= 0; ++i) press(P::kLeft);

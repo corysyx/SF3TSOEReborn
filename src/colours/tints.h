@@ -31,4 +31,13 @@ std::vector<Colour> TwoTone(std::span<const Colour> shades, int light, int shado
 // The other way round: which light and shadow make these of those shades.
 std::optional<std::pair<int, int>> FindTones(std::span<const Colour> shades, std::span<const Colour> now, bool glows);
 
+// The two sliders under the chart, each from -kMostAdjust to kMostAdjust; 0 changes nothing. Black stays black and light stays lighter than dark.
+struct Adjust { int brightness = 0, saturation = 0; bool operator==(const Adjust&) const = default; };
+inline constexpr int kMostAdjust = 10;
+Colour Adjusted(Colour colour, Adjust by);
+// A whole part: tints (or -1, -1 for the shades as they are), then the sliders. And the other way round.
+struct Dye { int light = -1, shadow = -1; Adjust adjust; bool operator==(const Dye&) const = default; };
+std::vector<Colour> Dyed(std::span<const Colour> shades, const Dye& dye, bool glows);
+std::optional<Dye> FindDye(std::span<const Colour> shades, std::span<const Colour> now, bool glows);
+
 }  // namespace sf3tsoereborn::colours

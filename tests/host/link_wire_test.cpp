@@ -62,7 +62,11 @@ void Packets() {
   const auto with_moves = WriteGreeting({kOnlineVersion, 77, std::string(860, 'm')});
   const auto arrived = WritePacket(token, Packet::Type::kWelcome, with_moves);
   CHECK(ReadPacket(arrived, token) && ReadGreeting(ReadPacket(arrived, token)->body)->moves == std::string(860, 'm') && ReadGreeting(hello)->moves.empty());
-  CHECK(!ReadGreeting(std::span(hello).first(11)));
+  CHECK(!ReadGreeting(std::span(hello).first(11)) && !ReadGreeting(std::span(hello).first(12)));
+  // One from before the colour packs' byte is still read, to say that the versions differ.
+  const auto older = WriteGreeting({kOnlineVersion - 1, 77, {}});
+  CHECK(ReadGreeting(std::span(older).first(12)) && ReadGreeting(std::span(older).first(12))->version == kOnlineVersion - 1);
+  CHECK(ReadGreeting(WriteGreeting({kOnlineVersion, 77, "moves", 6}))->packs == 6 && ReadGreeting(WriteGreeting({kOnlineVersion, 77, "moves", 6}))->moves == "moves");
   CHECK(!ReadGreeting(WriteGreeting({kOnlineVersion, 0, {}})) && !ReadGreeting(WriteGreeting({kOnlineVersion, 1ull << 40, {}})));
 }
 
