@@ -53,7 +53,7 @@ int main()
     using Wish = Editor::Wish;
     const auto picture = [] { auto p = std::make_shared<Picture>(); p->dots[3] = 9; p->dots[4] = 9; return p; };
     FighterFiles files;
-    files.looks.push_back({0, "X", "LIGHT PUNCH"});
+    for (int button = 0; button < kButtons; ++button) files.looks.push_back({button, "", ""});
     files.looks.push_back({19, "", "HADOKEN", {}, picture(), false, true, {}, -1, true});
     files.looks.back().thrown = hadoken;
     for (size_t i = 0; i < looks.size(); ++i) {
