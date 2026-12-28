@@ -15,8 +15,10 @@ namespace sf3tsoereborn::moves {
 // What one player's fighter does differently, made from his Custom once and used every frame.
 struct Plan {
     struct Change {
-        int place = 0, motion = 0;  // of the move's own command, and of the one whose motion it's done with
-        int donor = 0;              // whose version, or 0: his own
+        int place = 0, slot = 0;  // of the move's own command, and where it's read. Those differ when the game has to look for it earlier or later
+        int donor = 0;            // whose version, or 0: his own
+        int ex = 0;               // Akuma's: whose with two buttons, or 0: as with one
+        Input input{};            // what it's done with, or motion -1: as its own command says
         bool operator==(const Change&) const = default;
     };
     uint64_t off = 0;  // places of commands whose motion does nothing
@@ -24,6 +26,26 @@ struct Plan {
     bool operator==(const Plan&) const = default;
 };
 Plan PlanOf(int fighter, const Custom& custom);
+
+// While the game reads a player's inputs, the commands that it reads are the ones that he chose. The game's lists are for a fighter, not for
+// a player, so they're as they were right after it.
+class OwnInputs {
+public:
+    OwnInputs(uint8_t* base, uint32_t fighter, const Plan& plan);
+    ~OwnInputs();
+    OwnInputs(const OwnInputs&) = delete;
+    OwnInputs& operator=(const OwnInputs&) = delete;
+    struct Start { int place; uint32_t command; };
+    // The ones that the game is still reading as another command. It's told to begin them from the start; what's left is to make them ready.
+    std::vector<Start> ToStart();
+
+private:
+    struct Put { uint32_t at, own; };
+    uint8_t* base_;
+    uint32_t player_;
+    std::vector<Put> put_;
+    std::vector<Start> read_;
+};
 
 // Before the game looks whether a special move comes out: what each motion leads to. The game keeps that for each player.
 void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan);

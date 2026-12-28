@@ -15,7 +15,7 @@ namespace sf3tsoereborn::moves {
 
 class MoveEditor {
 public:
-    enum class Screen { kFighters, kSlots, kMoves, kAdd, kName };
+    enum class Screen { kFighters, kSlots, kMoves, kInput, kAdd, kName };
     enum class Wish { kNothing, kClose, kSave };  // what the caller has to do now
     // The letters to pick from, as they are on the screen, and then SPACE.
     static constexpr std::string_view kLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
@@ -37,11 +37,17 @@ public:
     // The rows of kMoves: the moves that he has or had, and after them one for more. The rows of kAdd: the new ones that aren't in.
     std::vector<const Move*> Rows() const;
     std::vector<const Move*> New() const;
-    bool CanTrade(const Move& move) const;  // whether there's another motion for it
     int Row() const { return row_; }
-    const Move* Trading() const { return trading_; }  // which one looks for another motion
     bool OnAdd() const { return row_ == int(Rows().size()); }  // the row for more
     const Move* Shown() const;  // the one to show doing it, or none
+
+    // kInput: the inputs that a move can have, as rows; the first one is its own.
+    const Move* Changing() const { return changing_; }
+    int InputRows() const { return 1 + (InTheAir(fighter_, *changing_) ? kAirMotions : kMotions); }
+    Input InputAt(int row) const { return row ? Input{row - 1, kick_} : OwnInput(*changing_); }
+    int InputRow() const { return input_row_; }
+    bool Kick() const { return kick_; }
+    const Move* Clash() const { return clash_; }  // who has the picked one, while it asks what to do about that
 
     int Letter() const { return letter_; }
     const std::string& Typed() const { return typed_; }
@@ -53,7 +59,8 @@ private:
     Wish PressFighters(uint32_t buttons);
     Wish PressSlots(uint32_t buttons);
     Wish PressMoves(uint32_t buttons);
-    Wish PressTrade(uint32_t buttons);
+    Wish PressInput(uint32_t buttons);
+    void GiveInput(bool swap);
     Wish PressAdd(uint32_t buttons);
     Wish PressName(uint32_t buttons);
     Wish Store();
@@ -67,7 +74,9 @@ private:
     std::optional<Custom> copy_;
     int copied_from_ = 0;  // which fighter
     bool emptying_ = false, renaming_ = false;
-    const Move* trading_ = nullptr;
+    const Move *changing_ = nullptr, *clash_ = nullptr;
+    int input_row_ = 0;
+    bool kick_ = false;
 };
 
 }  // namespace sf3tsoereborn::moves

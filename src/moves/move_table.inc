@@ -302,6 +302,8 @@ constexpr Move kMoves14[] = {
     {"MESSATSU-GOURASEN", "d df f d df f K", At(22) | At(39), 0, Move::kSuper, "", k14_10},
     {"RAGING DEMON", "P P f K P", At(24), 0, Move::kSuper, "", k14_11},
     {"GROUND SMASH", "d d d PP", At(25), 0, Move::kSuper, "", k14_12},
+    {"RYU'S EX MOVES", "", 0, 1, Move::kEffect, "TWO PUNCHES OR TWO KICKS", k14_0},
+    {"KEN'S EX MOVES", "", 0, 2, Move::kEffect, "TWO PUNCHES OR TWO KICKS", k14_3},
 };
 constexpr Shot k15_0[]{{1488, 2}, {1489, 2}, {1490, 2}, {1491, 2}, {1492, 2}, {1493, 2}, {1494, 2}, {1495, 2}, {1496, 2}, {1497, 3}, {1499, 2}, {1500, 2}, {1501, 2}, {1502, 2}, {1503, 3}, {1504, 4}, {1505, 5}, {1506, 2}, {1507, 2}, {1508, 2}, {1509, 2}, {855, 3}, {856, 3}, {857, 3}};
 constexpr Shot k15_1[]{{1341, 2}, {1340, 2}, {1338, 4}, {1339, 3}, {1340, 2}, {1341, 2}, {1342, 3}, {790, 3}, {858, 16}};

@@ -380,8 +380,15 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **add-ons**, see docs/add-ons.md: colour packs, match packs, Gill and dip switches install with `Install-DLC.bat`. The crash of 2026-12-27 is most likely the game deleting its
   list of packs while they're being read; fixed in `src/menu/add_ons_hook.cpp`, **not yet seen in the real game**. Music packs stay out (they need the title update). `kOnlineVersion` stays 18. To check:
   starting with the packs and pressing Start, each pack in its menu, an online match with only one side having packs, and Gill online.
-- 2026-12-28 (Track A): **music packs, own DLC from the menu, start with the exe, invites. `kOnlineVersion` is 21: both run Setup.bat.** (20 is
-  Dujean's `new-moves`, not merged yet.)
+- 2026-12-28 (Track B): **custom inputs and EX moves for Akuma**, on `new-moves`, not in `online` until the user has tried them. In Move Edit any special move of any fighter can have any input (it was: trade with another
+  move), and Akuma can have Ryu's or Ken's EX moves. See docs/new-moves.md. `kOnlineVersion` is **20** there. New hook: `0x8233AA40`.
+  Seen by the user in the real game with version 18: Ryu with Ken's Shoryuken and Tatsumaki and with Akuma's Tatsumaki (he can combo after it), Ken and Akuma with each other's moves, Sean's
+  Shoryuken: all worked, no crash. **Not yet seen:** every version of the Hadoken (hits, colours, strengths, air), borrowed moves blocked, parried and against a jumping opponent, online with them.
+- 2026-12-28 (Track B): **custom inputs and EX moves for Akuma are in `online`**: the user tried them and asked for it. `kOnlineVersion` is **20**, so both PCs need this version. Seen by him in the real game, without a crash:
+  Akuma with Ryu's EX moves, Sean's Tackle and three of Remy's moves with other inputs. **Not yet seen:** an online match with them, Akuma with Ken's EX moves (not certain from his log).
+  Next, once he has said yes to the pictures: Akuma's Dive Flip for Ryu and Sean's Ryuubikyaku for Ken.
+- 2026-12-28 (Track A): **music packs, own DLC from the menu, start with the exe, invites. `kOnlineVersion` is 21: both run Setup.bat.** On top of
+  Track B's custom inputs (20).
   - `online_enabled` is on by default, so `sf3tsoereborn.exe` is all there is to start. `Online.bat`, `Install-DLC.bat`, `HD-Menus.bat` and
     `scripts/install_dlc.py` are gone; the ones for testing are in `scripts/testing`.
   - Extras: DLC from Downloads or a picked folder, and the music of a pack ([add-ons.md](../add-ons.md)).
