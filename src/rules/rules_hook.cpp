@@ -310,6 +310,38 @@ REX_EXTERN(__imp__sub_823416F8);
 REX_EXTERN(__imp__sub_823410B0);
 REX_EXTERN(__imp__sub_823598B8);
 REX_EXTERN(__imp__sub_82342010);
+REX_EXTERN(__imp__sub_823A4E20);
+REX_EXTERN(sub_82391D08);  // (frames): the background goes dark
+REX_EXTERN(sub_823A5300);  // (fighter, place in the table at 0x820CFD58): a Super Art's flash
+REX_EXTERN(sub_822F91A8);  // (fighter, command): 61 of the commands moves are written in, "stand still"
+
+namespace {
+
+// What the moves of all Super Arts start with: the screen goes dark, the flash, and the other fighter can't do a thing.
+void StopFight(const PPCContext& ctx, uint8_t* base, uint32_t fighter)
+{
+    constexpr int16_t kFrames = 50;
+    constexpr uint32_t kPlace = 15;  // in the middle, 72 up
+    PPCContext call = ctx;  // a copy, further down the stack, so that the game's own call carries on untouched
+    const uint32_t stack = (ctx.r1.u32 - 0x200) & ~0xFu, command = stack + 0x100;
+    const auto run = [&](auto* function, uint32_t r3, uint32_t r4) {
+        call.r1.u64 = stack;
+        call.r3.u64 = r3;
+        call.r4.u64 = r4;
+        function(call, base);
+    };
+    run(&sub_82391D08, kFrames, 0);
+    run(&sub_823A5300, fighter, kPlace);
+    // Its own side counts up from -50, which keeps the fighter's picture moving; the other one stops, and so does what they threw.
+    const int16_t values[] = {61, -kFrames, kFrames, 1};
+    for (uint32_t i = 0; i < 4; ++i) {
+        base[command + 2 * i] = uint8_t(uint16_t(values[i]) >> 8);
+        base[command + 2 * i + 1] = uint8_t(values[i]);
+    }
+    run(&sub_822F91A8, fighter, command);
+}
+
+}  // namespace
 
 REX_HOOK_RAW(sub_823416F8)
 {
@@ -327,11 +359,29 @@ REX_HOOK_RAW(sub_823410B0)
 REX_HOOK_RAW(sub_823598B8)
 {
     const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
-    if (frames && sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames)) {
-        ctx.r3.u64 = 1;  // something was done with the press: the game looks no further
-        return;
-    }
-    __imp__sub_823598B8(ctx, base);
+    using sf3tsoereborn::rules::Press;
+    const Press press = frames ? sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames) : Press::kNothing;
+    if (press == Press::kNothing) return __imp__sub_823598B8(ctx, base);
+    if (press == Press::kStarted) StopFight(ctx, base, ctx.r3.u32);
+    ctx.r3.u64 = 1;  // something was done with the press: the game looks no further
+}
+
+// The flash is there for as long as its fighter attacks (+0x26 is 4), as every Super Art is an attack. A custom combo starts standing.
+REX_HOOK_RAW(sub_823A4E20)
+{
+    constexpr uint32_t kOwner = 0x390, kState = 0x26, kAttacking = 4;
+    const uint32_t at = ctx.r3.u32 + kOwner;
+    const uint32_t owner = uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    const bool ours = base[kMode] == kOnline && g_combo_frames &&
+                      (owner == sf3tsoereborn::rules::kFighters || owner == sf3tsoereborn::rules::kFighters + sf3tsoereborn::rules::kFighterSize) &&
+                      sf3tsoereborn::rules::ComboLeft(base, owner);
+    if (!ours) return __imp__sub_823A4E20(ctx, base);
+    const uint8_t state[] = {base[owner + kState], base[owner + kState + 1]};
+    base[owner + kState] = 0;
+    base[owner + kState + 1] = kAttacking;
+    __imp__sub_823A4E20(ctx, base);
+    base[owner + kState] = state[0];
+    base[owner + kState + 1] = state[1];
 }
 
 // The Super Arts Gauge's own frame, for a fighter. For a Super Art with a timer it empties the gauge and gives some fighters' moves

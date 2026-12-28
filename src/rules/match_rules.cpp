@@ -76,7 +76,7 @@ constexpr Switch kSwitches[] = {
     {kBlockGauge, "S.A. Gauge on Block", 0, 4, "OFF|LOW|MEDIUM|HIGH|FULL",
      "How much blocking a hit adds to your Super Arts Gauge. FULL gives a whole Super Art for each hit."},
     {kCustomCombo, "Custom Combo", 0, 3, "OFF|SHORT|MEDIUM|LONG",
-     "MP + MK uses one Super Art: until the S.A. Gauge runs out (4, 6 or 10 seconds) your moves cancel into each other. Being hit ends it."},
+     "MP + MK uses one Super Art: for 4, 6 or 10 seconds your moves cancel into each other and your shadows hit too. Being hit ends it."},
 };
 static_assert(std::size(kSwitches) == kGameSwitches + 11);
 
