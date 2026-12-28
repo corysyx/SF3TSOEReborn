@@ -16,11 +16,13 @@ blocked, online too, with both PCs on this version. If it crashes: the last line
 - Nobody's drawings but the game's own. Previews hold those, so they go to him directly, never into this public repository.
 - He plays on a PlayStation pad and reads the chat, not the code: short, plain steps.
 
+**Cory decides** on the supers between the four (1), Sean's own super (2) and the Teleport (6): Dee left those three to him on 2026-12-28. For everything else new, a preview goes to Dee first.
+
 ## To do, in his order
 
 ### 1. Supers between Akuma, Ken, Ryu and Sean
 
-Any of the four can add another's super in Move Edit. **He has seen previews ("Supers 1", "Supers 2") but hasn't said yes yet: ask.**
+Any of the four can add another's super in Move Edit. **Dee has seen previews ("Supers 1", "Supers 2") and leaves it to Cory: ask him.**
 
 - First, nearly every pose is there: Shin Shoryuken, Denjin Hadouken, Shoryu-Reppa, Hadou-Burst, Shoryu-Cannon, Messatsu-Goushoryu.
 - Second, a few poses missing: Shinkuu Hadouken, Shinryu-Ken, Gouhadou, Gourasen, Raging Demon, Hyper-Tornado. Most work: Shippu-Jinrai-Kyaku, Ground Smash.
@@ -29,7 +31,7 @@ Any of the four can add another's super in Move Edit. **He has seen previews ("S
 
 ### 2. Sean's own super: Dragon Smash like Ryu's Shin Shoryuken
 
-**Preview made ("Sean new super"), waiting for his yes.** Only poses that Sean has. Frames, on the Shin Shoryuken's own timing:
+**Preview made ("Sean new super"); Dee leaves the yes to Cory.** Only poses that Sean has. Frames, on the Shin Shoryuken's own timing:
 
 | Frames | Sean | What happens |
 |---|---|---|
@@ -77,7 +79,7 @@ His two air Hadokens are in. His own pictures (`pl15`) aren't in this game. Left
 
 ### 6. Teleport for Ryu, Ken and Sean
 
-They don't have the pose (752, only Akuma's). It would be redrawn like the dive kick (`src/colours/redrawn.cpp`). Offered, **he hasn't answered**.
+They don't have the pose (752, only Akuma's). It would be redrawn like the dive kick (`src/colours/redrawn.cpp`). **Cory's decision.**
 
 ### 7. Saved looks on the character select screen
 
