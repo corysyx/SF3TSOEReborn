@@ -350,3 +350,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   the plates ask, in `rules_hook.cpp`). `kOnlineVersion` is 13 there. See docs/new-moves.md. For Track A: the switch New Moves is the twelfth of ours (last page of the
   match rules), `rules_hook.cpp` turns it on as a fight is made, and `kOnlineVersion` is 11 there. New hooks: `0x8232F210`, `0x8233AA40`,
   `0x82462F08`, `0x82467A50`.
+- 2026-12-28 (Track A): `combo-edit` and `new-moves` are merged into `online`, asked for by both users. From here on both tracks go on from `online`.
+  Both PCs need the new version (`kOnlineVersion` 13).

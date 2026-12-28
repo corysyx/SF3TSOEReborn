@@ -119,9 +119,7 @@ void SetFight(uint8_t* base, const std::optional<sf3tsoereborn::rules::RuleBytes
     using namespace sf3tsoereborn::rules;
     g_block_gauge = extras ? BlockGauge((*extras)[kBlockGauge]) : 0;
     g_combo_frames = extras ? ComboFrames((*extras)[kCustomCombo]) : 0;
-    // The only one of ours that arcade has too: the user plays there most.
-    const bool arcade = base[kMode] == kArcade && !base[kArcadeRules];
-    sf3tsoereborn::moves::UseNewMoves(base, extras ? (*extras)[kNewMoves] != 0 : arcade && SavedExtras()[kNewMoves] != 0);
+    sf3tsoereborn::moves::UseNewMoves(base, extras && (*extras)[kNewMoves] != 0);
 }
 
 }  // namespace
