@@ -72,3 +72,6 @@ add_host_test(meeting_test meeting_test.cpp ${REPO_SRC}/online/meeting.cpp ${REP
 if(WIN32)
     target_link_libraries(meeting_test PRIVATE winhttp)
 endif()
+
+# The CRT filters (Track A)
+add_host_test(crt_filter_test crt_filter_test.cpp ${REPO_SRC}/video/filter_row.cpp ${REPO_SRC}/lobby/game_font.cpp)

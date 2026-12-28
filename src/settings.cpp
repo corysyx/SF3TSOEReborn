@@ -10,6 +10,7 @@
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "online/play_online_menu.h"
+#include "video/crt_filter.h"
 
 #include <algorithm>
 #include <array>
@@ -101,6 +102,7 @@ constexpr std::array kGameDefaults = {
     DefaultValue{"keybind_dpad_down", "Down"},
     DefaultValue{"keybind_dpad_right", "Right"},
     DefaultValue{"gpu_allow_invalid_fetch_constants", "true"},
+    DefaultValue{"shader_load_enabled", "true"},  // for the CRT filters (video/crt_filter.h)
     DefaultValue{"clear_memory_page_state", "false"},
     DefaultValue{"occlusion_query_enable", "false"},
     DefaultValue{"readback_memexport", "false"},
@@ -122,12 +124,12 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 19> kBasicCvarNames = {
+constexpr std::array<const char*, 21> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
     "show_game_fps", "button_icons", "show_online_ping", "online_friends",
-    "online_friends_only"};
+    "online_friends_only", "crt_filter", "crt_strength"};
 
 
 // Named resolution presets offered by DrawResolutionRow, ordered ascending.
@@ -584,6 +586,32 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ModState::Save(mods, list);
   }
 
+  // The same setting as CRT FILTER on the game's own options screen
+  void DrawFilter() {
+    if (!rex::cvar::GetFlagInfo("crt_filter")) return;
+    const size_t row = video::RowOf(rex::cvar::GetFlagByName("crt_filter"));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("CRT filter");
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
+    if (ImGui::BeginCombo("##crt", video::kFilters[row].words)) {
+      for (size_t i = 0; i < video::kFilters.size(); ++i)
+        if (ImGui::Selectable(video::kFilters[i].words, i == row)) video::Pick(i);
+      ImGui::EndCombo();
+    }
+    if (!row) return;
+    int strength = std::atoi(rex::cvar::GetFlagByName("crt_strength").c_str());
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("CRT strength");
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
+    if (ImGui::SliderInt("##crt_strength", &strength, 0, 100, "%d%%")) {
+      rex::cvar::SetFlagByName("crt_strength", std::to_string(strength), /*persist=*/true);
+      SaveBasic();
+    }
+    Note("Shows in fights, at once. It looks best in fullscreen with the 4K drawing size. Smooth edges goes off with it, after a restart.");
+  }
+
   void DrawFolder(const char* label, const std::filesystem::path& folder) {
     ImGui::PushID(label);
     ImGui::AlignTextToFramePadding();
@@ -609,6 +637,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     static constexpr std::pair<const char*, const char*> kDrawing[] = {{"1", "Normal (720p)"}, {"2", "1440p"}, {"3", "4K"}};
     DrawChoice("resolution_scale", "Drawing size", kDrawing);
     DrawHdMenus();
+    DrawFilter();
     static constexpr std::pair<const char*, const char*> kSmoothing[] = {
         {"none", "Off"}, {"fxaa", "FXAA"}, {"fxaa_extreme", "FXAA Extreme"}};
     DrawChoice("swap_post_effect", "Smooth edges", kSmoothing);
