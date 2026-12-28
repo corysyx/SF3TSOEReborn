@@ -4,6 +4,7 @@
 // How the game keeps its colours: docs/colours.md. No ReXGlue code in here, so tests/host can test it without the game.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -28,6 +29,11 @@ constexpr Colour FromGame(uint16_t v) { return {uint8_t(v >> 10 & 31), uint8_t(v
 
 // 0 to 31 as 0 to 255, with both ends the same.
 constexpr uint8_t ToFull(uint8_t part) { return uint8_t(part << 3 | part >> 2); }
+
+// The full set: 64 colours of four bytes, opaque, red, green, blue.
+inline constexpr size_t kFullSize = 4 * size_t(kColours);
+constexpr Colour FromFull(const uint8_t* at) { return {uint8_t(at[1] >> 3), uint8_t(at[2] >> 3), uint8_t(at[3] >> 3)}; }
+void ApplyFull(const std::map<int, Colour>& colours, std::span<uint8_t> set);
 
 // One fighter's changed colours: outfit, then colour number.
 using Changes = std::map<int, std::map<int, Colour>>;

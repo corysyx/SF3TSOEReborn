@@ -1,12 +1,12 @@
 #include "colours/colour_editor.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <iterator>
 #include <utility>
 
 #include "colours/fighters.h"
+#include "colours/tints.h"
 
 namespace sf3tsoereborn::colours {
 namespace {
@@ -14,23 +14,7 @@ namespace {
 constexpr int kColumns = 16;  // boxes in a row on the screen
 constexpr uint32_t kDirections = Presses::kUp | Presses::kDown | Presses::kLeft | Presses::kRight;
 
-uint8_t Limit(double part) { return uint8_t(std::clamp(int(std::lround(part)), 0, 31)); }
-
-// The shade in another colour, as light or dark as it was.
-Colour Tinted(Colour shade, int tint)
-{
-    // red, green, blue; as many as Editor::kTints, without OFF
-    constexpr double kFull[][3] = {{1, .08, .08}, {1, .45, .05}, {1, .72, .10}, {1, .95, .10}, {.65, 1, .10}, {.10, .85, .25},
-        {.35, 1, .70}, {.10, .95, 1}, {.35, .70, 1}, {.10, .25, 1}, {.45, .15, .90}, {.75, .30, 1}, {1, .45, .80}, {1, .25, .45},
-        {.62, .62, .66}, {.24, .24, .28}};
-    static_assert(std::size(kFull) + 1 == Editor::kTints.size());
-    const auto& full = kFull[size_t(tint - 1)];
-    const double light = Brightness(shade) / 31.0;
-    // Dark shades are the colour with less light; the lightest ones go a little towards white.
-    const double strength = std::min(1.0, light * 1.15), white = std::max(0.0, light - 0.75) * (tint >= 15 ? 0.6 : 1.4);
-    const auto part = [&](double value) { return Limit(31 * (value * strength + (1 - value * strength) * white)); };
-    return {part(full[0]), part(full[1]), part(full[2])};
-}
+uint8_t Limit(int part) { return uint8_t(std::clamp(part, 0, 31)); }
 
 }  // namespace
 
@@ -124,6 +108,7 @@ void Editor::StartSliders()
 {
     slider_start_ = own_;
     moved_ = {};
+    tint_ = -1;
     slider_moved_ = false;
 }
 
@@ -132,7 +117,7 @@ void Editor::ApplySliders()
     const Part part = Selected();
     for (int i = part.first; i <= part.last; ++i) {
         Colour colour = slider_start_[size_t(i)];
-        if (moved_[kTint]) colour = Tinted(colour, moved_[kTint]);
+        if (tint_ >= 0) colour = Tinted(colour, tint_);
         colour = {Limit(colour.red + moved_[kRed] + moved_[kShade]), Limit(colour.green + moved_[kGreen] + moved_[kShade]),
                   Limit(colour.blue + moved_[kBlue] + moved_[kShade])};
         own_[size_t(i)] = colour;
@@ -141,7 +126,7 @@ void Editor::ApplySliders()
 
 std::string Editor::SliderText(int slider) const
 {
-    if (slider == kTint) return kTints[size_t(moved_[kTint])];
+    if (slider == kTint) return tint_ < 0 ? "" : TintName(tint_);
     const Part part = Selected();
     if (part.first == part.last && slider != kShade) {
         const Colour colour = own_[size_t(part.first)];
@@ -153,7 +138,6 @@ std::string Editor::SliderText(int slider) const
 
 float Editor::SliderPlace(int slider) const
 {
-    if (slider == kTint) return float(moved_[kTint]) / float(kTints.size() - 1);
     const Part part = Selected();
     if (part.first == part.last && slider != kShade) {
         const Colour colour = own_[size_t(part.first)];
@@ -195,6 +179,10 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         const int count = int(kPicked.size());
         outfit_ = (outfit_ + (buttons & Presses::kRight ? 1 : count - 1)) % count;
         TakeOutfit();
+    }
+    if (buttons & Presses::kX) {
+        show_other_ = !show_other_;
+        return Wish::kSaveShow;
     }
     if ((buttons & Presses::kA) && !parts_.empty()) {
         screen_ = Screen::kBoxes;
@@ -238,13 +226,44 @@ Editor::Wish Editor::PressBoxes(uint32_t buttons)
     return Wish::kNothing;
 }
 
+// The chart of ready-made colours. Down from its last row goes on to the sliders.
+void Editor::PressChart(uint32_t buttons)
+{
+    if (tint_ >= 0) {
+        int row = tint_ / kTintColumns, column = tint_ % kTintColumns;
+        if (buttons & Presses::kLeft) column = (column + kTintColumns - 1) % kTintColumns;
+        if (buttons & Presses::kRight) column = (column + 1) % kTintColumns;
+        if (buttons & Presses::kUp) row = std::max(row - 1, 0);
+        if ((buttons & Presses::kDown) && ++row == kTintRows) {
+            slider_ = kRed;
+            return;
+        }
+        if (row * kTintColumns + column == tint_) return;
+        if (!slider_moved_) Remember();
+        tint_ = row * kTintColumns + column;
+    } else {
+        if (buttons & Presses::kDown) {  // straight to the sliders, without a tint
+            slider_ = kRed;
+            return;
+        }
+        Remember();
+        tint_ = 0;
+    }
+    slider_moved_ = true;
+    ApplySliders();
+}
+
 void Editor::PressSliders(uint32_t buttons)
 {
     if (buttons & (Presses::kA | Presses::kB)) {
         screen_ = Screen::kBoxes;
         return;
     }
-    if (buttons & Presses::kUp) slider_ = (slider_ + kSliders_ - 1) % kSliders_;
+    if (slider_ == kTint) {
+        if (buttons & kDirections) PressChart(buttons);
+        return;
+    }
+    if (buttons & Presses::kUp) --slider_;  // from RED: back to the chart
     if (buttons & Presses::kDown) slider_ = (slider_ + 1) % kSliders_;
     if (!(buttons & (Presses::kLeft | Presses::kRight))) return;
     if (!slider_moved_) Remember();
@@ -252,10 +271,7 @@ void Editor::PressSliders(uint32_t buttons)
     int& moved = moved_[size_t(slider_)];
     const int step = buttons & Presses::kRight ? 1 : -1;
     const Part part = Selected();
-    if (slider_ == kTint) {
-        const int count = int(kTints.size());
-        moved = (moved + step + count) % count;
-    } else if (part.first == part.last && slider_ != kShade) {
+    if (part.first == part.last && slider_ != kShade) {
         // One box shows the colour's own numbers, so stop where they do.
         const Colour colour = own_[size_t(part.first)];
         const int value = slider_ == kRed ? colour.red : slider_ == kGreen ? colour.green : colour.blue;

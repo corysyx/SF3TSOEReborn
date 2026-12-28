@@ -21,6 +21,8 @@ namespace sf3tsoereborn::colours {
 
 // data/colours/NN.txt of a fighter, by the game's number. Nothing when there's none, or when it has a mistake.
 Changes LoadChanges(int fighter);
+// Online: show the colours that the other player made. The player's choice, in the colour menu.
+bool ShowsOther();
 
 // Before the game starts: from now on it sees its files with the changed main menu among them. The copy goes in `copies`.
 void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies);

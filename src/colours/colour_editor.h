@@ -51,13 +51,11 @@ private:
 class Editor {
 public:
     enum class Screen { kPick, kBoxes, kSliders, kLeave };
-    enum class Wish { kNothing, kClose, kLoad, kSave };  // what the caller has to do now
+    enum class Wish { kNothing, kClose, kLoad, kSave, kSaveShow };  // what the caller has to do now
     enum Slider { kTint, kRed, kGreen, kBlue, kShade, kSliders_ };
     static constexpr std::array<const char*, 3> kLeaving{"SAVE", "DISCARD", "KEEP EDITING"};
-    static constexpr std::array<const char*, 17> kTints{"OFF", "RED", "ORANGE", "GOLD", "YELLOW", "LIME", "GREEN", "MINT", "CYAN",
-        "SKY BLUE", "BLUE", "PURPLE", "VIOLET", "PINK", "ROSE", "GREY", "BLACK"};
 
-    explicit Editor(int fighter) : fighter_(fighter) {}
+    explicit Editor(int fighter, bool show_other = true) : fighter_(fighter), show_other_(show_other) {}
 
     void Loaded(FighterFiles files);  // after kLoad
     void Saved(bool worked);          // after kSave
@@ -79,7 +77,9 @@ public:
     int Box() const { return box_; }
     int SliderAt() const { return slider_; }
     std::string SliderText(int slider) const;
-    float SliderPlace(int slider) const;  // 0 to 1
+    float SliderPlace(int slider) const;  // 0 to 1; not for the tints
+    int Tint() const { return tint_; }        // in the chart; -1: none yet
+    bool ShowsOther() const { return show_other_; }  // the other player's colours, online
     int LeavingAt() const { return leaving_; }
     bool CanPaste() const { return !copied_.empty(); }
     bool CanUndo() const { return !before_.empty(); }
@@ -93,6 +93,7 @@ private:
     void MoveBox(uint32_t buttons);
     Wish PressPick(uint32_t buttons);
     Wish PressBoxes(uint32_t buttons);
+    void PressChart(uint32_t buttons);
     void PressSliders(uint32_t buttons);
     Wish PressLeave(uint32_t buttons);
     Wish Save();
@@ -104,8 +105,8 @@ private:
     std::vector<Part> parts_;
     std::vector<Palette> before_;  // for Undo
     std::vector<Colour> copied_;
-    int box_ = 1, slider_ = 0, leaving_ = 0;
-    bool whole_part_ = true, comparing_ = false, leave_after_save_ = false, slider_moved_ = false;
+    int box_ = 1, slider_ = 0, leaving_ = 0, tint_ = -1;
+    bool show_other_ = true, whole_part_ = true, comparing_ = false, leave_after_save_ = false, slider_moved_ = false;
     Palette slider_start_{};
     std::array<int, kSliders_> moved_{};  // how far each slider is from where it started
     std::string notice_;

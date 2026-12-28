@@ -302,3 +302,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   codes between accepted friends, and the game's own Player Match menus do the rest. Built and tested with two pretend
   players and the real server code, **not yet in the real game**. It stays off until our server's address is in
   `online_server`. The fight isn't changed, so `kOnlineVersion` stays 7. The file `online-key` is secret: never send or commit it.
+- 2026-12-28 (Track B): **both players see each other's colours**, by the game's own `PlayerColors` message, and Colour Edit has 60
+  ready-made tints. The user asked for both. See [colours.md](../colours.md). `kOnlineVersion` stays as it is. Tested as two PCs with the
+  game's real functions; **to check between the two homes**: the log says `for the other player too` when picking, and
+  `N colours changed by the other player` as the fight loads, on both PCs.
