@@ -80,8 +80,9 @@ same as health).
 
 ## Custom Combo (byte 82), and what a fighter's record holds
 
-`src/rules/custom_combo.*`. MP + MK with a stored Super Art: one stock less, and for 240, 360 or 600 frames that fighter's moves cancel
-into each other. A hit, a throw, a Super Art or the end of the round ends it; blocking doesn't. No gauge fills meanwhile.
+`src/rules/custom_combo.*`. MP + MK with a stored Super Art: one stock less, and while the Super Arts Gauge runs empty (240, 360 or 600
+frames) that fighter's moves cancel into each other. A hit, a throw or the end of the round ends it; blocking doesn't. As in V-ism there
+are no Super Arts or EX moves meanwhile. What was in the gauge before comes back at the end.
 
 - The switches `0x822D4188` makes are two words for each player: `0x833C3E58` and `0x833C3F58`. **A set bit is a switch that's off.**
   Each fighter gets a copy at the start of a round, at `+0x394` and `+0x398`, and the fight reads that copy. So one fighter can have
@@ -92,10 +93,12 @@ into each other. A hit, a throw, a Super Art or the end of the round ends it; bl
   height; `+0x390` input (byte `0x10` LP+LK, `0x11` MP+MK, `0x12` HP+HK); `+0x221` what the move may be cancelled into now
   (`0x40` Super Art, `0x20` special, `0x10` target combo, `0x08` chain, `0x02` dash, `0x01` high jump); `+0x2E3` it touched.
 - `0x823416F8` is a frame of a fighter; `0x8239C460` one of any attack, with the one cancel check, `0x8239C5E0`.
-- A gauge (`+0x3CC`): `+0x10` 1 = ready, 2 = in use; `+0x12` the same for EX; `+0x13` 1 = with a timer, like Genei Jin.
-- Shadows: `+0x400` = 2 starts style `+0x402` of the table at `0x820F7FB8` (20 bytes each). We use `0x0A`. `0x01` is Genei Jin's;
-  **`0x10` has shadows that hit** (Seiei Enbu), which is the way to V-ism's own shadows, but it lasts only while a Super Art runs.
-- Checked by running the game's own `0x82342010` (gauge) and `0x822C9250` (a move touches) with it. **Not yet in the real game.**
+- A gauge (`+0x3CC`): `+0x0A` 1 = a Super Art can start, `0xFF` = one runs; `+0x10` 1 = ready, 2 = in use; `+0x12` the same for EX;
+  `+0x13` 1 = with a timer, like Genei Jin; `+0x2A` what comes back into it after that. `0x82342010` is its frame, `0x822C5C78` the one on
+  screen, which looks at `+0x13` when `0x8343514C` (+ player) has news: 4 = a Super Art. A combo makes the gauge one with a timer.
+- Shadows: `+0x400` = 2 starts style `+0x402` of the table at `0x820F7FB8` (20 bytes each). We use `0x01`, Genei Jin's;
+  **`0x10` has shadows that hit** (Seiei Enbu), which is the way to V-ism's own. Both last while the gauge is in use.
+- Checked by running the game's own `0x82342010` and `0x822C5C78` (gauge) and `0x822C9250` (a move touches) with it. **Not yet in the real game.**
 
 Next: **Alpha Counter**, forward + any punch + any kick while guarding (the user's choice, as in Alpha 3), one stock.
 

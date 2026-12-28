@@ -2,7 +2,6 @@
 
 // What online play needs to know about the match rules. The first two functions may be called from any thread.
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -22,8 +21,5 @@ void SetOnlineRules(const std::optional<RuleBytes>& rules);
 
 // One of the game's own texts about the switches, in the player's language; empty when there is none.
 std::u16string SwitchText(const uint8_t* base, uint32_t number);
-
-// For drawing: how much of each player's custom combo is left, from 1 to 0; 0 = none. Safe from any thread.
-std::array<float, 2> CombosLeft();
 
 }  // namespace sf3tsoereborn::rules

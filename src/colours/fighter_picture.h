@@ -18,5 +18,7 @@ struct Picture {
 };
 
 std::optional<Picture> ReadPicture(std::span<const uint8_t> file, size_t number);
+// All of them as one, below each other.
+Picture Stack(std::span<const Picture> pictures);
 
 }  // namespace sf3tsoereborn::colours

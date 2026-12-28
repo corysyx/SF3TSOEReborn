@@ -1,5 +1,5 @@
-// "Custom Combo": both mediums spend a stored Super Art, and for a few seconds that fighter's moves cancel into each other, like
-// V-ism in Street Fighter Alpha 3. The cancelling is the game's own: every fighter carries a copy of the dip switches at +0x398
+// "Custom Combo": both mediums spend a stored Super Art, and while the Super Arts Gauge runs empty that fighter's moves cancel into
+// each other, like V-ism in Street Fighter Alpha 3. The cancelling is the game's own: every fighter carries a copy of the dip switches at +0x398
 // that chains and cancels are decided by, so those switches go on for one fighter and off again after. Shadows are the game's too.
 //
 // The frames left are kept at the end of the fighter's record, in bytes the game never touches. The fight's rollback saves the
@@ -19,7 +19,7 @@ int ComboFrames(uint8_t value);
 int ComboLeft(const uint8_t* base, uint32_t fighter);
 void ResetCombo(uint8_t* base, uint32_t fighter);
 // Before each frame of the fighter.
-void StepCombo(uint8_t* base, uint32_t fighter);
+void StepCombo(uint8_t* base, uint32_t fighter, int frames);
 // The game asks whether both mediums make an overhead now. True: they started a combo, or just did, and nothing else.
 bool PressCombo(uint8_t* base, uint32_t fighter, int frames);
 

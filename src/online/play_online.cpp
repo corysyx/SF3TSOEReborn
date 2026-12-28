@@ -350,4 +350,14 @@ std::optional<HostedSession> FriendSession() {
   return packed.empty() ? std::nullopt : UnpackSession(packed);
 }
 
+void OfferColours(std::string packed) {
+  const std::lock_guard lock(g_mutex);
+  TheLink().SetColours(std::move(packed));
+}
+
+std::string FriendColours() {
+  const std::lock_guard lock(g_mutex);
+  return TheLink().PeerColours();
+}
+
 }  // namespace sf3tsoereborn::online

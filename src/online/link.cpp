@@ -22,6 +22,7 @@ using State = LinkStatus::State;
 constexpr milliseconds kKnockEvery{250};
 constexpr milliseconds kPingEvery{500};
 constexpr milliseconds kSessionEvery{1000};
+constexpr milliseconds kColoursEvery{500};    // under 1 KB, so there is no answer to it
 constexpr milliseconds kSessionAgain{100};  // until the other side has said it arrived
 constexpr milliseconds kAskAddressEvery{500};     // until the first answer
 constexpr milliseconds kKeepAddressEvery{15000};  // then, so that the router keeps our place
@@ -101,6 +102,16 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   std::string PeerSession() const {
     const std::lock_guard lock(mutex_);
     return status_.state == State::kConnected ? peer_session_ : std::string();
+  }
+  void SetColours(std::string packed) {
+    const std::lock_guard lock(mutex_);
+    if (packed == colours_ || packed.size() > kMaxBody) return;
+    colours_ = std::move(packed);
+    send_colours_ = Every(kColoursEvery);  // now
+  }
+  std::string PeerColours() const {
+    const std::lock_guard lock(mutex_);
+    return status_.state == State::kConnected ? peer_colours_ : std::string();
   }
   uint64_t token() const { return code_.token; }
   bool host() const { return host_; }
@@ -250,6 +261,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     status_.ping_ms = -1;
     status_.reply_code.clear();
     peer_session_.clear();
+    peer_colours_.clear();
     session_changed_ = true;
     peer_has_session_ = false;
     heard_ = Clock::now();
@@ -334,6 +346,9 @@ class Link::Run : public std::enable_shared_from_this<Run> {
       case Type::kSession:
         peer_session_.assign(packet.body.begin(), packet.body.end());
         Send(peer_, Type::kSessionSeen, SessionSum(packet.body));
+        break;
+      case Type::kColours:
+        peer_colours_.assign(packet.body.begin(), packet.body.end());
         break;
       case Type::kSessionSeen:
         if (std::ranges::equal(packet.body, SessionSum(Bytes(session_)))) peer_has_session_ = true;
@@ -423,6 +438,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         }
         if (session_.size() <= kMaxBody) Send(peer_, Packet::Type::kSession, Bytes(session_));
       }
+      if (!colours_.empty() && send_colours_.Due(now)) Send(peer_, Packet::Type::kColours, Bytes(colours_));
       return;
     }
 
@@ -462,10 +478,11 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   std::vector<NetAddress> stun_servers_, candidates_;
   NetAddress stun_outside_, router_outside_, peer_;
   JoinCode shown_;
-  std::string session_, peer_session_;
+  std::string session_, peer_session_, colours_, peer_colours_;
   bool session_changed_ = false, peer_has_session_ = false;
   Clock::time_point heard_{}, joining_since_{};
-  Every ask_address_{kAskAddressEvery}, knock_{kKnockEvery}, ping_{kPingEvery}, send_session_{kSessionEvery};
+  Every ask_address_{kAskAddressEvery}, knock_{kKnockEvery}, ping_{kPingEvery}, send_session_{kSessionEvery},
+      send_colours_{kColoursEvery};
 };
 
 Link::Link() = default;
@@ -479,6 +496,7 @@ void Link::Host(LinkOptions options) {
   for (const uint8_t byte : random) code.token = code.token << 8 | byte;
   run_ = std::make_shared<Run>(std::move(options), code, true);
   run_->SetSession(session_);
+  run_->SetColours(colours_);
   run_->Start();
 }
 
@@ -495,6 +513,7 @@ std::optional<std::string> Link::Join(std::string_view text, LinkOptions options
   run_ = std::make_shared<Run>(std::move(options), *code, false);
   run_->AddCandidates(*code);
   run_->SetSession(session_);
+  run_->SetColours(colours_);
   run_->Start();
   return std::nullopt;
 }
@@ -526,5 +545,12 @@ void Link::SetSession(std::string packed) {
 bool Link::PeerHasSession() const { return run_ && run_->PeerHasSession(); }
 
 std::string Link::PeerSession() const { return run_ ? run_->PeerSession() : std::string(); }
+
+void Link::SetColours(std::string packed) {
+  colours_ = std::move(packed);
+  if (run_) run_->SetColours(colours_);
+}
+
+std::string Link::PeerColours() const { return run_ ? run_->PeerColours() : std::string(); }
 
 }  // namespace sf3tsoereborn::online

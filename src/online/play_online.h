@@ -55,5 +55,8 @@ void OfferSession(const std::optional<HostedSession>& session);
 bool SessionArrived();
 // The friend's open session, while connected.
 std::optional<HostedSession> FriendSession();
+// Our effect colours for the friend to see, and the friend's while connected; packed by colours/colour_set.h. Empty = none.
+void OfferColours(std::string packed);
+std::string FriendColours();
 
 }  // namespace sf3tsoereborn::online

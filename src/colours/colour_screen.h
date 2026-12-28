@@ -1,6 +1,7 @@
 // The colour menu, tied to the game: its row on the main menu, the controller, the player's files, and the drawing.
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -20,7 +21,9 @@ class ImGuiDrawer;
 namespace sf3tsoereborn::colours {
 
 // data/colours/NN.txt of a fighter, by the game's number. Nothing when there's none, or when it has a mistake.
-Changes LoadChanges(int fighter);
+Changes LoadChanges(int fighter);  // also kHitSparks (0 and 1: the players) and kLifeBars (0)
+// The hit sparks' colours for players 1 and 2, as the game has them inside (colour_hook.cpp).
+std::array<std::array<Colour, kColours>, 2> BuiltInSparks();
 // Online: show the colours that the other player made. The player's choice, in the colour menu.
 bool ShowsOther();
 

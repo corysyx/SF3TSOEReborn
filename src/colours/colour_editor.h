@@ -18,16 +18,27 @@ namespace sf3tsoereborn::colours {
 
 using Palette = std::array<Colour, kColours>;  // 0 is see-through and isn't used
 
-// What the menu needs of a fighter, from the player's own files.
-struct FighterFiles {
-    std::array<Palette, 7> original{};      // one for each button
+// The boxes that belong together: a run of shades of one thing, such as skin. Found from the colours, by where a run starts over.
+struct Part { int first, last; const char* name = ""; };
+std::vector<Part> FindParts(const Palette& palette, int fighter = 0);
+
+// One set of colours that can be edited: what a button gives the fighter, or one of the effects.
+struct Look {
+    int row = 0;               // in the fighter's colour file, and in Changes
+    std::string button, what;  // effects have no button
+    Palette original{};
     std::shared_ptr<const Picture> picture;  // null when it couldn't be read
-    Changes changes;                         // the player's own, as saved
+    bool stands = true;                      // on the ground; otherwise it's drawn in the middle
+    bool glows = false;                      // tints leave it white in the middle
+    std::vector<Part> parts;                 // empty: found from the colours
+    bool IsEffect() const { return row >= kFirstEffect; }
 };
 
-// The boxes that belong together: a run of shades of one thing, such as skin. Found from the colours, by where a run starts over.
-struct Part { int first, last; };
-std::vector<Part> FindParts(const Palette& palette, int fighter = 0);
+// What the menu needs of a fighter, from the player's own files.
+struct FighterFiles {
+    std::vector<Look> looks;  // the buttons in the game's order, then the effects
+    Changes changes;                         // the player's own, as saved
+};
 
 // A shade as its brightness, 0 to 31.
 int Brightness(Colour colour);
@@ -63,12 +74,15 @@ public:
 
     Screen On() const { return screen_; }
     int Fighter() const { return fighter_; }
-    int OutfitNumber() const { return outfit_; }
-    const Palette& Original() const { return files_.original[size_t(outfit_)]; }
+    const std::vector<Look>& Looks() const { return files_.looks; }  // never empty after Loaded
+    int LookAt() const { return look_; }
+    const Look& Current() const { return files_.looks[size_t(look_)]; }
+    int Row() const { return Current().row; }
+    const Palette& Original() const { return Current().original; }
     const Palette& Own() const { return own_; }
-    const std::shared_ptr<const Picture>& Drawing() const { return files_.picture; }
+    const std::shared_ptr<const Picture>& Drawing() const { return Current().picture; }
     const Changes& AllChanges() const { return files_.changes; }  // what to save after kSave
-    bool HasOwn() const { return files_.changes.contains(outfit_); }
+    bool HasOwn() const { return files_.changes.contains(Row()); }
     bool Unsaved() const { return own_ != saved_; }
     bool Comparing() const { return comparing_; }
     bool WholePart() const { return whole_part_; }
@@ -86,7 +100,7 @@ public:
     const std::string& Notice() const { return notice_; }
 
 private:
-    void TakeOutfit();
+    void TakeLook();
     void Remember();
     void StartSliders();
     void ApplySliders();
@@ -99,7 +113,7 @@ private:
     Wish Save();
 
     Screen screen_ = Screen::kPick;
-    int fighter_, outfit_ = 0;
+    int fighter_, look_ = 0;
     FighterFiles files_;
     Palette own_{}, saved_{};
     std::vector<Part> parts_;

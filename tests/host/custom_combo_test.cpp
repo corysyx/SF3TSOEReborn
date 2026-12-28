@@ -19,7 +19,7 @@ int main()
     CHECK(ComboFrames(0) == 0 && ComboFrames(1) == 240 && ComboFrames(3) == 600 && ComboFrames(4) == 0);
     for (const uint32_t player : {0u, 1u}) {
         const uint32_t f = kFighters + player * kFighterSize;
-        const auto ready = [&](int stocks) { base[kGauge + 0x0A] = base[kGauge + 0x10] = 1, half(kGauge + 0x22, uint32_t(stocks)); };
+        const auto ready = [&](int stocks) { base[kGauge + 0x0A] = base[kGauge + 0x10] = 1, half(kGauge + 0x22, uint32_t(stocks)), half(kGauge + 0x16, 120), half(kGauge + 0x18, 33); };
         half(f + 0x08, player), half(f + 0x24, 4), word(f + 0x390, kInput), word(f + 0x3CC, kGauge);
         word(f + 0x398, kOff), word(0x833C3F58 + 4 * player, kOff);
         ready(1);
@@ -27,20 +27,21 @@ int main()
         CHECK(!PressCombo(base, f, 240));
         base[kInput + 0x11] = 1;
         CHECK(!PressCombo(base, f, 0) && PressCombo(base, f, 240) && base[kGauge + 0x23] == 0 && flags(f) == 0x9);
+        CHECK(base[kGauge + 0x19] == 120 && base[kGauge + 0x13] == 1 && base[kGauge + 0x0A] == 0xFF);
         CHECK(PressCombo(base, f, 240) && ComboLeft(base, f) == 240);  // the same press
-        for (int i = 0; i < 20; ++i) StepCombo(base, f);
-        CHECK(!PressCombo(base, f, 240) && ComboLeft(base, f) == 220);
-        for (int i = 0; i < 220; ++i) StepCombo(base, f);
-        CHECK(!ComboLeft(base, f) && flags(f) == kOff);
+        for (int i = 0; i < 20; ++i) StepCombo(base, f, 240);
+        CHECK(!PressCombo(base, f, 240) && ComboLeft(base, f) == 220 && base[kGauge + 0x19] == 110);
+        for (int i = 0; i < 220; ++i) StepCombo(base, f, 240);
+        CHECK(!ComboLeft(base, f) && flags(f) == kOff && base[kGauge + 0x19] == 33 && !base[kGauge + 0x13] && !base[kGauge + 0x0A]);
         ready(0);
         CHECK(!PressCombo(base, f, 240));
         ready(2);
         CHECK(PressCombo(base, f, 240));
         half(f + 0x26, 1), half(f + 0x28, 4);
-        StepCombo(base, f);
+        StepCombo(base, f, 240);
         CHECK(ComboLeft(base, f) == 239);  // guarding
         half(f + 0x28, 9);
-        StepCombo(base, f);
+        StepCombo(base, f, 240);
         CHECK(!ComboLeft(base, f) && flags(f) == kOff);  // hit
         half(f + 0x26, 0), half(f + 0x28, 0);
     }

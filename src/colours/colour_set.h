@@ -16,6 +16,7 @@ namespace sf3tsoereborn::colours {
 
 inline constexpr int kFighters = 20;   // the game's numbers: 0 Gill, 1 Alex, 2 Ryu, ...
 inline constexpr int kOutfits = 13;    // 0 to 6: X, Y, RB, A, B, RT, X+B+RB. 7 to 12: the colour packs' X, Y, RB, A, B, RT
+inline constexpr int kFirstEffect = 16, kEndEffects = 22;  // rows of the same file: effects, the same for all outfits
 inline constexpr int kColours = 64;    // in one outfit; 0 is see-through
 
 struct Colour {  // each 0 to 31, all the game can show
@@ -35,17 +36,29 @@ inline constexpr size_t kFullSize = 4 * size_t(kColours);
 constexpr Colour FromFull(const uint8_t* at) { return {uint8_t(at[1] >> 3), uint8_t(at[2] >> 3), uint8_t(at[3] >> 3)}; }
 void ApplyFull(const std::map<int, Colour>& colours, std::span<uint8_t> set);
 
-// One fighter's changed colours: outfit, then colour number.
+// One fighter's changed colours: outfit or effect row, then colour number.
 using Changes = std::map<int, std::map<int, Colour>>;
 
 // As a text file, and back:
 //   outfit 0
 //   2 = 31 28 10
+//   effect 20
+//   1 = 31 31 31
 // Empty lines and lines that start with # are skipped. A file with anything wrong gives nothing, and says where.
 std::string ToText(const Changes& changes);
 std::optional<Changes> FromText(std::string_view text, std::string* problem = nullptr);
 
 // Puts the changes into a fighter's colour file, as the game has it in memory. A file too short for an outfit is left alone.
 void Apply(const Changes& changes, std::span<uint8_t> file);
+
+// The effects of one fighter as a message for the other player online, and back. Rows without changes aren't in it.
+// What arrives comes from another PC: anything that isn't exactly right gives nothing.
+struct EffectColours {
+    int fighter = 0;
+    Changes changes;  // effect rows only
+    bool operator==(const EffectColours&) const = default;
+};
+std::string PackEffects(int fighter, const Changes& changes);
+std::optional<EffectColours> UnpackEffects(std::string_view packed);
 
 }  // namespace sf3tsoereborn::colours

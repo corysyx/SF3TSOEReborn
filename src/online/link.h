@@ -72,11 +72,14 @@ class Link {
   bool PeerHasSession() const;
   // The other side's, while connected; empty = none.
   std::string PeerSession() const;
+  // Our own effect colours, packed, and the other side's while connected. Passed on as they are; empty = none.
+  void SetColours(std::string packed);
+  std::string PeerColours() const;
 
  private:
   class Run;
   std::shared_ptr<Run> run_;
-  std::string session_;
+  std::string session_, colours_;
 };
 
 }  // namespace sf3tsoereborn::online

@@ -7,9 +7,7 @@
 #include "rules/custom_combo.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <iterator>
 #include <mutex>
@@ -37,29 +35,6 @@ void SetOnlineRules(const std::optional<RuleBytes>& rules)
 {
     const std::lock_guard lock(g_mutex);
     g_online = rules;
-}
-
-namespace {
-
-struct Shown {
-    std::atomic<float> left = 0;
-    std::atomic<int64_t> when = 0;
-};
-Shown g_shown[2];
-
-int64_t Now()
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-}  // namespace
-
-std::array<float, 2> CombosLeft()
-{
-    std::array<float, 2> left{};
-    // A fight that ended says nothing any more.
-    for (int i = 0; i < 2; ++i) left[size_t(i)] = Now() - g_shown[i].when < 250 ? g_shown[i].left.load() : 0.0f;
-    return left;
 }
 
 }  // namespace sf3tsoereborn::rules
@@ -334,20 +309,12 @@ REX_HOOK_RAW(sub_822C8EA8)
 REX_EXTERN(__imp__sub_823416F8);
 REX_EXTERN(__imp__sub_823410B0);
 REX_EXTERN(__imp__sub_823598B8);
-REX_EXTERN(__imp__sub_823220A8);
+REX_EXTERN(__imp__sub_82342010);
 
 REX_HOOK_RAW(sub_823416F8)
 {
-    using namespace sf3tsoereborn::rules;
     const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
-    if (frames) {
-        const uint32_t fighter = ctx.r3.u32;
-        StepCombo(base, fighter);
-        if (const uint32_t player = (fighter - kFighters) / kFighterSize; player < 2) {
-            g_shown[player].left = float(ComboLeft(base, fighter)) / float(frames);
-            g_shown[player].when = Now();
-        }
-    }
+    if (frames) sf3tsoereborn::rules::StepCombo(base, ctx.r3.u32, frames);
     __imp__sub_823416F8(ctx, base);
 }
 
@@ -367,13 +334,12 @@ REX_HOOK_RAW(sub_823598B8)
     __imp__sub_823598B8(ctx, base);
 }
 
-// Everything that fills a gauge comes through here (gauge, player, ...). During a combo it doesn't, or one could pay for the next.
-REX_HOOK_RAW(sub_823220A8)
+// The Super Arts Gauge's own frame, for a fighter. For a Super Art with a timer it empties the gauge and gives some fighters' moves
+// something extra; during a custom combo StepCombo does all there is to do.
+REX_HOOK_RAW(sub_82342010)
 {
-    using namespace sf3tsoereborn::rules;
-    const uint32_t player = ctx.r4.u32 & 0xFFFF;
-    if (base[kMode] == kOnline && g_combo_frames && player < 2 && ComboLeft(base, kFighters + kFighterSize * player)) return;
-    __imp__sub_823220A8(ctx, base);
+    if (base[kMode] == kOnline && g_combo_frames && sf3tsoereborn::rules::ComboLeft(base, ctx.r3.u32)) return;
+    __imp__sub_82342010(ctx, base);
 }
 
 #endif

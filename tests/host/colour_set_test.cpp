@@ -20,8 +20,22 @@ int main()
     std::string problem;
     CHECK(!FromText("outfit 0\n2 = 31 28\n", &problem) && problem == "line 2");
     for (const char* bad : {"2 = 1 2 3", "outfit 13", "outfit -1", "outfit", "outfit 0\n0 = 1 2 3", "outfit 0\n64 = 1 2 3",
-                            "outfit 0\n2 = 32 0 0", "outfit 0\n2 = 1 2 3 4", "outfit 0\n2 = 1 2 x", "outfit 0\nhello"})
+                            "outfit 0\n2 = 32 0 0", "outfit 0\n2 = 1 2 3 4", "outfit 0\n2 = 1 2 x", "outfit 0\nhello", "outfit 16", "effect 0", "effect 15", "effect 22"})
         CHECK(!FromText(bad));
+
+    const Changes effects = {{2, {{9, {9, 9, 9}}}}, {16, {{1, {1, 2, 3}}}}, {21, {{63, {0, 0, 0}}}}};
+    CHECK(FromText(ToText(effects)) == effects && ToText(effects).ends_with("effect 21\n63 = 0 0 0\n"));
+    std::vector<uint8_t> whole(0xE00);
+    Apply(effects, whole);
+    CHECK(whole[16 * 128 + 2] == 0x43 && whole[21 * 128 + 126] == 0 && whole[21 * 128 + 127] == 0x80);
+    // As a message: only effects, and nothing from a damaged one that isn't a real colour of a real row
+    const std::string packed = PackEffects(11, effects);
+    CHECK(packed.size() == 2 + 2 * 126);
+    CHECK(UnpackEffects(packed) == (EffectColours{11, {{16, {{1, {1, 2, 3}}}}, {21, {{63, {0, 0, 0}}}}}}));
+    CHECK(UnpackEffects(PackEffects(3, {})) == (EffectColours{3, {}}));
+    for (size_t size = 0; size < packed.size(); ++size) CHECK(!UnpackEffects(std::string_view(packed).substr(0, size)));
+    CHECK(!UnpackEffects(packed + "x") && !UnpackEffects(PackEffects(0, effects)) && !UnpackEffects(PackEffects(20, effects)));
+    CHECK(!UnpackEffects(std::string("\x02\x40", 2)));
 
     std::vector<uint8_t> file(0xE00, 0x55);
     Apply(changes, file);

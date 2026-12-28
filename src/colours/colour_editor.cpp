@@ -75,14 +75,19 @@ uint32_t Presses::Read(const lobby::Pad& pad, Time now)
 void Editor::Loaded(FighterFiles files)
 {
     files_ = std::move(files);
-    parts_ = FindParts(files_.original[0], fighter_);  // the same in every outfit, so that a part keeps its place
-    TakeOutfit();
+    if (files_.looks.empty()) files_.looks.emplace_back();
+    if (look_ >= int(files_.looks.size()) || look_ >= int(kPicked.size())) look_ = 0;  // every fighter has other effects
+    TakeLook();
 }
 
-void Editor::TakeOutfit()
+void Editor::TakeLook()
 {
+    // A button's parts are the same for all of them, so that a part keeps its place.
+    parts_ = !Current().parts.empty()                            ? Current().parts
+             : Current().IsEffect() || fighter_ >= kFighters ? FindParts(Original())
+                                                               : FindParts(files_.looks[0].original, fighter_);
     own_ = Original();
-    if (const auto found = files_.changes.find(outfit_); found != files_.changes.end())
+    if (const auto found = files_.changes.find(Row()); found != files_.changes.end())
         for (const auto& [number, colour] : found->second) own_[size_t(number)] = colour;
     saved_ = own_;
     before_.clear();
@@ -117,7 +122,7 @@ void Editor::ApplySliders()
     const Part part = Selected();
     for (int i = part.first; i <= part.last; ++i) {
         Colour colour = slider_start_[size_t(i)];
-        if (tint_ >= 0) colour = Tinted(colour, tint_);
+        if (tint_ >= 0) colour = Tinted(colour, tint_, Current().glows);
         colour = {Limit(colour.red + moved_[kRed] + moved_[kShade]), Limit(colour.green + moved_[kGreen] + moved_[kShade]),
                   Limit(colour.blue + moved_[kBlue] + moved_[kShade])};
         own_[size_t(i)] = colour;
@@ -171,22 +176,29 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
 {
     if (buttons & Presses::kB) return Wish::kClose;
     if (buttons & (Presses::kUp | Presses::kDown)) {
-        const int count = int(kRoster.size()) - kFirstFighter;
+        const int count = kEntries - kFirstFighter;
         fighter_ = kFirstFighter + (fighter_ - kFirstFighter + (buttons & Presses::kDown ? 1 : count - 1)) % count;
         return Wish::kLoad;
     }
     if (buttons & (Presses::kLeft | Presses::kRight)) {
-        const int count = int(kPicked.size());
-        outfit_ = (outfit_ + (buttons & Presses::kRight ? 1 : count - 1)) % count;
-        TakeOutfit();
+        const int count = int(files_.looks.size());
+        look_ = (look_ + (buttons & Presses::kRight ? 1 : count - 1)) % count;
+        TakeLook();
     }
-    if (buttons & Presses::kX) {
+    if ((buttons & Presses::kX) && fighter_ < kFighters) {
         show_other_ = !show_other_;
         return Wish::kSaveShow;
     }
     if ((buttons & Presses::kA) && !parts_.empty()) {
         screen_ = Screen::kBoxes;
         box_ = parts_.size() > 1 && parts_[0].first == parts_[0].last ? parts_[1].first : parts_[0].first;
+        if (!Current().stands && Drawing()) {  // the first part that the picture shows
+            const auto shown = std::ranges::find_if(parts_, [this](const Part& part) {
+                const auto& dots = Drawing()->dots;
+                return std::any_of(dots.begin() + part.first, dots.begin() + part.last + 1, [](uint32_t n) { return n > 0; });
+            });
+            if (shown != parts_.end()) box_ = shown->first;
+        }
         whole_part_ = true;
     }
     return Wish::kNothing;
@@ -197,8 +209,8 @@ Editor::Wish Editor::Save()
     std::map<int, Colour> changed;
     for (int i = 1; i < kColours; ++i)
         if (own_[size_t(i)] != Original()[size_t(i)]) changed[i] = own_[size_t(i)];
-    if (changed.empty()) files_.changes.erase(outfit_);
-    else files_.changes[outfit_] = std::move(changed);
+    if (changed.empty()) files_.changes.erase(Row());
+    else files_.changes[Row()] = std::move(changed);
     return Wish::kSave;
 }
 
@@ -293,7 +305,7 @@ Editor::Wish Editor::PressLeave(uint32_t buttons)
             leave_after_save_ = true;
             return Save();
         }
-        if (leaving_ == 1) TakeOutfit();
+        if (leaving_ == 1) TakeLook();
         screen_ = leaving_ == 1 ? Screen::kPick : Screen::kBoxes;
     }
     return Wish::kNothing;
