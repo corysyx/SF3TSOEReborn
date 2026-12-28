@@ -7,6 +7,8 @@
 #include "lobby/lobby_rules.h"
 #include "moves/new_moves_hook.h"
 #include "rules/custom_combo.h"
+#include "rules/full_gauge.h"
+#include "rules/gauge_numbers.h"
 
 #include <algorithm>
 #include <atomic>
@@ -519,7 +521,27 @@ REX_HOOK_RAW(sub_823A4E20)
 REX_HOOK_RAW(sub_82342010)
 {
     if (g_combo_frames && sf3tsoereborn::rules::ComboLeft(base, ctx.r3.u32)) return;
+    const sf3tsoereborn::rules::SuperStep step(base, ctx.r3.u32);
     __imp__sub_82342010(ctx, base);
+}
+
+// The same frame's part for Super Arts that need a full gauge. With more stocks than normal they take the normal number (full_gauge.h).
+REX_EXTERN(__imp__sub_82341B98);
+
+REX_HOOK_RAW(sub_82341B98)
+{
+    const sf3tsoereborn::rules::FullSuperStep step(base, ctx.r3.u32);
+    __imp__sub_82341B98(ctx, base);
+}
+
+// What the gauges on screen show in this frame; the numbers the game has no pictures for are put right (gauge_numbers.h).
+REX_EXTERN(__imp__sub_82200F70);
+
+REX_HOOK_RAW(sub_82200F70)
+{
+    __imp__sub_82200F70(ctx, base);
+    static const uint32_t room = REX_KERNEL_MEMORY()->SystemHeapAlloc(sf3tsoereborn::rules::kNumberRoom);
+    if (room) sf3tsoereborn::rules::FixGaugeNumbers(base, room);
 }
 
 // The game's own Dip Switches screen. It asks for the switches as it opens and hands them back as it closes. Ours is drawn over it

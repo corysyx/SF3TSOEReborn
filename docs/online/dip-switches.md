@@ -78,6 +78,23 @@ Where there are two places, they're player 1 and player 2; we set both the same.
 Not used: `+0x54`, `+0x57`, `+0x5C`, `+0x5D` and `+0x6C` to `+0x70` (unclear), and the damage level at `+0x1C` (does nearly the
 same as health).
 
+### Super Arts that need a full gauge, and the gauge's numbers
+
+A gauge's byte `+0x09` is 1 while it counts as full: `0x82341B98` sets it when stocks (`+0x22`) equal the most (`+0x20`), and empties the
+gauge when such a Super Art is spent. Akuma's and Gill's own ask for it (`0x82357B78`, `0x82358110`), and so do the strong versions of
+Oro's first and third (`0x82358718`: gauge `+0x26`), which `0x82342010` spends with `+0x27` set. With more stocks than normal they all needed
+and spent everything. `src/rules/full_gauge.*` goes around both functions, so they take the fighter's normal number from the tables above:
+Akuma with +3 needs 2 of 5 and keeps 3, with the part-filled stock. NORMAL and -1 are as before. During a custom combo nothing counts as full.
+The game's own code was run with it for every fighter, Super Art and setting.
+
+The screen shows picture `0x4D` + stocks and `0x51` (none stored) or `0x54` + the most, from the list at `0x82E488F8`, 140 bytes each
+(`0x82200F70`). There are only pictures for 0 to 4 and 1 to 3, so 5 stocks showed a small blue 1, and a most of 5 a red 2 or a II.
+`src/rules/gauge_numbers.*` makes the others from the timer's digits in the same file (`hirez/hud/main`), sized and tinted.
+
+Looked at for the same kind of mistake, and fine: round marks (4 places a side), round names (1 to 6 and FINAL), EX move energy (20, 40 or 60,
+never more than the shortest gauge), block gauge. Not mistakes, but limits of the game's own: a stun gauge is always 56 to 72 long and a Super Arts
+Gauge 64 to 128, so for many fighters the longest setting is the same as the one before it, and the shortest too.
+
 ## One menu, one set
 
 The game's own Dip Switches screen (Settings, `dip.gfx`) sends `GetDIPData` as it opens and `SaveDIPData` as it closes, both to

@@ -15,6 +15,8 @@ bool OnScreenMessage(std::string_view name);
 
 // How the menu is opened. The menu asks, as it opens, on which page; that answers once.
 void SetMenuOpener(std::function<void()> open);
+// As Esc does.
+void OpenOrClose();
 std::optional<MenuPage> TakePage();
 
 }  // namespace sf3tsoereborn::menu

@@ -31,6 +31,11 @@ static void TestGate()
     CHECK(gate.Taken());
     gate.SetOpen(false);
     CHECK(!gate.Take(0, 0, 0));
+    // Player 2 closes it with B: the game doesn't see that B, and Player 1 can go on.
+    gate.SetOpen(true);
+    CHECK(gate.Take(kB, 0, 0, 1) && gate.Take(0, 0, 0, 0));
+    gate.SetOpen(false);
+    CHECK(gate.Take(0, 0, 0, 0) && !gate.Take(kA, 0, 0, 0) && gate.Take(kB, 0, 0, 1) && gate.Take(0, 0, 0, 1) && !gate.Take(kA, 0, 0, 1));
 }
 
 static void TestReader()
