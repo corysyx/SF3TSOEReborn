@@ -35,7 +35,8 @@ Put online by the owner: Cloudflare, Workers & Pages, Create, Connect GitHub, th
 settings: path `/server`, deploy command `npx wrangler deploy`, preview builds off. The first build takes `main` and fails.
 Then Settings, Builds: production branch `online`, and push a commit to `online` ("Retry build" takes `main` again). End
 that commit's message with `skip-checks: true` instead of `[skip ci]`, which Cloudflare may obey as well. Its address goes into `online_server` in
-`src/online/play_online.cpp`, as `https://sf3-online.<name>.workers.dev`. While that is empty, the menu has codes only.
+`src/online/play_online.cpp`, ours is
+`https://sf3-online.syxofficial.workers.dev`. Empty = codes only.
 
 ## Tests
 

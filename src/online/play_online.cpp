@@ -17,7 +17,8 @@
 #include "meeting_place.h"
 #include "router.h"
 
-REXCVAR_DEFINE_STRING(online_server, "", "Online", "Address of the server that finds your friends; empty = play with codes only");
+REXCVAR_DEFINE_STRING(online_server, "https://sf3-online.syxofficial.workers.dev", "Online",
+                      "Address of the server that finds your friends; empty = play with codes only");
 REXCVAR_DEFINE_BOOL(online_friends, true, "Online", "Go online by itself, so that friends find each other's matches without codes");
 
 namespace sf3tsoereborn::online {
