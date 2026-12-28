@@ -27,6 +27,7 @@ std::vector<const Move*> MoveEditor::Rows() const
     std::vector<const Move*> rows;
     for (const Move& move : MovesOf(fighter_))
         if (!move.choice || move.kind == Move::kEffect || Has(now_, move)) rows.push_back(&move);
+    std::ranges::stable_sort(rows, {}, &Move::kind);  // in the table the newest ones are last
     return rows;
 }
 

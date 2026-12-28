@@ -137,6 +137,24 @@ Those 2 dots can decide whether somebody just out of reach still blocks. **Not c
 The inputs: 392 picked at random over all fighters, from the pressed buttons on. The right move came each time, but for 23 full circles that were pressed too slowly (Hugo's own needs to be as
 fast). Akuma's EX moves: each of the four, Ryu's, Ken's and off, and the Teleport: the right one starts. **Not checked: the running game, and those EX moves to their end.**
 
-`kOnlineVersion` is 20. A version is ten bytes when it's sent. In the file a line can have `~inputs:versions` before the name; the older `=motions:versions` is still read.
+`kOnlineVersion` is 22. A version is 11 bytes when it's sent. In the file a line can have `~inputs:versions` before the name; the older `=motions:versions` is still read.
 
 When Sean lands from his Shoryuken without holding down, his chewing-gum pose (811 and 812) showed for four frames. It's 330 and 409 now.
+
+## Moves of the others (`TakenFor`, `src/colours/redrawn.*`)
+
+What can be added in Move Edit: Akuma's **Dive Flip** for Ryu, Ken and Sean, with everything after it (nothing: the slide, a punch: the palm, a kick: the dive kick, and the throw);
+Sean's **Tornado** for Ryu, Ken and Akuma; his **Ryuubikyaku** and **Dragon Smash** for Ken; Ryu's **Tatsumaki** for Sean. EX and every strength included.
+
+- The fighter gets the other one's command at a place of his that's free (`kTaken`). From there on it's a borrowed version, as above: line, 24 table addresses and move code are the
+  other one's while it runs.
+- `sub_822F75D8` goes to another animation in the middle of a move, as a button after the Dive Flip asks for. It isn't called from the move's code, so it needs the other one's tables too.
+- **Pictures.** Ryu, Ken, Sean and Akuma are drawn over the same body, so most pictures are there already. 54 aren't. They're made on the player's PC as a fight starts, from the other one's
+  picture and his own head, hands and belt, with his own colours (`Redraw`; 0.23 s for all of them). Nothing of the game is in the repository.
+- Dragon Smash has the Shoryuken's input and Tornado the Tatsumaki's: adding one takes the other off, unless it gets its own input.
+
+**Two air Hadokens for Akuma**, as Shin Akuma has them. `sub_823B3020` makes a fireball, and is called twice. The second one flies at 6.25 across and 2.5 down for each frame, not 5 and 4.5
+(`IsSecondFireball`, `FlyFurther`). Shin Akuma's own pictures and supers aren't in this version of the game.
+
+**Checked** in the emulator, from the buttons on, against the real one: every strength and EX of each, alone, hitting and blocked, and all four ends of the Dive Flip. 153 comparisons:
+151 the same in every frame (3 dots sideways allowed). In the other two (Ken's and Sean's hard flip with the palm, passing over the opponent) the opponent's own standing move changes a frame apart. The two fireballs: both ways round, hitting, blocked, and past the opponent. **Not checked: the running game.**

@@ -398,3 +398,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - To check in the real game: all of it. The menus' files were only read back, and the packs unpacked and compared.
 - 2026-12-28 (Track A): Content on the main menu has **DLC Content and Match Packs**. The game's own Color Packs page is gone, because its choice of one pack
   doesn't count since the colour menu after picking a fighter (`OnlyMatchPacks` in `src/menu/tidy_screens.cpp`). `kOnlineVersion` stays 21.
+- 2026-12-28 (Track B): **moves of the others and two air Hadokens for Akuma**, on `new-moves`, not in `online` until the user has tried them. `kOnlineVersion` is **22** there. Add a move in Move Edit
+  has Dive Flip (Ryu, Ken, Sean), Tornado (Ryu, Ken, Akuma), Ryuubikyaku and Dragon Smash (Ken) and Tatsumaki (Sean). New hooks `0x822F75D8` and `0x823B3020`; the drawing goes through
+  `src/colours/projectile_hook.cpp` and the new `src/colours/redrawn.*`. Tried in the emulator and with the host tests, see the end of [new-moves.md](../new-moves.md). **Not seen in the real game yet.**

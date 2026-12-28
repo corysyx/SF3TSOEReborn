@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <imgui.h>
@@ -20,6 +21,7 @@
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/menu_row.h"
+#include "colours/redrawn.h"
 #include "lobby/lobby_overlay.h"
 #include "moves/move_editor.h"
 #include "moves/move_editor_draw.h"
@@ -92,7 +94,18 @@ void Show(State& state, int fighter)
     state.drawn.stands = who.pose;
     state.drawn.picture = [&state](int number) -> const colours::Picture* {
         const auto [found, fresh] = state.pictures.try_emplace(number);
-        if (fresh) found->second = colours::ReadPicture(state.file, size_t(number));
+        if (fresh && number >= int(kRedrawnShot)) {
+            std::map<int, std::vector<uint8_t>> files;
+            found->second = colours::Redraw(colours::AllRedrawn()[size_t(number - int(kRedrawnShot))], [&](int fighter) -> std::span<const uint8_t> {
+                auto& file = files[fighter];
+                char name[16];
+                std::snprintf(name, sizeof(name), "pl%02d.bin", colours::kRoster[size_t(fighter)].file);
+                if (file.empty()) file = ReadFile(colours::GameFiles() / "Player" / name);
+                return file;
+            });
+        } else if (fresh) {
+            found->second = colours::ReadPicture(state.file, size_t(number));
+        }
         return found->second ? &*found->second : nullptr;
     };
 }

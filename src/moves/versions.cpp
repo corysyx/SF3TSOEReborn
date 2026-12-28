@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 
+#include "colours/redrawn.h"
 #include "moves/new_moves.h"
 #include "moves/plates.h"
 
@@ -62,6 +63,26 @@ uint32_t PicturesOf(int fighter)
     return donor ? donor->pictures : fighter == kSean ? kSeansPictures : 0;
 }
 
+// Moves that somebody has none of. The places are after his own and those of the other new moves (new_moves.cpp).
+constexpr Taken kTaken[] = {
+    {kRyu, kDiveFlip, 32, kAkuma, 35},     {kRyu, kTornado, 33, kSean, 32},
+    {kKen, kDiveFlip, 31, kAkuma, 35},     {kKen, kTornado, 32, kSean, 32},  {kKen, kRyuubikyaku, 33, kSean, 30}, {kKen, kDragonSmash, 34, kSean, 29},
+    {kSean, kDiveFlip, 35, kAkuma, 35},    {kSean, kSpinKick, 36, kRyu, 30},
+    {kAkuma, kTornado, 36, kSean, 32},
+};
+// The four's own lines for the moves on the ground, also while ours are in their place
+uint32_t LinesOf(int fighter) { return fighter == kSean ? 0x82DF424C : DonorOf(fighter)->moves; }
+uint32_t LineOf(const Taken& taken) { return LinesOf(taken.donor) + kLinesSize * uint32_t(taken.own - kFirstMove); }
+
+// The one that a fighter is in the middle of, up to its landing: its line stays the same through all that can follow.
+const Taken* TakenNow(const uint8_t* base, uint32_t fighter)
+{
+    if (Half(base, fighter + kState) != kAttacking) return nullptr;
+    const uint32_t line = Word(base, fighter + kLine), number = Half(base, fighter + kNumber);
+    const auto found = std::ranges::find_if(kTaken, [&](const Taken& each) { return uint32_t(each.fighter) == number && line >= LineOf(each) && line < LineOf(each) + kLinesSize; });
+    return found == std::end(kTaken) ? nullptr : &*found;
+}
+
 // Which of the four a fighter is doing, and how hard
 struct Doing { const Donor* donor = nullptr; Version version{}; int strength = 0; };
 Doing DoingNow(const uint8_t* base, uint32_t fighter)
@@ -98,6 +119,7 @@ bool Covers(const Input& one, const Input& other)
     default: return false;
     }
 }
+bool IsTaken(int fighter, const Move& move) { return TakenAt(fighter, PlaceOf(fighter, move)) != nullptr; }
 int RankOf(const Input& input)
 {
     constexpr int kRanks[kMotions] = {3, 3, 2, 2, 1, 1, 4, 4, 0};
@@ -117,13 +139,24 @@ void PutInOrder(int fighter, const Custom& custom, std::vector<const Move*> grou
     bool wrong = false;
     for (size_t i = 0; i < group.size(); ++i)
         for (size_t j = i + 1; j < group.size(); ++j)
-            wrong |= Covers(input(group[j]), input(group[i])) && !(HasOwnInput(fighter, custom, *group[i]) && HasOwnInput(fighter, custom, *group[j]));
+            wrong |= Covers(input(group[j]), input(group[i])) && !(HasOwnInput(fighter, custom, *group[i]) && HasOwnInput(fighter, custom, *group[j]) && !IsTaken(fighter, *group[i]) && !IsTaken(fighter, *group[j]));
     if (wrong) std::ranges::stable_sort(group, {}, [&](const Move* move) { return RankOf(input(move)); });
     for (size_t i = 0; i < group.size(); ++i)
         out.push_back({place(group[i]), slots[i], 0, 0, HasOwnInput(fighter, custom, *group[i]) ? Input{} : input(group[i])});
 }
 
 }  // namespace
+
+const Taken* TakenAt(int fighter, int place)
+{
+    const auto found = std::ranges::find_if(kTaken, [&](const Taken& each) { return each.fighter == fighter && each.place == place; });
+    return found == std::end(kTaken) ? nullptr : &*found;
+}
+const Taken* TakenFor(int fighter, uint32_t choice)
+{
+    const auto found = std::ranges::find_if(kTaken, [&](const Taken& each) { return each.fighter == fighter && each.choice == choice; });
+    return found == std::end(kTaken) ? nullptr : &*found;
+}
 
 Plan PlanOf(int fighter, const Custom& custom)
 {
@@ -149,9 +182,10 @@ Plan PlanOf(int fighter, const Custom& custom)
         change.donor = DonorOf(fighter, custom, *move);
         change.ex = ExOf(fighter, custom, *move);
         if (change.input.motion >= 0) plan.off |= move->places & ~(uint64_t(1) << change.place);  // a second command for the same
-        if (change.slot != change.place || change.donor || change.ex || change.input.motion >= 0) plan.changes.push_back(change);
+        if (change.slot != change.place || change.donor || change.ex || IsTaken(fighter, *move) || change.input.motion >= 0) plan.changes.push_back(change);
     }
     std::ranges::sort(plan.changes, {}, &Plan::Change::place);
+    plan.two_fireballs = fighter == kAkuma && (custom.added & kTwoFireballs);
     return plan;
 }
 
@@ -162,15 +196,21 @@ constexpr uint32_t kCommandButtons = 16, kButtons = 0x246, kButtonsSize = 8;  //
 
 // A command of somebody's with the motion, wherever in the game there is one. What it does is put right by Arrange.
 constexpr uint32_t kWithMotion[kMotions] = {0x82106804, 0x8210687C, 0x8210678C, 0x821075A4, 0x82108154, 0x82106CCC, 0x82108E74, 0x8210850C, 0x821071FC};
-bool IsRead(const Plan::Change& change) { return change.slot != change.place || change.input.motion >= 0; }
+// The command of a move at a place of a fighter's: his own, or the one it's taken from. Those lists don't change.
+uint32_t CommandOf(const uint8_t* base, int fighter, int place)
+{
+    const Taken* const taken = TakenAt(fighter, place);
+    return taken ? CommandAt(base, taken->donor, taken->own) : CommandAt(base, fighter, place);
+}
+bool IsRead(int fighter, const Plan::Change& change) { return change.slot != change.place || change.input.motion >= 0 || TakenAt(fighter, change.place); }
 
 }  // namespace
 
-OwnInputs::OwnInputs(uint8_t* base, uint32_t fighter, const Plan& plan) : base_(base), player_(Half(base, fighter + 8))
+OwnInputs::OwnInputs(uint8_t* base, uint32_t fighter, const Plan& plan) : base_(base), player_(Half(base, fighter + 8)), states_(Word(base, fighter + kInput) + 0x16)
 {
     const int number = int(Half(base, fighter + kNumber));
     for (const Plan::Change& change : plan.changes)
-        if (IsRead(change)) read_.push_back({change.slot, change.input.motion >= 0 ? kWithMotion[change.input.motion] : CommandAt(base, number, change.place)});
+        if (IsRead(number, change)) read_.push_back({change.slot, change.input.motion >= 0 ? kWithMotion[change.input.motion] : CommandOf(base, number, change.place)});
     for (const uint32_t lists : kCommandLists)
         for (const Start& each : read_) {
             const uint32_t at = Word(base, lists + 4 * uint32_t(number)) + 4 * uint32_t(each.place);
@@ -189,7 +229,9 @@ std::vector<OwnInputs::Start> OwnInputs::ToStart()
     std::vector<Start> start;
     for (const Start& each : read_) {
         const uint32_t reading = kReading + kReadingSize * (kPlaces * player_ + uint32_t(each.place)), at = Word(base_, reading + kHowFar);
-        if (at >= each.command && at < each.command + kLongest) continue;
+        // A place that the game leaves free is turned off each time that it sets the fighter up.
+        const bool off = Half(base_, states_ + 2 * uint32_t(each.place)) == 0xFFFF;
+        if (!off && at >= each.command && at < each.command + kLongest) continue;
         PutHalf(base_, reading, 0);  // the step that it's at: none
         start.push_back(each);
     }
@@ -202,7 +244,7 @@ void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan)
     const int number = int(Half(base, fighter + kNumber));
     const uint32_t input = Word(base, fighter + kInput);
     for (const Plan::Change& change : plan.changes) {
-        const uint32_t move = CommandAt(base, number, change.place), slot = uint32_t(change.slot);
+        const uint32_t move = CommandOf(base, number, change.place), slot = uint32_t(change.slot);
         for (uint32_t strength = 0; strength < 4; ++strength) {
             constexpr uint32_t kPunches[] = {0, 1, 2, 0x13}, kKicks[] = {4, 5, 6, 0x17};
             base[input + kMoves + 4 * slot + strength] = uint8_t(Half(base, move + kCommandMoves + 2 * strength));
@@ -232,6 +274,7 @@ void Settle(uint8_t* base, uint32_t fighter, const Plan& plan)
         const bool ex = change.ex && line - first == 3 * kLineSize;
         if (const Donor* const donor = DonorOf(ex ? change.ex : change.donor))
             if (const auto version = VersionOf(int(number), change.place)) to = donor->Line(*version);
+        if (const Taken* const taken = TakenAt(int(number), change.place)) to = LineOf(*taken);
         PutWord(base, fighter + kLine, to + line - first);
         return;
     }
@@ -239,6 +282,7 @@ void Settle(uint8_t* base, uint32_t fighter, const Plan& plan)
 
 int DonorNow(const uint8_t* base, uint32_t fighter)
 {
+    if (const Taken* const taken = TakenNow(base, fighter)) return taken->donor;
     const Doing now = DoingNow(base, fighter);
     return now.donor && uint32_t(now.donor->fighter) != Half(base, fighter + kNumber) ? now.donor->fighter : 0;
 }
@@ -249,7 +293,7 @@ int AnimationOwner(const uint8_t* base, uint32_t fighter)
     struct Range { int fighter; uint32_t from, to; };
     static constexpr Range kRanges[] = {  // attacks, landings
         {kRyu, 0x82DE69E0, 0x82DE9130}, {kRyu, 0x82D84670, 0x82D865A0}, {kKen, 0x82DD14D0, 0x82DD3B80}, {kKen, 0x82DE9130, 0x82DEA8E0},
-        {kAkuma, 0x82D79070, 0x82D7C5D0}, {kAkuma, 0x82CC1580, 0x82CC3AD0}};
+        {kAkuma, 0x82D79070, 0x82D7C5D0}, {kAkuma, 0x82CC1580, 0x82CC3AD0}, {kSean, 0x82DC37D0, 0x82DC6260}, {kSean, 0x82D95980, 0x82D973A0}};
     const uint32_t at = Word(base, fighter + kAnimation), number = Half(base, fighter + kNumber);
     if (!PicturesOf(int(number))) return 0;
     for (const Range& range : kRanges)
@@ -295,8 +339,47 @@ Borrowed::~Borrowed()
     for (size_t i = 0; i < kTables; ++i) PutWord(base_, fighter_ + kTableAt[i], own_[i]);
 }
 
+Look LookOf(int fighter, int donor, int picture)
+{
+    struct Close { int fighter, donor, from, to, own; };  // `own` for all of them, or 1000 more than what's added to each
+    constexpr int kAnyone = 0, kAdded = 1000;
+    static constexpr Close kClose[] = {
+        // Akuma's Dive Flip. The flip itself is the same for all four.
+        {kAnyone, kAkuma, 956, 958, 627}, {kSean, kAkuma, 960, 964, 643}, {kAnyone, kAkuma, 960, 964, 803}, {kAnyone, kAkuma, 965, 965, 541}, {kAnyone, kAkuma, 966, 966, 542},
+        {kAnyone, kAkuma, 967, 968, 543}, {kAnyone, kAkuma, 969, 970, 548}, {kAnyone, kAkuma, 971, 971, 549}, {kAnyone, kAkuma, 973, 973, 626}, {kAnyone, kAkuma, 974, 975, 578},
+        {kAnyone, kAkuma, 976, 977, 580}, {kAnyone, kAkuma, 978, 978, 582}, {kAnyone, kAkuma, 979, 979, 583}, {kAnyone, kAkuma, 980, 980, 86}, {kAnyone, kAkuma, 982, 984, 619},
+        {kAnyone, kAkuma, 988, 988, 582}, {kAnyone, kAkuma, 944, 944, 549}, {kAnyone, kAkuma, 945, 946, 47},
+        // Sean's Tornado. Ryu has it all; Akuma has his Tatsumaki Senpukyaku.
+        {kKen, kSean, 432, 432, 700}, {kKen, kSean, 704, 704, 703}, {kKen, kSean, 705, 706, 801}, {kKen, kSean, 707, 707, 803}, {kKen, kSean, 708, 709, 802},
+        {kAkuma, kSean, 704, 704, 800}, {kAkuma, kSean, 705, 706, 801}, {kAkuma, kSean, 707, 707, 803}, {kAkuma, kSean, 708, 709, 802}, {kAkuma, kSean, 710, 710, 805},
+        // His Ryuubikyaku and his Dragon Smash as Ken
+        {kKen, kSean, 473, 473, 642}, {kKen, kSean, 474, 474, 643}, {kKen, kSean, 475, 475, 645}, {kKen, kSean, 476, 477, 702}, {kKen, kSean, 478, 478, 264}, {kKen, kSean, 479, 480, 263},
+        {kKen, kSean, 481, 483, 261}, {kKen, kSean, 484, 484, 265}, {kKen, kSean, 485, 486, 262}, {kKen, kSean, 960, 963, 688}, {kKen, kSean, 964, 966, 689}, {kKen, kSean, 967, 974, 696},
+        {kKen, kSean, 975, 975, 699}, {kKen, kSean, 976, 979, 42}, {kKen, kSean, 980, 980, 75}, {kKen, kSean, 926, 927, 47},
+        // Ryu's Tatsumaki Senpukyaku as Sean
+        {kSean, kRyu, 800, 805, kAdded - 97},
+    };
+    if (!PicturesOf(fighter) || fighter == donor) return {picture, false};
+    const bool redrawn = colours::WhichRedrawn(fighter, donor, picture) >= 0;
+    const auto found = std::ranges::find_if(kClose, [&](const Close& each) { return (each.fighter == fighter || !each.fighter) && each.donor == donor && picture >= each.from && picture <= each.to; });
+    if (found == std::end(kClose)) return {picture, redrawn};
+    return {found->own >= kAdded - 100 ? picture + found->own - kAdded : found->own, redrawn};
+}
+
+int RedrawnNow(const uint8_t* base, uint32_t fighter)
+{
+    constexpr uint32_t kAnimation = 0x200, kStep = 0x204, kPictureOfStep = 6;
+    const int number = int(Half(base, fighter + kNumber)), owner = AnimationOwner(base, fighter);
+    if (!owner) return -1;
+    const uint32_t at = Word(base, fighter + kAnimation) + 4 * Half(base, fighter + kStep) + kPictureOfStep;
+    const int picture = int(Half(base, at)) - int(PicturesOf(owner)), now = int(Half(base, fighter + kPicture)) - int(PicturesOf(number));
+    const int which = colours::WhichRedrawn(number, owner, picture);
+    return which >= 0 && LookOf(number, owner, picture).own == now ? which : -1;  // the step can be a command, and then it's still drawn as before
+}
+
 int PictureOf(int fighter, int donor, int picture)
 {
+    if (const Look look = LookOf(fighter, donor, picture); look.own != picture || look.redrawn) return look.own;
     const Donor* const from = DonorOf(donor);
     if (!from) return picture;
     if (picture >= from->landing && picture < from->landing + 2) {
@@ -319,13 +402,43 @@ void OwnDrawing(uint8_t* base, uint32_t fighter, int donor)
     for (uint32_t i = 0; i < 4; ++i) PutHalf(base, fighter + kOverlays + 2 * i, 0);
 }
 
+bool IsAirFireball(int fighter, uint32_t record) { return fighter == kAkuma && record >= 114 && record <= 116; }
+
+namespace {
+constexpr uint32_t kThings = 0x8338B680, kThingSize = 0x700, kFireball = 13;  // everything in a fight but the fighters
+constexpr uint32_t kThere = 0, kWhat = 8, kPhase = 0x24, kRecordOf = 0x330, kThrownBy = 0x390, kLeft = 0x98;  // the last: frames that it can still fly
+}  // namespace
+
+bool IsSecondFireball(const uint8_t* base, uint32_t object)
+{
+    constexpr uint32_t kRecords = 0x820CCCF0, kRecordSize = 0x1C;
+    const uint32_t record = Word(base, object + kRecordOf), thrower = Word(base, object + kThrownBy), left = Word(base, object + kLeft);
+    if (record < kRecords || !IsAirFireball(int(Half(base, object + 0x398)), (record - kRecords) / kRecordSize)) return false;
+    for (uint32_t at = kThings; at < object; at += kThingSize)
+        if (base[at + kThere] && Half(base, at + kWhat) == kFireball && Half(base, at + kPhase) && Word(base, at + kThrownBy) == thrower && Word(base, at + kRecordOf) == record && Word(base, at + kLeft) == left) return true;
+    return false;
+}
+
+void FlyFurther(uint8_t* base, uint32_t object)
+{
+    constexpr uint32_t kForward = 0x7C, kUp = 0x80;                             // for each frame, in 65536ths of a dot. The game's own: 5 and -4.5
+    PutWord(base, object + kForward, 0x00064000), PutWord(base, object + kUp, 0xFFFD8000);  // 6.25 and -2.5
+}
+
 uint32_t OwnVoice(const uint8_t* base, uint32_t fighter, int donor, uint32_t sound)
 {
+    const int number = int(Half(base, fighter + kNumber));
+    if (const Taken* const taken = TakenNow(base, fighter); taken && taken->donor == donor) {
+        // What the other one shouts; his own as he kicks or punches
+        constexpr uint32_t kShouts[] = {0x1F0, 0x1E5, 0x1F3, 0x2C4, 0x2C7, 0x20E, 0x210};
+        if (std::ranges::find(kShouts, sound) == std::end(kShouts)) return sound;
+        const bool punch = taken->choice == kDragonSmash;
+        return number == kRyu ? 0x20E : number == kKen ? (punch ? 0x18A : 0x192) : number == kSean ? 0x1F3 : 0x2C5;
+    }
     const Doing now = DoingNow(base, fighter);
     if (!now.donor || now.donor->fighter != donor) return sound;
     const size_t i = size_t(now.version);
     if (sound != now.donor->voices[i] && sound != now.donor->ex_voices[i]) return sound;
-    const int number = int(Half(base, fighter + kNumber));
     if (number == kSean) return i < std::size(kSeansVoices) ? kSeansVoices[i] : sound;
     const Donor* const own = DonorOf(number);
     return !own ? sound : now.strength == 3 ? own->ex_voices[i] : own->voices[i];

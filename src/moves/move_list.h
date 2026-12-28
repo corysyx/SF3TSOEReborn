@@ -14,6 +14,7 @@
 namespace sf3tsoereborn::moves {
 
 struct Shot { uint16_t picture; uint8_t time; };  // of his own pictures, for so many frames of 60 a second
+inline constexpr uint16_t kRedrawnShot = 0x4000;  // from here on: one of colours::AllRedrawn
 
 struct Move {
     const char *name, *motion;  // the motion in words with a space between: d df f db b u 360 720 CHARGE JUMP P K PP PPP

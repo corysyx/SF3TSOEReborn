@@ -7,6 +7,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "colours/redrawn.h"
 #include "moves/new_moves.h"
 #include "moves/plates.h"
 #include "moves/versions.h"
@@ -74,7 +75,7 @@ Custom Checked(int fighter, Custom custom)
         if (!move.choice && (custom.off & move.places)) off |= move.places;
     custom.off = off;
     custom.added &= NewOf(fighter);
-    if (fighter == kAkuma && custom.added == (kRyusExMoves | kKensExMoves)) custom.added = kRyusExMoves;
+    if (fighter == kAkuma && (custom.added & (kRyusExMoves | kKensExMoves)) == (kRyusExMoves | kKensExMoves)) custom.added &= ~uint32_t(kKensExMoves);
 
     const auto movable = Movable(fighter);
     uint64_t inputs = custom.inputs;
@@ -116,7 +117,7 @@ void Toggle(int fighter, Custom& custom, const Move& move)
     const bool on = !Has(custom, move);
     if (move.choice) custom.added = on ? custom.added | move.choice : custom.added & ~move.choice;
     else custom.off = on ? custom.off & ~move.places : custom.off | move.places;
-    if (on && fighter == kAkuma && move.choice) custom.added = move.choice;  // one or the other
+    if (on && fighter == kAkuma && move.choice & (kRyusExMoves | kKensExMoves)) custom.added = (custom.added & ~(kRyusExMoves | kKensExMoves)) | move.choice;  // one or the other
     if (on) return TakeOffSame(fighter, custom, move);
     if (!move.choice) return;
     // What had to go for it comes back: Sean's Shoryuken has the motion of his Dragon Smash.
@@ -278,6 +279,13 @@ std::string AboutVersion(int fighter, const Custom& custom, const Move& move)
 std::vector<Shot> ShotsOf(int fighter, const Custom& custom, const Move& move)
 {
     std::vector<Shot> shots(move.shots.begin(), move.shots.end());
+    if (const Taken* const taken = move.choice ? TakenFor(fighter, move.choice) : nullptr) {
+        for (Shot& shot : shots) {
+            const Look look = LookOf(fighter, taken->donor, shot.picture);
+            shot.picture = look.redrawn ? uint16_t(kRedrawnShot + colours::WhichRedrawn(fighter, taken->donor, shot.picture)) : uint16_t(look.own);
+        }
+        return shots;
+    }
     const int donor = DonorOf(fighter, custom, move);
     if (!donor) return shots;
     const auto version = VersionOf(fighter, PlaceOf(fighter, move));
@@ -328,7 +336,7 @@ Customs ReadyMade()
         Custom& first = all[size_t(fighter)][0];
         first.used = true, first.name = "NEW MOVES";
         for (const Move& move : MovesOf(fighter))
-            if (move.choice && !Has(first, move)) Toggle(fighter, first, move);
+            if (move.choice & kEveryMove && !Has(first, move)) Toggle(fighter, first, move);
     }
     return all;
 }
@@ -410,7 +418,7 @@ bool SaveCustoms(const std::filesystem::path& file, const Customs& customs)
     return !error;
 }
 
-// Ten bytes each: which one, which of his moves are off (two bytes), what's added, versions, inputs (five).
+// Eleven bytes each: which one, which of his moves are off (two bytes), what's added, versions, inputs (six).
 std::string Pack(const Customs& customs)
 {
     std::string out;
@@ -422,14 +430,14 @@ std::string Pack(const Customs& customs)
         uint32_t off = 0;
         for (size_t move = 0; move < moves.size(); ++move) off |= uint32_t(!moves[move].choice && !Has(each, moves[move])) << move;
         for (const uint32_t byte : {off, off >> 8, each.added, uint32_t(each.versions)}) out.push_back(char(byte));
-        for (int byte = 0; byte < 5; ++byte) out.push_back(char(each.inputs >> (8 * byte)));
+        for (int byte = 0; byte < 6; ++byte) out.push_back(char(each.inputs >> (8 * byte)));
     }
     return out;
 }
 
 Customs Unpack(std::string_view packed)
 {
-    constexpr size_t kPacked = 10;
+    constexpr size_t kPacked = 11;
     Customs all;
     for (size_t at = 0; at + kPacked <= packed.size(); at += kPacked) {
         const size_t i = uint8_t(packed[at]);
@@ -441,7 +449,7 @@ Customs Unpack(std::string_view packed)
         for (size_t move = 0; move < moves.size(); ++move)
             if ((byte(1) | byte(2) << 8) >> move & 1) custom.off |= moves[move].places;
         custom.added = byte(3), custom.versions = uint8_t(byte(4));
-        for (int j = 0; j < 5; ++j) custom.inputs |= uint64_t(byte(size_t(5 + j))) << (8 * j);
+        for (int j = 0; j < 6; ++j) custom.inputs |= uint64_t(byte(size_t(5 + j))) << (8 * j);
         all[i / kSlots][i % kSlots] = Checked(int(i / kSlots), custom);
     }
     return all;

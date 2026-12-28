@@ -16,5 +16,7 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
 
 // And the ones of the new moves, for either player's fighter: these have to be seen by both.
 void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter);
+// The poses that a fighter needs for the moves he has taken from another one (redrawn.h). Making them takes a moment, so it's done before the fight.
+void PrepareRedrawn(uint8_t* base, int fighter, int from);
 
 }  // namespace sf3tsoereborn::colours

@@ -1,5 +1,11 @@
 // Made by reading the game: which commands each move has, and the numbers of the pictures in its animation with their times. The names of the
 // Super Arts are the game's own.
+// Moves that are taken from somebody else (versions.h). Their pictures are his; ShotsOf makes them the fighter's own.
+constexpr Shot kDiveFlipShots[]{{76, 3}, {77, 3}, {78, 3}, {79, 3}, {80, 3}, {81, 3}, {82, 3}, {83, 3}, {956, 4}, {957, 1}, {958, 1}, {960, 1}, {961, 1}, {962, 1}, {963, 1}, {964, 1}, {982, 1}, {983, 3}, {984, 3}, {983, 1}};
+constexpr Shot kRyuubikyakuShots[]{{448, 3}, {473, 3}, {474, 2}, {475, 2}, {476, 2}, {477, 2}, {484, 8}, {478, 3}, {479, 2}, {485, 2}, {481, 2}, {483, 4}};
+constexpr Shot kDragonSmashShots[]{{960, 1}, {961, 2}, {962, 2}, {963, 2}, {964, 2}, {965, 2}, {967, 1}, {968, 2}, {970, 4}, {971, 5}, {972, 5}, {973, 6}, {974, 12}, {975, 2}, {976, 3}, {977, 4}, {978, 4}, {979, 2}};
+constexpr Shot kTornadoShots[]{{375, 4}, {432, 3}, {700, 3}, {627, 3}, {628, 3}, {629, 3}, {630, 2}, {631, 2}, {710, 2}, {703, 1}, {704, 1}, {705, 4}, {706, 3}, {707, 3}, {708, 4}, {709, 1}, {710, 1}, {703, 2}, {704, 2}, {705, 2}, {625, 2}, {626, 2}, {70, 2}, {71, 3}, {72, 1}};
+constexpr Shot kSpinKickShots[]{{375, 2}, {700, 2}, {701, 2}, {702, 3}, {703, 2}, {801, 2}, {802, 2}, {803, 2}, {804, 2}, {805, 2}, {800, 2}, {801, 2}, {802, 2}, {803, 2}, {804, 2}, {805, 2}, {800, 2}, {801, 2}, {802, 2}, {803, 1}, {804, 1}, {805, 1}, {711, 2}, {712, 2}};
 constexpr Shot k0_0[]{{560, 1}, {561, 2}, {562, 2}, {563, 1}, {579, 1}, {580, 1}, {581, 1}, {582, 2}, {583, 16}};
 constexpr Shot k0_1[]{{32, 4}, {295, 4}, {296, 4}, {297, 2}, {298, 4}, {299, 3}, {300, 3}, {301, 3}, {302, 3}, {303, 3}, {298, 1}, {299, 4}, {300, 4}, {301, 4}, {302, 4}, {303, 3}, {304, 3}, {16, 3}, {17, 3}, {18, 3}, {19, 3}, {20, 16}};
 constexpr Shot k0_2[]{{32, 2}, {724, 3}, {725, 4}, {726, 2}, {727, 2}, {728, 4}, {52, 2}, {53, 2}, {54, 16}};
@@ -60,6 +66,8 @@ constexpr Move kMoves2[] = {
     {"AIR SHINKUU", "JUMP d df f d df f P", 0, 4, Move::kSuper, "AKUMA", k2_9},
     {"SUPER TATSUMAKI", "d db b d db b K", 0, 8, Move::kSuper, "STREET FIGHTER ALPHA", k2_10},
     {"ELECTRICITY", "", 0, 2, Move::kEffect, "EX AND SHINKUU HADOUKEN", k2_11},
+    {"DIVE FLIP", "f d df K", 0, kDiveFlip, Move::kSpecial, "AKUMA", kDiveFlipShots},
+    {"TORNADO", "d db b K", 0, kTornado, Move::kSpecial, "SEAN", kTornadoShots},
 };
 constexpr Shot k3_0[]{{832, 2}, {833, 2}, {834, 2}, {835, 3}, {836, 5}, {837, 2}, {838, 2}, {839, 4}, {840, 5}, {841, 5}, {842, 5}, {843, 16}};
 constexpr Shot k3_1[]{{736, 2}, {737, 3}, {738, 3}, {739, 4}, {740, 2}, {741, 2}, {742, 2}, {743, 2}, {744, 2}, {745, 2}, {746, 2}, {747, 2}, {748, 6}, {749, 3}, {750, 3}, {751, 3}, {54, 4}, {55, 4}, {56, 16}};
@@ -236,6 +244,10 @@ constexpr Move kMoves11[] = {
     {"SHINRYU-KEN", "d df f d df f K", At(21), 0, Move::kSuper, "", k11_6},
     {"SHIPPU-JINRAI-KYAKU", "d df f d df f K", At(22), 0, Move::kSuper, "", k11_7},
     {"FIRE", "", 0, 2, Move::kEffect, "ALL HADOUKENS", k11_8},
+    {"DIVE FLIP", "f d df K", 0, kDiveFlip, Move::kSpecial, "AKUMA", kDiveFlipShots},
+    {"TORNADO", "d db b K", 0, kTornado, Move::kSpecial, "SEAN", kTornadoShots},
+    {"RYUUBIKYAKU", "d df f K", 0, kRyuubikyaku, Move::kSpecial, "SEAN", kRyuubikyakuShots},
+    {"DRAGON SMASH", "f d df P", 0, kDragonSmash, Move::kSpecial, "SEAN", kDragonSmashShots},
 };
 constexpr Shot k12_0[]{{41, 8}, {819, 8}, {820, 8}, {822, 2}, {823, 6}, {824, 5}, {827, 14}, {828, 4}, {821, 4}, {42, 3}, {43, 16}};
 constexpr Shot k12_1[]{{960, 2}, {961, 2}, {962, 2}, {963, 2}, {964, 2}, {965, 2}, {967, 2}, {968, 2}, {970, 4}, {971, 5}, {972, 5}, {973, 6}, {974, 16}};
@@ -258,6 +270,8 @@ constexpr Move kMoves12[] = {
     {"HADOU-BURST", "d df f d df f P", At(20), 0, Move::kSuper, "", k12_7},
     {"SHORYU-CANNON", "d df f d df f P", At(21), 0, Move::kSuper, "", k12_8},
     {"HYPER-TORNADO", "d df f d df f P", At(22), 0, Move::kSuper, "", k12_9},
+    {"DIVE FLIP", "f d df K", 0, kDiveFlip, Move::kSpecial, "AKUMA", kDiveFlipShots},
+    {"TATSUMAKI", "d db b K", 0, kSpinKick, Move::kSpecial, "RYU", kSpinKickShots},
 };
 constexpr Shot k13_0[]{{560, 2}, {561, 2}, {562, 2}, {563, 2}, {564, 2}, {585, 2}, {586, 8}, {587, 8}, {586, 8}, {585, 8}, {586, 8}, {587, 8}, {586, 8}, {585, 8}, {586, 4}, {587, 4}, {586, 4}, {585, 4}, {586, 4}, {587, 4}, {586, 4}, {585, 4}, {586, 4}, {587, 4}};
 constexpr Shot k13_1[]{{1188, 6}, {1193, 3}, {1194, 4}, {1195, 3}, {1196, 3}, {1197, 5}, {1198, 5}, {1199, 4}, {1200, 4}, {1201, 8}, {1202, 4}, {1203, 3}, {1198, 2}, {1199, 3}, {1200, 3}, {1201, 5}, {1202, 3}, {1203, 2}, {1198, 2}, {1199, 4}, {1200, 4}, {1201, 9}, {1202, 4}, {1203, 3}};
@@ -304,6 +318,8 @@ constexpr Move kMoves14[] = {
     {"GROUND SMASH", "d d d PP", At(25), 0, Move::kSuper, "", k14_12},
     {"RYU'S EX MOVES", "", 0, 1, Move::kEffect, "TWO PUNCHES OR TWO KICKS", k14_0},
     {"KEN'S EX MOVES", "", 0, 2, Move::kEffect, "TWO PUNCHES OR TWO KICKS", k14_3},
+    {"TWO AIR HADOUKENS", "", 0, kTwoFireballs, Move::kEffect, "SHIN AKUMA", k14_2},
+    {"TORNADO", "d db b K", 0, kTornado, Move::kSpecial, "SEAN", kTornadoShots},
 };
 constexpr Shot k15_0[]{{1488, 2}, {1489, 2}, {1490, 2}, {1491, 2}, {1492, 2}, {1493, 2}, {1494, 2}, {1495, 2}, {1496, 2}, {1497, 3}, {1499, 2}, {1500, 2}, {1501, 2}, {1502, 2}, {1503, 3}, {1504, 4}, {1505, 5}, {1506, 2}, {1507, 2}, {1508, 2}, {1509, 2}, {855, 3}, {856, 3}, {857, 3}};
 constexpr Shot k15_1[]{{1341, 2}, {1340, 2}, {1338, 4}, {1339, 3}, {1340, 2}, {1341, 2}, {1342, 3}, {790, 3}, {858, 16}};
