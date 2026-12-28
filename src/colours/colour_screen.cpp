@@ -154,7 +154,12 @@ bool TakePad(const lobby::Pad& pad)
     case Editor::Wish::kNothing: break;
     case Editor::Wish::kLoad: editor.Loaded(Load(state.game_files, editor.Fighter())); break;
     case Editor::Wish::kSave: {
-        const bool saved = SaveChanges(editor.Fighter(), editor.AllChanges());
+        // Only this button's colours. The file may have others that weren't there when it was read.
+        Changes all = LoadChanges(editor.Fighter());
+        const Changes& own = editor.AllChanges();
+        if (const auto found = own.find(editor.OutfitNumber()); found != own.end()) all[found->first] = found->second;
+        else all.erase(editor.OutfitNumber());
+        const bool saved = SaveChanges(editor.Fighter(), all);
         REXLOG_INFO("[colours] fighter {}, outfit {}: {}", editor.Fighter(), editor.OutfitNumber(), saved ? "saved" : "NOT saved");
         editor.Saved(saved);
         break;
