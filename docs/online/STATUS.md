@@ -398,3 +398,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - To check in the real game: all of it. The menus' files were only read back, and the packs unpacked and compared.
 - 2026-12-28 (Track A): Content on the main menu has **DLC Content and Match Packs**. The game's own Color Packs page is gone, because its choice of one pack
   doesn't count since the colour menu after picking a fighter (`OnlyMatchPacks` in `src/menu/tidy_screens.cpp`). `kOnlineVersion` stays 21.
+- 2026-12-28 (Track A): S.A. Stocks on a plus. Super Arts that need a full gauge (Akuma, Gill, Oro's strong ones) now need and spend the fighter's
+  normal number of stocks, and the gauge shows the right numbers up to 9 (`full_gauge.*`, `gauge_numbers.*`). Changes the fight, so the online
+  version is 22: both players need this build. Not seen in the real game yet.
