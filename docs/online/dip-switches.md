@@ -84,7 +84,8 @@ The game's own Dip Switches screen (Settings, `dip.gfx`) sends `GetDIPData` as i
 `0x82291530`. As it opens, the lobby's menu is drawn over it and takes the controller, with the same switches and the extra ones. B closes
 ours and is passed on, so the game's screen closes as well; what that one saves is put right straight after (`SaveRules`).
 The host's changes in a lobby are saved the same way. The game's 48 go into the player's own data (+0xD0C4), the extra ones into
-`data/dip-switches.txt`. A match starts with them, and so do Versus and training, but not arcade or trials (`FightExtras`).
+`data/dip-switches.txt`. A match starts with them, and so do arcade, Versus and training, but not trials
+(`FightExtras`). Up to 2026-12-28 arcade was left out, so our extra switches did nothing there while the game's own worked.
 
 ## Custom Combo (byte 82), and what a fighter's record holds
 

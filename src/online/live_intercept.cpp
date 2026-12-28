@@ -33,8 +33,6 @@
 #include "colours/colour_screen.h"
 #include "lobby/lobby_rules.h"
 #include "menu/menu_pad.h"
-#include "moves/pick_moves.h"
-#include "moves/pick_overlay.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -338,9 +336,6 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
   if (!taken)
     taken = first_player ? sf3tsoereborn::lobby::TakePad(now) : sf3tsoereborn::lobby::PadTaken();
   if (taken) std::fill_n(pad, 12, uint8_t{0});
-  // On the character select screen Back is for the new moves.
-  const uint32_t which = (user & 0xFF) == 0xFF ? 0 : user & 0xFF;
-  if (sf3tsoereborn::moves::ThePick().Press(int(which), word(0), sf3tsoereborn::moves::PickClock())) pad[1] = uint8_t(pad[1] & ~sf3tsoereborn::moves::PickMoves::kButton);
 }
 REX_HOOK_RAW(__imp__XamInputGetKeystrokeEx) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetKeystrokeEx");

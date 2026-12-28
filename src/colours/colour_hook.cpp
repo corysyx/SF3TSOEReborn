@@ -27,7 +27,6 @@
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectile_hook.h"
-#include "moves/pick_moves.h"
 #include "online/play_online.h"
 
 namespace {
@@ -91,31 +90,7 @@ bool Close(Colour a, Colour b)  // the two kinds of colours aren't rounded the s
 
 }  // namespace
 
-// The first colour of a full set is the one that's never seen. For a fighter who has new moves it says whether the player wants them:
-// the game's own message takes it to the other PC along with the rest.
-namespace {
-
-constexpr uint8_t kSays[] = {'N', 'M'};
-constexpr size_t kSaysAt = 1, kAnswerAt = 3;
-void SayChoice(uint8_t* set, int fighter)
-{
-    if (!sf3tsoereborn::moves::NewMovesOf(fighter)) return;
-    std::ranges::copy(kSays, set + kSaysAt);
-    set[kAnswerAt] = sf3tsoereborn::moves::ThePick().Wants(fighter);
-}
-bool Says(const uint8_t* set) { return std::equal(std::begin(kSays), std::end(kSays), set + kSaysAt); }
-
-}  // namespace
-
 std::optional<uint32_t> sf3tsoereborn::colours::OwnPlayer(const uint8_t* base) { return OwnSide(base); }
-
-std::optional<bool> sf3tsoereborn::colours::OnlineChoice(uint8_t* base, int player)
-{
-    if (!OwnSide(base)) return {};
-    std::array<uint8_t, kFullSize> set;
-    if (!ReadFullSet(base, uint32_t(player), set) || !Says(set.data())) return true;
-    return set[kAnswerAt] != 0;
-}
 
 // (all the full sets, fighter, colour pack or 0, outfit, 64 colours out). The one place where a full set comes from. It's asked
 // when a fighter is picked. Online that's only for our own player, and once more for the message that brings the set to the
@@ -127,7 +102,6 @@ REX_HOOK_RAW(sub_821E66B0)
     const int fighter = uint8_t(ctx.r4.u32), pack = uint8_t(ctx.r5.u32), outfit = uint8_t(ctx.r6.u32);
     const uint32_t set = ctx.r7.u32;
     __imp__sub_821E66B0(ctx, base);
-    if (set) SayChoice(rex::memory::GuestPtr<uint8_t*>(base, set), fighter);
     if (!set || pack != 0 || fighter < 1 || fighter >= kFighters) return;
     const Changes changes = LoadChanges(fighter);
     Changes effects = changes;  // with what this button does to his projectiles, as long as they look like themselves
@@ -302,7 +276,6 @@ REX_HOOK_RAW(sub_8222D8E8)
     const uint32_t set = ctx.r4.u32, player = ctx.r5.u32;
     __imp__sub_8222D8E8(ctx, base);
     if (player > 1 || !set || uint8_t(ctx.r3.u32) != 1) return;
-    if (uint8_t* const first = rex::memory::GuestPtr<uint8_t*>(base, set); Says(first)) std::fill_n(first + kSaysAt, 3, uint8_t{0});
 
     const std::lock_guard lock(g_mutex);
     Worn& worn = g_worn[player];

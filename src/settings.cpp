@@ -115,6 +115,9 @@ constexpr std::array kGameDefaults = {
     DefaultValue{"update_data_root", "update"},
     DefaultValue{"license_mask", "1"},
     DefaultValue{"bind_settings", "Escape"},
+    // The engine's own green menu came up on the Guide button, which some controllers send for Start + Back too. That's our menu's.
+    // It can't be turned off, only moved: nobody holds all of these at once. The keyboard still has it on Insert.
+    DefaultValue{"ui_mode_button", "Guide+Start+Back+DPadUp+DPadDown+DPadLeft+DPadRight+LThumb+RThumb"},
     DefaultValue{"mnk_mode", "true"},
     DefaultValue{"mnk_capture_mouse", "false"},
 };

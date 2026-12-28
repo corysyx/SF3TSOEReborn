@@ -2,7 +2,7 @@
 //
 // A dot's corner is cut off when the outline there runs across it. Which way it runs is told by the colours around: those along the
 // outline are alike, those across aren't. This rule is the one that's known as xBR; the code is our own.
-// What's finer than the arcade's dots (the life bars, names and numbers) stays as it is.
+// What's finer than the arcade's dots stays as it is, and so do the life bars, names and numbers.
 
 float Apart(vec3 a, vec3 b)
 {
@@ -17,12 +17,14 @@ vec3 Smooth(vec2 at, float high)
     vec2 to = vec2(in_dot.x < 0.0 ? -1.0 : 1.0, in_dot.y < 0.0 ? -1.0 : 1.0);
     vec2 in_corner = abs(in_dot);                            // 0 to 0.5, to the corner that's nearest
     vec3 plain = Picture(at);
+    if (Bars(at) > 0.02) return plain;
 #define AT(x, y) Picture((middle + vec2(x, y) * to) / kDots)
     vec3 e = AT(0.0, 0.0);
     // Something finer in here?
     float finer = max(max(Apart(AT(0.15, 0.15), e), Apart(AT(-0.15, 0.15), e)), max(Apart(AT(0.15, -0.15), e), Apart(AT(-0.15, -0.15), e)));
     if (finer > 0.09) return plain;
 
+    if (max(Bars((middle + vec2(1.0, 0.0) * to) / kDots), Bars((middle + vec2(0.0, 1.0) * to) / kDots)) > 0.02) return plain;
     vec3 f = AT(1.0, 0.0), h = AT(0.0, 1.0), i = AT(1.0, 1.0);
     // Or next to it, where this corner would take its colour from?
     if (max(Apart(AT(0.85, 0.15), AT(1.15, -0.15)), Apart(AT(0.15, 0.85), AT(-0.15, 1.15))) > 0.10) return plain;

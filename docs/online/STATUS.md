@@ -327,6 +327,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): Settings and the lobby have **the same dip switch menu and one saved set**, extra switches too, which now also count
   in Versus and training. See "One menu, one set" in [dip-switches.md](dip-switches.md). **Not yet in the game**: check that the menu opens
   over the game's own screen, that B closes both, and that a change is there again after a restart.
+- 2026-12-28 (Track A): our extra dip switches work in arcade too; the engine's green menu no longer comes up on a controller; the CRT
+  filters leave the life bars and gauges sharp. Open: a rectangle in a stage flashes as a match starts (user, also with the filter off).
 - 2026-12-28 (Track A): **CRT filters**, see [crt-filter.md](../crt-filter.md): SCAN LINES on the options screen is now CRT FILTER with six kinds, and
   FILTER: SMOOTH is a new one. Checked outside the game (the compiled shader on a software Direct3D 12); not yet seen in the game.
 - 2026-12-28 (Track A): **sharp menus**, see [hd-menus.md](../hd-menus.md): Esc, Game, "Drawing size" (720p, 1440p or 4K) and `HD-Menus.bat`,

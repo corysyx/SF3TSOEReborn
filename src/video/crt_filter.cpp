@@ -121,6 +121,8 @@ using namespace sf3tsoereborn::video;
 constexpr uint32_t kGame = 0x82F043DC;
 constexpr uint32_t kScanLines = 0x2E68F4, kSmoothing = 0x2E68F8;  // in a player's saved data: a word, 1 for on; a byte, 0 to 2
 constexpr uint32_t kShaderNumbers = 0x82ED2558;                   // mBlendConsts: four numbers, the last one isn't used
+constexpr uint32_t kDrawing = 0x83359148;                          // what the game draws with
+constexpr float kBarsBound = 16.0f;                                // added to our number: the bars' pictures are there as well
 
 uint32_t Read(const uint8_t* base, uint32_t at)
 {
@@ -132,6 +134,7 @@ void Write(uint8_t* base, uint32_t at, uint32_t value)
 }
 
 thread_local bool t_filling_options = false;
+thread_local float t_number = 0.0f;  // for our shader, while a picture's put together
 
 }  // namespace
 
@@ -139,6 +142,7 @@ REX_EXTERN(sub_8222A5F8);  // the list of signed-in players
 REX_EXTERN(sub_8222B5B0);  // (list, player number): that player's saved data, or 0
 REX_EXTERN(sub_82231C48);  // whether a fight is on the screen
 REX_EXTERN(__imp__sub_82231C98);
+REX_EXTERN(__imp__sub_82232148);
 REX_EXTERN(__imp__sub_8227BEA0);
 REX_EXTERN(__imp__sub_8227B338);
 REX_EXTERN(__imp__sub_824D4000);
@@ -164,15 +168,36 @@ REX_HOOK_RAW(sub_82231C98)
     const int shown = kind ? kind : before == 1 ? kSmooth : 0;
     Write(base, saved + kScanLines, shown ? 1 : 0);
     if (!shown) return original();
-    const float number = ForShader(shown, shown == kSmooth ? 100 : REXCVAR_GET(crt_strength));
-    Write(base, kShaderNumbers + 12, std::bit_cast<uint32_t>(number));
+    t_number = ForShader(shown, shown == kSmooth ? 100 : REXCVAR_GET(crt_strength));
 
     // Our shader wants the arcade's dots as they are, which is what "Crisp" leaves
     sub_82231C48(call, base);
-    if (!call.r3.u32 || !before) return original();
-    smoothing = 0;
+    const bool swap = call.r3.u32 && before;
+    if (swap) smoothing = 0;
     original();
-    if (!smoothing) smoothing = before;
+    if (swap && !smoothing) smoothing = before;
+    t_number = 0.0f;
+}
+
+// That last step: (picture, ...) through the scan line shader. It has three more pictures, for the lines, the noise and the shade, which
+// ours doesn't need. It gets the life bars' own layer there, and how near that and the fight are, as 0x82233CC8 has them for joining
+// the two. So the filter knows where the bars are and leaves them sharp.
+REX_HOOK_RAW(sub_82232148)
+{
+    if (t_number == 0.0f) return __imp__sub_82232148(ctx, base);
+    constexpr uint32_t kSlots[] = {0x158, 0x15C, 0x160}, kLayers[] = {0x148, 0x14C, 0x144};
+    uint32_t own[3], ours[3];
+    bool all = true;
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t layer = Read(base, kDrawing + kLayers[i]);
+        own[i] = Read(base, kDrawing + kSlots[i]);
+        ours[i] = layer ? Read(base, layer + 4) : 0;
+        all = all && ours[i];
+    }
+    Write(base, kShaderNumbers + 12, std::bit_cast<uint32_t>(t_number + (all ? kBarsBound : 0.0f)));
+    for (int i = 0; all && i < 3; ++i) Write(base, kDrawing + kSlots[i], ours[i]);
+    __imp__sub_82232148(ctx, base);
+    for (int i = 0; all && i < 3; ++i) Write(base, kDrawing + kSlots[i], own[i]);
 }
 
 // The options screen says which value of the scan line row was picked.

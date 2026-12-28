@@ -272,9 +272,9 @@ void KeepAnimations(uint8_t* base, bool on)
     }
 }
 
-const Fireball* FireballOf(int fighter, int record)
+const Fireball* FireballOf(int fighter, int record, bool effect)
 {
-    constexpr int kRyusEx = 35, kAkumasFire = 46;  // hits
+    constexpr int kRyusEx = 35, kKensEx = 53, kAkumasFire = 46;  // hits
     static constexpr Fireball kFireballs[] = {
         {kRyu, 3, 3, kElectricity},                         // EX
         {kRyu, 4, 7, kElectricity},                         // Shinku Hadoken
@@ -285,6 +285,11 @@ const Fireball* FireballOf(int fighter, int record)
         {kKen, 43, 43, kFire, kAkumasFire, 3},              // EX: Akuma's strongest fire Hadoken
         {kKen, 117, 117, kFire, kAkumasFire, 2},
     };
+    static constexpr Fireball kPlainOnes[] = {{kRyu, 117, 117, kPlain, kRyusEx, 2}, {kKen, 117, 117, kPlain, kKensEx, 2}};
+    if (!effect) {
+        const auto plain = std::ranges::find_if(kPlainOnes, [&](const Fireball& each) { return each.fighter == fighter && record == each.first; });
+        return plain == std::end(kPlainOnes) ? nullptr : plain;
+    }
     const auto found = std::ranges::find_if(kFireballs, [&](const Fireball& each) { return each.fighter == fighter && record >= each.first && record <= each.last; });
     return found == std::end(kFireballs) ? nullptr : found;
 }

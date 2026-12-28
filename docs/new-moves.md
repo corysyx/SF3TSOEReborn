@@ -50,11 +50,15 @@ The game's own code in an emulator, frame by frame: Sean's four against Ken's, t
 path, projectile, gauge, landing), and their old moves with and without the new ones. Not checked there: hits, which are the game's own
 from the projectile on, and the computer as an opponent, which never uses the new moves.
 
-## Choosing them (`src/moves/pick_moves.*`, `pick_overlay.*`)
+## Choosing them (`src/moves/plates.*`, `plates_hook.cpp`)
 
-- `sub_822DCF90` is one frame of picking a fighter, for each player. While the cursor is on Ryu, Ken or Sean, a box on that player's side says whether the new moves are on, and Back (Select) changes it. The game doesn't see that button there. The choice is kept in `new-moves-off.txt` and fixed for the fight as the fighter is picked.
-- `HasNewMoves(player)`: the lists are shared by both fighters, so what differs between them is asked for each player: whether the new command is made ready, and the fireballs. It's decided when the fight's settings are made and again each time that a fighter is set up (`sub_8232F210`).
-- Online the box is only for one's own player. The choice travels in the first colour of the full set, which is never drawn: "NM" and 0 or 1. Both PCs read it from there for both players. `kOnlineVersion` is 12 because of it.
-- To do: put the choice where the Super Arts are picked, on the same plates. With "All Super Arts" that step is skipped (`sub_822DC0F0`, by `sub_822D3CF8` and `sub_822D3D40`). `sub_822DDF18` reads the buttons there; the row is at `0x834357FC`, the plates are objects of type 0x4F, and sharp pictures are drawn by `sub_821FDC60(object, entry)`, where the entries at `0x82E59D38` (0x8C bytes each) are the names.
+After Ryu, Ken or Sean is picked, the plates of the Super Arts show what's new for him. Up and down go round them, a punch or a kick turns a move or an effect on or off, ORIGINAL MOVES turns everything off and goes on, READY (or Start) goes on.
+
+- With "All Super Arts" the game leaves the plates out (`sub_822DC0F0` asks `sub_822D3CF8` and `sub_822D3D40`). While it asks for a fighter who has new moves, both say no. When a Super Art has to be picked too, that comes first and then the same plates again.
+- `sub_822DDF18(player, buttons just pressed)` is one frame of picking there. `0x834357FC` (two bytes for each player) is the row and `0x834350C2` which way the plates turn. Our choice is in the same two bytes (`Keep`), and once it's made in `0x8343544C`, the last Super Art (`KeepChoice`). The game saves both with its state, so online it's wound back with everything else and both PCs have it without a message of ours.
+- Objects of type 0x4F are the plates, 0x50 (`sub_8236C040`) the names on them, 0x32 the arrows. Sharp pictures are drawn by `sub_821FDC60(object, entry)`: a list at `0x82EFC698` of at most 256, 0x38 bytes each. The names are the entries at `0x82E59D40`, 0x8C bytes each, by `3 * (20 * player + fighter) + Super Art`. Our words are pieces of those same sheets, so nothing of the game is in here: only where each letter is.
+- `HasNewMoves(player, choice)`: the lists are shared by both fighters, so what differs between them is asked for each player. It's decided again each time that a fighter is set up (`sub_8232F210`).
+- What each had last is in `data/new-moves.txt`. It's what the plates start with offline; online they start with everything on, as both PCs have to say the same.
+- Online the other player's plates only say NEW MOVES.
 
 While Ryu charges the Shinku Hadoken there's electricity in his hands (`ChargingPictures` in `src/colours/projectile_hook.cpp`).

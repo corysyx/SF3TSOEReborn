@@ -27,6 +27,7 @@
 #include "colours/fighters.h"
 #include "colours/projectiles.h"
 #include "moves/new_moves_hook.h"
+#include "moves/plates.h"
 
 REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
 REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table to the graphics card
@@ -291,7 +292,8 @@ bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
 {
     constexpr uint32_t kFighters = 0x82F073C0, kSize = 0x474, kState = 0x26, kMove = 0x28, kNumber = 0x39C, kBlink = 0x233, kSide = 0x0A;
     constexpr int kAttacks = 4, kAirHadoken = 25, kShinku = 19;
-    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters)) return false;
+    if ((object != kFighters && object != kFighters + kSize) || !moves::HasNewMoves(object != kFighters, moves::kEveryMove)) return false;
+    const auto has = [&](uint32_t choice) { return moves::HasNewMoves(object != kFighters, choice); };
     const int fighter = Half(base, object + kNumber), move = Half(base, object + kMove);
     if ((fighter != 2 && fighter != 11) || Half(base, object + kState) != kAttacks) return false;
     const uint16_t picture = Half(base, object + kPicture);
@@ -299,10 +301,10 @@ bool DrewFighter(PPCContext& ctx, uint8_t* base, uint32_t object)
     const Turn* ours = nullptr;
     int which = 0;
     bool mirrored = false;
-    if (move == kAirHadoken && shown >= kFirstOpenHand && shown <= kLastOpenHand) {
+    if (move == kAirHadoken && has(moves::kFirstMove) && shown >= kFirstOpenHand && shown <= kLastOpenHand) {
         which = shown - kFirstOpenHand;
         ours = OpenHands(base, fighter);
-    } else if (fighter == 2 && move == kShinku && !Half(base, object + kFlashRow) && !Half(base, object + kOtherRow)) {
+    } else if (fighter == 2 && move == kShinku && has(moves::kSecondMove) && !Half(base, object + kFlashRow) && !Half(base, object + kOtherRow)) {
         // While he flashes his colours are elsewhere, and the ones of the electricity wouldn't be next to them.
         const auto pose = std::ranges::find_if(kCharging, [&](const auto& each) { return shown >= each.first && shown <= each.last; });
         if (pose == std::end(kCharging)) return false;
@@ -351,7 +353,7 @@ std::map<int, Colour> InBlue(const ProjectileLook& look)
 // The fireballs that are lightning or fire with the new moves on. The colours are the fighter's own: his row stays.
 std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
 {
-    if (!moves::HasNewMoves(Half(base, object + kPlayer) & 1) || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
+    if (!moves::HasNewMoves(Half(base, object + kPlayer) & 1, moves::kSecondMove) || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
     const uint32_t at = Word(base, object + kRecord) - kRecords;
     if (at >= kRecordCount * kRecordSize) return {};
     const int fighter = Half(base, object + kFighter), record = int(at / kRecordSize);

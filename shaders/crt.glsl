@@ -8,6 +8,9 @@
 // Light is added up as light, so everything between Light() and Signal() isn't the values the game uses but their brightness.
 // Both the beam and the mask keep the picture as bright as it was.
 //
+// The life bars, names and numbers are on a layer of their own that's finer than the arcade's dots. The filter goes around them, and
+// they come on top as they are, with faint lines. Bars() says how much of them is at a place, 0 to 1.
+//
 // Written so that it's GLSL (for tests) and, after the names at the top of final_picture.hlsl, HLSL (for the game).
 
 CONSTANT vec2 kDots = vec2(384.0, 224.0);  // of the arcade picture
@@ -48,10 +51,37 @@ Tube Type(int type)
 vec3 Light(vec3 signal) { return pow(max(signal, All(0.0)), All(2.35)); }
 vec3 Signal(vec3 light) { return pow(clamp(light, 0.0, 1.0), All(1.0 / 2.35)); }
 
-// One dot of the arcade picture. The life bars are finer than that, so it's taken in four places.
+GLOBAL bool g_bars_near = false;             // some of the bars are around here
+GLOBAL vec3 g_beside = vec3(0.0, 0.0, 0.0);  // what a dot under the bars is taken for: the picture right next to them
+
+vec3 Beside(vec2 at, vec3 instead)
+{
+    vec3 sum = All(0.0);
+    float all = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 place = at + (i == 0 ? vec2(0.24, 0.1) : i == 1 ? vec2(-0.24, -0.1) : i == 2 ? vec2(0.1, -0.24) : vec2(-0.1, 0.24)) / kDots;
+        float free = 1.0 - Bars(place);
+        sum += free * Picture(place);
+        all += free;
+    }
+    return all > 0.2 ? sum / all : instead;
+}
+bool BarsNear(vec2 at, float wide)
+{
+    float most = Bars(at);
+    for (int i = 0; i < 9; ++i) {
+        if (i == 4) continue;
+        vec2 away = vec2(float(i % 3 - 1) * wide, float(i / 3 - 1) * 1.4);
+        most = max(most, max(Bars(at + away / kDots), Bars(at + away * 0.5 / kDots)));
+    }
+    return most > 0.02;
+}
+
+// One dot of the arcade picture, taken in four places
 vec3 Dot(vec2 which)
 {
     vec2 at = (clamp(which, vec2(0.0, 0.0), kDots - 1.0) + 0.5) / kDots, part = 0.24 / kDots;
+    if (g_bars_near) return Light(Beside(at, g_beside));
     return Light((Picture(at + vec2(part.x, part.y * 0.4)) + Picture(at + vec2(-part.x, -part.y * 0.4)) +
                   Picture(at + vec2(part.x * 0.4, -part.y)) + Picture(at + vec2(-part.x * 0.4, part.y))) * 0.25);
 }
@@ -178,6 +208,8 @@ vec3 Crt(vec2 at, vec2 screen, float high, int type, float strength, float brigh
         glass = 1.0 - smoothstep(-0.006, 0.004, out_of);
         glass *= 1.0 - tube.corner * pow(dot(from, from) * 0.5, 1.6);
     }
+    g_bars_near = BarsNear(place, tube.smear > 0.0 ? 4.5 : 1.8);
+    if (g_bars_near) g_beside = Beside((floor(place * kDots) + 0.5) / kDots, Picture(place));
     vec3 light = Beam(place, tube);
     if (tube.glow > 0.0) light = mix(light, Glow(place), tube.glow);
     // White wouldn't get through a strong mask as white. The brighter, the less of it shows, as on a real tube.
@@ -188,5 +220,10 @@ vec3 Crt(vec2 at, vec2 screen, float high, int type, float strength, float brigh
     // What's too bright for the screen runs over into the other colours instead of being cut off
     float over = max(max(light.r, light.g), light.b);
     light = min(light + max(over - 1.0, 0.0) * 0.12, 1.0);
-    return mix(Picture(at), Signal(light), strength);
+    vec3 shown = Signal(light);
+    if (g_bars_near) {
+        float faint = 1.06 - 0.21 * (0.5 + 0.5 * cos(place.y * kDots.y * 6.2831853));
+        shown = mix(shown, min(Picture(place) * faint, 1.0) * glass, clamp(Bars(place) * 1.5, 0.0, 1.0));
+    }
+    return mix(Picture(at), shown, strength);
 }

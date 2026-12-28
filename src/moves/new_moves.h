@@ -24,7 +24,8 @@ struct Fireball {
     int hit = 0;    // in the game's list of hits; 0: as it was
     int hits = 0;   // how many; the same
 };
-const Fireball* FireballOf(int fighter, int record);
+// `effect`: with the fire or the lightning. Without, only the EX ones in the air are anything special, as those are new.
+const Fireball* FireballOf(int fighter, int record, bool effect = true);
 
 // The place of a fighter's new command among his, or 0. The game only takes as many commands as it says each fighter has, so this one has to
 // be made ready by itself, right after it did the others.
