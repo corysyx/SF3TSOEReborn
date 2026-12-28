@@ -311,3 +311,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   (friends only) worked between the two homes at 01:50, colours of both players too. Now the game's search lists all open matches and
   connects on joining. Friends by name alone, or LT in the lobby. See [meeting-place.md](meeting-place.md). Old builds can't use the
   server any more: both run Setup.bat. `kOnlineVersion` stays 7. **To check in the real game:** joining from the search, and LT.
+- 2026-12-28 (Track A): the open matches work in the real game (user). New switch **Custom Combo**, page 7 of the lobby's RT menu; see
+  [dip-switches.md](dip-switches.md). **`kOnlineVersion` is 8: both run Setup.bat.** To check in the real game: MP + MK, the bar over the
+  gauge, the shadows. Alpha Counter is next (Track A).

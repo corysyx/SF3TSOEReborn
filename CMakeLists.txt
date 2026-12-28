@@ -97,6 +97,7 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/stats_overlay.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
+    src/rules/custom_combo.cpp
     src/xbox_live.cpp
     src/online/join_code.cpp
     src/online/link.cpp

@@ -75,8 +75,10 @@ constexpr Switch kSwitches[] = {
     {kStunRecovery, "Stun Gauge Recovery", 2, 3, "OFF|SLOW|NORMAL|FAST", "How quickly the Stun Gauge goes down again."},
     {kBlockGauge, "S.A. Gauge on Block", 0, 4, "OFF|LOW|MEDIUM|HIGH|FULL",
      "How much blocking a hit adds to your Super Arts Gauge. FULL gives a whole Super Art for each hit."},
+    {kCustomCombo, "Custom Combo", 0, 3, "OFF|SHORT|MEDIUM|LONG",
+     "MP + MK uses one Super Art: for 4, 6 or 10 seconds all your moves cancel into each other. Being hit or a Super Art ends it."},
 };
-static_assert(std::size(kSwitches) == kGameSwitches + 10);
+static_assert(std::size(kSwitches) == kGameSwitches + 11);
 
 constexpr RuleBytes MakeDefaultRules()
 {

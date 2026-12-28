@@ -64,6 +64,22 @@ void DrawMenu(Canvas& canvas, const View& view)
 
 }  // namespace
 
+void DrawCombos(ImDrawList& list, const ImVec2& window, const std::array<float, 2>& left, const Fonts& fonts)
+{
+    if ((left[0] <= 0 && left[1] <= 0) || window.x < 1 || window.y < 1) return;
+    Canvas canvas(list, window, fonts);
+    constexpr float kEdge = 290, kWidth = 228, kTop = 633, kBottom = 642;  // over the Super Arts Gauges
+    for (int player = 0; player < 2; ++player) {
+        const float part = std::min(left[size_t(player)], 1.0f);
+        if (part <= 0) continue;
+        const float x = player ? 1280 - kEdge - kWidth : kEdge;
+        canvas.Text(player ? x + kWidth : x, kTop - 15, 22, kSelected, "CUSTOM COMBO", player ? 1.0f : 0.0f);
+        canvas.Box(x - 2, kTop - 2, x + kWidth + 2, kBottom + 2, IM_COL32(0, 0, 0, 220), IM_COL32(0, 0, 0, 220));
+        const float from = player ? x + kWidth * (1 - part) : x;
+        canvas.Box(from, kTop, from + kWidth * part, kBottom, IM_COL32(0xB0, 0x60, 0xFF, 255), IM_COL32(0x60, 0x20, 0xD0, 255));
+    }
+}
+
 void Draw(ImDrawList& list, const ImVec2& window, const View& view, const Fonts& fonts)
 {
     if (!view.in_lobby || window.x < 1 || window.y < 1) return;

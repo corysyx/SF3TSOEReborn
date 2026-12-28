@@ -12,6 +12,7 @@
 #include "lobby/game_font.h"
 #include "lobby/lobby_rules.h"
 #include "lobby/switch_menu_draw.h"
+#include "rules/rules_hook.h"
 
 namespace sf3tsoereborn::lobby {
 namespace {
@@ -35,6 +36,7 @@ private:
     void OnDraw(ImGuiIO& io) override
     {
         // The list behind all windows: nothing here takes the mouse, and F4 stays on top.
+        lobby::DrawCombos(*ImGui::GetBackgroundDrawList(), io.DisplaySize, rules::CombosLeft(), g_fonts);
         lobby::Draw(*ImGui::GetBackgroundDrawList(), io.DisplaySize, CurrentView(), g_fonts);
     }
 };

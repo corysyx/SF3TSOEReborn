@@ -17,7 +17,7 @@ namespace sf3tsoereborn::rules {
 
 // The game's own 72 bytes, then one for each of our extra switches. Only the first part ever goes into the game's rule sets.
 inline constexpr size_t kGameBytes = 72;
-using RuleBytes = std::array<uint8_t, kGameBytes + 10>;
+using RuleBytes = std::array<uint8_t, kGameBytes + 11>;
 
 struct Switch {
     uint8_t byte;      // position in RuleBytes
@@ -34,10 +34,11 @@ std::span<const Switch> Switches();
 inline constexpr size_t kGameSwitches = 48;
 std::string ValueWords(const Switch& s, uint8_t value);  // of an extra switch
 
-// Settings the game has for a fight but no switch for, and one it doesn't have. What each is called, and its place in RuleBytes.
+// Settings the game has for a fight but no switch for, and two it doesn't have. What each is called, and its place in RuleBytes.
 enum Extra : uint8_t {
     kRoundTime = kGameBytes, kRounds, kHealth, kGaugeSpeed, kGaugeLength, kStocks, kStunPower, kStunLength, kStunRecovery,
-    kBlockGauge  // not a setting of the game: rules_hook.cpp adds it to a block
+    kBlockGauge,  // not a setting of the game: rules_hook.cpp adds it to a block
+    kCustomCombo  // nor is this: custom_combo.h
 };
 // Put the extra switches into the game's settings. Those at their default leave the settings alone, and so does a block of
 // another size than the game's own.

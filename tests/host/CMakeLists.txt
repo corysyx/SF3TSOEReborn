@@ -23,6 +23,7 @@ endfunction()
 
 # Dip switch rules (Track B)
 add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rules.cpp)
+add_host_test(custom_combo_test custom_combo_test.cpp ${REPO_SRC}/rules/custom_combo.cpp)
 
 # Online call log (Track A)
 add_host_test(live_log_test live_log_test.cpp ${REPO_SRC}/online/live_log.cpp)

@@ -4,8 +4,12 @@
 
 #include "rules/rules_hook.h"
 
+#include "rules/custom_combo.h"
+
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <iterator>
 #include <mutex>
@@ -35,6 +39,29 @@ void SetOnlineRules(const std::optional<RuleBytes>& rules)
     g_online = rules;
 }
 
+namespace {
+
+struct Shown {
+    std::atomic<float> left = 0;
+    std::atomic<int64_t> when = 0;
+};
+Shown g_shown[2];
+
+int64_t Now()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
+
+std::array<float, 2> CombosLeft()
+{
+    std::array<float, 2> left{};
+    // A fight that ended says nothing any more.
+    for (int i = 0; i < 2; ++i) left[size_t(i)] = Now() - g_shown[i].when < 250 ? g_shown[i].left.load() : 0.0f;
+    return left;
+}
+
 }  // namespace sf3tsoereborn::rules
 
 #ifdef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
@@ -58,6 +85,7 @@ constexpr uint8_t kOnline = 2;
 
 // What a block adds to the Super Arts Gauge in this fight. Set as the fight starts, so both PCs use the same all through it.
 std::atomic<int> g_block_gauge = 0;
+std::atomic<int> g_combo_frames = 0;  // the same, of a custom combo
 
 }  // namespace
 
@@ -229,14 +257,16 @@ REX_EXTERN(__imp__sub_82306690);
 REX_HOOK_RAW(sub_82306690)
 {
     using namespace sf3tsoereborn::rules;
-    int block_gauge = 0;
+    int block_gauge = 0, combo_frames = 0;
     if (base[kMode] == kOnline) {
         if (const auto online = OnlineRules()) {
             ApplyRounds(*online, {base + ctx.r3.u32, kFightSettings});
             block_gauge = BlockGauge((*online)[kBlockGauge]);
+            combo_frames = ComboFrames((*online)[kCustomCombo]);
         }
     }
     g_block_gauge = block_gauge;
+    g_combo_frames = combo_frames;
     __imp__sub_82306690(ctx, base);
 }
 
@@ -297,6 +327,53 @@ REX_HOOK_RAW(sub_822C8EA8)
     call.r6.u64 = base[blocker + kHeld];
     sub_823220A8(call, base);
     if (fill && half(gauge + kStocks) == stocks) put(gauge + kFilled, filled);  // it wasn't allowed to grow
+}
+
+// "Custom Combo", see custom_combo.h. 0x823416F8 is one frame of a fighter in a fight, 0x823410B0 the start of a round, and
+// 0x823598B8 decides whether both mediums make an overhead.
+REX_EXTERN(__imp__sub_823416F8);
+REX_EXTERN(__imp__sub_823410B0);
+REX_EXTERN(__imp__sub_823598B8);
+REX_EXTERN(__imp__sub_823220A8);
+
+REX_HOOK_RAW(sub_823416F8)
+{
+    using namespace sf3tsoereborn::rules;
+    const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
+    if (frames) {
+        const uint32_t fighter = ctx.r3.u32;
+        StepCombo(base, fighter);
+        if (const uint32_t player = (fighter - kFighters) / kFighterSize; player < 2) {
+            g_shown[player].left = float(ComboLeft(base, fighter)) / float(frames);
+            g_shown[player].when = Now();
+        }
+    }
+    __imp__sub_823416F8(ctx, base);
+}
+
+REX_HOOK_RAW(sub_823410B0)
+{
+    if (base[kMode] == kOnline && g_combo_frames) sf3tsoereborn::rules::ResetCombo(base, ctx.r3.u32);
+    __imp__sub_823410B0(ctx, base);
+}
+
+REX_HOOK_RAW(sub_823598B8)
+{
+    const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
+    if (frames && sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames)) {
+        ctx.r3.u64 = 1;  // something was done with the press: the game looks no further
+        return;
+    }
+    __imp__sub_823598B8(ctx, base);
+}
+
+// Everything that fills a gauge comes through here (gauge, player, ...). During a combo it doesn't, or one could pay for the next.
+REX_HOOK_RAW(sub_823220A8)
+{
+    using namespace sf3tsoereborn::rules;
+    const uint32_t player = ctx.r4.u32 & 0xFFFF;
+    if (base[kMode] == kOnline && g_combo_frames && player < 2 && ComboLeft(base, kFighters + kFighterSize * player)) return;
+    __imp__sub_823220A8(ctx, base);
 }
 
 #endif

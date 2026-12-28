@@ -78,6 +78,27 @@ Where there are two places, they're player 1 and player 2; we set both the same.
 Not used: `+0x54`, `+0x57`, `+0x5C`, `+0x5D` and `+0x6C` to `+0x70` (unclear), and the damage level at `+0x1C` (does nearly the
 same as health).
 
+## Custom Combo (byte 82), and what a fighter's record holds
+
+`src/rules/custom_combo.*`. MP + MK with a stored Super Art: one stock less, and for 240, 360 or 600 frames that fighter's moves cancel
+into each other. A hit, a throw, a Super Art or the end of the round ends it; blocking doesn't. No gauge fills meanwhile.
+
+- The switches `0x822D4188` makes are two words for each player: `0x833C3E58` and `0x833C3F58`. **A set bit is a switch that's off.**
+  Each fighter gets a copy at the start of a round, at `+0x394` and `+0x398`, and the fight reads that copy. So one fighter can have
+  switches of their own; training mode does it too (`0x8232E680`). Ours clears `0x01300006` of `+0x398`.
+- A fighter's record is `0x474` bytes at `0x82F073C0`, and the rollback saves both whole. Bytes `0x468` to `0x473` are never used by the
+  game: the frames left are at `+0x468`.
+- `+0x24` 4 = fighting; `+0x26` 0 free, 1 hit or guarding (`+0x28` 4 to 7 = guarding), 2 throwing, 3 thrown, 4 attacking; `+0x68`
+  height; `+0x390` input (byte `0x10` LP+LK, `0x11` MP+MK, `0x12` HP+HK); `+0x221` what the move may be cancelled into now
+  (`0x40` Super Art, `0x20` special, `0x10` target combo, `0x08` chain, `0x02` dash, `0x01` high jump); `+0x2E3` it touched.
+- `0x823416F8` is a frame of a fighter; `0x8239C460` one of any attack, with the one cancel check, `0x8239C5E0`.
+- A gauge (`+0x3CC`): `+0x10` 1 = ready, 2 = in use; `+0x12` the same for EX; `+0x13` 1 = with a timer, like Genei Jin.
+- Shadows: `+0x400` = 2 starts style `+0x402` of the table at `0x820F7FB8` (20 bytes each). We use `0x0A`. `0x01` is Genei Jin's;
+  **`0x10` has shadows that hit** (Seiei Enbu), which is the way to V-ism's own shadows, but it lasts only while a Super Art runs.
+- Checked by running the game's own `0x82342010` (gauge) and `0x822C9250` (a move touches) with it. **Not yet in the real game.**
+
+Next: **Alpha Counter**, forward + any punch + any kick while guarding (the user's choice, as in Alpha 3), one stock.
+
 ## The 72 bytes
 
 Ten pages of seven bytes, then a two-byte sum. Bytes not listed are unused; keep their default value
