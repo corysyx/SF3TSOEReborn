@@ -38,13 +38,9 @@ std::vector<const Move*> MoveEditor::New() const
     return rows;
 }
 
-bool MoveEditor::CanTrade(const Move& move) const
-{
-    return std::ranges::any_of(Rows(), [&](const Move* other) { return moves::CanTrade(fighter_, now_, move, *other); });
-}
-
 const Move* MoveEditor::Shown() const
 {
+    if (screen_ == Screen::kInput) return changing_;
     if (screen_ != Screen::kMoves && screen_ != Screen::kAdd) return nullptr;
     const auto rows = screen_ == Screen::kMoves ? Rows() : New();
     return size_t(row_) < rows.size() ? rows[size_t(row_)] : nullptr;
@@ -58,6 +54,7 @@ MoveEditor::Wish MoveEditor::Press(uint32_t buttons)
     case Screen::kFighters: return PressFighters(buttons);
     case Screen::kSlots: return PressSlots(buttons);
     case Screen::kMoves: return PressMoves(buttons);
+    case Screen::kInput: return PressInput(buttons);
     case Screen::kAdd: return PressAdd(buttons);
     case Screen::kName: return PressName(buttons);
     }
@@ -127,7 +124,6 @@ MoveEditor::Wish MoveEditor::PressSlots(uint32_t buttons)
 
 MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
 {
-    if (trading_) return PressTrade(buttons);
     const auto rows = Rows();
     if (buttons & Pad::kB) {
         const Custom& before = At(slot_);
@@ -143,7 +139,7 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
         return Store();
     }
     if (buttons & Pad::kBack) {
-        now_.off = 0, now_.added = 0, now_.motions = 0, now_.versions = 0, row_ = 0;
+        now_.off = 0, now_.added = 0, now_.inputs = 0, now_.versions = 0, row_ = 0;
         notice_ = "ALL ORIGINAL";
         return Wish::kNothing;
     }
@@ -165,11 +161,13 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
         else if (buttons & Pad::kY) {
             if (OwnerOf(fighter_, now_, move)) NextVersion(fighter_, now_, move);
             else notice_ = "THERE IS ONLY ONE VERSION OF IT";
-        } else if (CanTrade(move)) {
-            trading_ = &move;
-            PressTrade(Pad::kDown);
+        } else if (CanMove(fighter_, move)) {
+            const Input now = InputOf(fighter_, now_, move);
+            changing_ = &move, clash_ = nullptr, kick_ = now.kick;
+            input_row_ = HasOwnInput(fighter_, now_, move) ? 0 : now.motion + 1;
+            screen_ = Screen::kInput;
         } else {
-            notice_ = move.kind == Move::kSpecial ? "NO OTHER MOTION FOR IT" : "ONLY SPECIAL MOVES CAN CHANGE THEIR MOTION";
+            notice_ = move.kind == Move::kSpecial ? "THIS ONE KEEPS ITS INPUT" : "ONLY SPECIAL MOVES CAN HAVE ANOTHER INPUT";
         }
         return Wish::kNothing;
     }
@@ -182,31 +180,45 @@ void MoveEditor::SayWhatElse(const Custom& before, const Move* pressed)
 {
     for (const Move& move : MovesOf(fighter_)) {
         if (&move == pressed || Has(before, move) == Has(now_, move)) continue;
-        notice_ = std::string(move.name) + (Has(now_, move) ? " IS BACK" : " TAKEN OFF:  SAME MOTION");
+        notice_ = std::string(move.name) + (Has(now_, move) ? " IS BACK" : " TAKEN OFF:  SAME INPUT");
     }
 }
 
 // Up and down go to the moves that it can trade motions with.
-MoveEditor::Wish MoveEditor::PressTrade(uint32_t buttons)
+MoveEditor::Wish MoveEditor::PressInput(uint32_t buttons)
 {
-    const auto rows = Rows();
-    const auto back = [&] { row_ = int(std::ranges::find(rows, trading_) - rows.begin()), trading_ = nullptr; };
-    if (buttons & (Pad::kB | Pad::kX)) return back(), Wish::kNothing;
-    if (buttons & Pad::kA) {
-        const Custom before = now_;
-        Trade(fighter_, now_, *trading_, *rows[size_t(row_)]);
-        notice_ = "MOTIONS TRADED";
-        SayWhatElse(before, nullptr);
-        const Move* const move = trading_;
-        trading_ = nullptr;
-        const auto now = Rows();
-        row_ = int(std::ranges::find(now, move) - now.begin());
+    const Input picked = InputAt(input_row_);
+    if (clash_) {
+        if (buttons & Pad::kB) clash_ = nullptr;
+        else if (buttons & Pad::kA) GiveInput(true);
+        else if (buttons & Pad::kX) GiveInput(false);
         return Wish::kNothing;
     }
-    if (const uint32_t way = buttons & Pad::kUp ? Pad::kUp : buttons & Pad::kDown)
-        do row_ = Step(way, row_, int(rows.size()));
-        while (!moves::CanTrade(fighter_, now_, *trading_, *rows[size_t(row_)]));
+    if (buttons & Pad::kB) {
+        screen_ = Screen::kMoves;
+        return Wish::kNothing;
+    }
+    if (buttons & Pad::kA) {
+        // Its own may not be one of the list, so that's asked for with none.
+        const Input wanted = input_row_ ? picked : Input{};
+        if (InputOf(fighter_, now_, *changing_) == picked) screen_ = Screen::kMoves;
+        else if (clash_ = UserOf(fighter_, now_, *changing_, wanted); !clash_) GiveInput(false);
+        return Wish::kNothing;
+    }
+    if (buttons & (Pad::kLeft | Pad::kRight)) kick_ = !kick_;
+    input_row_ = Step(buttons, input_row_, InputRows());
     return Wish::kNothing;
+}
+
+void MoveEditor::GiveInput(bool swap)
+{
+    const Custom before = now_;
+    SetInput(fighter_, now_, *changing_, input_row_ ? InputAt(input_row_) : Input{}, swap);
+    notice_ = swap ? "SWAPPED" : "INPUT CHANGED";
+    SayWhatElse(before, changing_);
+    clash_ = nullptr, screen_ = Screen::kMoves;
+    const auto rows = Rows();
+    row_ = int(std::ranges::find(rows, changing_) - rows.begin());
 }
 
 MoveEditor::Wish MoveEditor::PressAdd(uint32_t buttons)

@@ -19,7 +19,7 @@ constexpr uint32_t kAttacking = 4;
 // Of his inputs, by a command's place: what is done with four strengths, a byte each, and how it's asked for
 constexpr uint32_t kMoves = 0xF6, kFlags = 0x1D6;
 constexpr uint32_t kCommandMoves = 6, kCommandFlags = 14;  // the same in a command
-constexpr uint32_t kHow = 0xFF, kHasEx = 0x400;            // of the flags: which buttons are looked at; two of them for the EX one
+constexpr uint32_t kHasEx = 0x400;                         // of the flags: two buttons for the EX one
 
 constexpr int kFirstMove = 28, kFirstAirMove = 46;
 constexpr uint32_t kSteps = 0x82DF4984, kFighterData = 0x820F92B0, kDataSize = 100, kLineSize = 6, kLinesSize = 4 * kLineSize;
@@ -81,24 +81,117 @@ constexpr uint32_t kTableAt[Borrowed::kTables] = {0x1AC, 0x1B0, 0x1C4, 0x1B4, 0x
 
 }  // namespace
 
+namespace {
+
+// Whether what's done for the one also does the other, so that the game has to look for the one first.
+bool Covers(const Input& one, const Input& other)
+{
+    if (one.kick != other.kick || one.motion < 0 || other.motion < 0 || one.motion == other.motion) return false;
+    switch (one.motion) {
+    case kFullCircle: return true;
+    case kHalfForward: return other.motion == kQuarterForward || other.motion == kChargeForward;
+    case kHalfBack: return other.motion == kQuarterBack;
+    case kDragon: return other.motion == kQuarterForward;
+    case kBackDragon: return other.motion == kQuarterBack;
+    case kQuarterForward: return other.motion == kChargeForward;
+    default: return false;
+    }
+}
+int RankOf(const Input& input)
+{
+    constexpr int kRanks[kMotions] = {3, 3, 2, 2, 1, 1, 4, 4, 0};
+    return input.motion < 0 ? 5 : kRanks[input.motion];
+}
+
+// The game goes through a fighter's places in turn and takes the first command that's done. Its own order is right for its own inputs; with
+// others it may have to be another one.
+void PutInOrder(int fighter, const Custom& custom, std::vector<const Move*> group, std::vector<Plan::Change>& out)
+{
+    const auto input = [&](const Move* move) { return InputOf(fighter, custom, *move); };
+    std::erase_if(group, [&](const Move* move) { return input(move).motion < 0; });  // those stay where they are
+    const auto place = [&](const Move* move) { return PlaceOf(fighter, *move); };
+    std::ranges::sort(group, {}, place);
+    std::vector<int> slots;
+    for (const Move* move : group) slots.push_back(place(move));
+    bool wrong = false;
+    for (size_t i = 0; i < group.size(); ++i)
+        for (size_t j = i + 1; j < group.size(); ++j)
+            wrong |= Covers(input(group[j]), input(group[i])) && !(HasOwnInput(fighter, custom, *group[i]) && HasOwnInput(fighter, custom, *group[j]));
+    if (wrong) std::ranges::stable_sort(group, {}, [&](const Move* move) { return RankOf(input(move)); });
+    for (size_t i = 0; i < group.size(); ++i)
+        out.push_back({place(group[i]), slots[i], 0, HasOwnInput(fighter, custom, *group[i]) ? Input{} : input(group[i])});
+}
+
+}  // namespace
+
 Plan PlanOf(int fighter, const Custom& custom)
 {
     Plan plan;
     plan.off = custom.off;
-    for (const Move& move : MovesOf(fighter))  // these places may be somebody else's motion now
-        if (CanMove(fighter, move)) plan.off &= ~(uint64_t(1) << PlaceOf(fighter, move));
-    for (const Move& move : MovesOf(fighter)) {
-        if (!CanMove(fighter, move)) continue;
-        const Move& motion = MotionOf(fighter, custom, move);
-        const Plan::Change change{PlaceOf(fighter, move), PlaceOf(fighter, motion), DonorOf(fighter, custom, move)};
-        if (!Has(custom, move)) {
-            // A new one that he hasn't got isn't in the game's lists either.
-            if (!move.choice) plan.off |= uint64_t(1) << change.motion;
-            continue;
+    std::vector<const Move*> groups[2];
+    for (const Move* move : Movable(fighter))
+        if (Has(custom, *move)) groups[InTheAir(fighter, *move)].push_back(move);
+    std::vector<Plan::Change> all;
+    for (auto& group : groups) {
+        for (const Move* move : group)  // the ones that PutInOrder leaves out
+            if (InputOf(fighter, custom, *move).motion < 0) all.push_back({PlaceOf(fighter, *move), PlaceOf(fighter, *move), 0, {}});
+        for (const bool kick : {false, true}) {  // a punch is never in a kick's way
+            std::vector<const Move*> same;
+            for (const Move* move : group)
+                if (InputOf(fighter, custom, *move).kick == kick) same.push_back(move);
+            PutInOrder(fighter, custom, same, all);
         }
-        if (change.motion != change.place || change.donor) plan.changes.push_back(change);
     }
+    const auto movable = Movable(fighter);
+    for (Plan::Change& change : all) {
+        const Move* const move = *std::ranges::find_if(movable, [&](const Move* each) { return PlaceOf(fighter, *each) == change.place; });
+        change.donor = DonorOf(fighter, custom, *move);
+        if (change.input.motion >= 0) plan.off |= move->places & ~(uint64_t(1) << change.place);  // a second command for the same
+        if (change.slot != change.place || change.donor || change.input.motion >= 0) plan.changes.push_back(change);
+    }
+    std::ranges::sort(plan.changes, {}, &Plan::Change::place);
     return plan;
+}
+
+namespace {
+
+constexpr uint32_t kCommandLists[] = {0x82E3E598, 0x82E3E5E8};  // for each fighter's number; the second with All Super Arts
+constexpr uint32_t kCommandButtons = 16, kButtons = 0x246, kButtonsSize = 8;  // of a command, and of a fighter's inputs: a half for each strength
+
+// A command of somebody's with the motion, wherever in the game there is one. What it does is put right by Arrange.
+constexpr uint32_t kWithMotion[kMotions] = {0x82106804, 0x8210687C, 0x8210678C, 0x821075A4, 0x82108154, 0x82106CCC, 0x82108E74, 0x8210850C, 0x821071FC};
+bool IsRead(const Plan::Change& change) { return change.slot != change.place || change.input.motion >= 0; }
+
+}  // namespace
+
+OwnInputs::OwnInputs(uint8_t* base, uint32_t fighter, const Plan& plan) : base_(base), player_(Half(base, fighter + 8))
+{
+    const int number = int(Half(base, fighter + kNumber));
+    for (const Plan::Change& change : plan.changes)
+        if (IsRead(change)) read_.push_back({change.slot, change.input.motion >= 0 ? kWithMotion[change.input.motion] : CommandAt(base, number, change.place)});
+    for (const uint32_t lists : kCommandLists)
+        for (const Start& each : read_) {
+            const uint32_t at = Word(base, lists + 4 * uint32_t(number)) + 4 * uint32_t(each.place);
+            put_.push_back({at, Word(base, at)});
+            PutWord(base, at, each.command);
+        }
+}
+OwnInputs::~OwnInputs()
+{
+    for (size_t i = put_.size(); i-- > 0;) PutWord(base_, put_[i].at, put_[i].own);
+}
+std::vector<OwnInputs::Start> OwnInputs::ToStart()
+{
+    // The game remembers for each place how far it is in the command.
+    constexpr uint32_t kReading = 0x83436720, kReadingSize = 28, kPlaces = 56, kHowFar = 8, kLongest = 80;
+    std::vector<Start> start;
+    for (const Start& each : read_) {
+        const uint32_t reading = kReading + kReadingSize * (kPlaces * player_ + uint32_t(each.place)), at = Word(base_, reading + kHowFar);
+        if (at >= each.command && at < each.command + kLongest) continue;
+        PutHalf(base_, reading, 0);  // the step that it's at: none
+        start.push_back(each);
+    }
+    return start;
 }
 
 void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan)
@@ -107,12 +200,16 @@ void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan)
     const int number = int(Half(base, fighter + kNumber));
     const uint32_t input = Word(base, fighter + kInput);
     for (const Plan::Change& change : plan.changes) {
-        const uint32_t move = CommandAt(base, number, change.place), motion = CommandAt(base, number, change.motion);
-        for (uint32_t strength = 0; strength < 4; ++strength)
-            base[input + kMoves + 4 * uint32_t(change.motion) + strength] = uint8_t(Half(base, move + kCommandMoves + 2 * strength));
-        uint32_t flags = (Half(base, motion + kCommandFlags) & kHow) | (Half(base, move + kCommandFlags) & ~kHow);
+        const uint32_t move = CommandAt(base, number, change.place), slot = uint32_t(change.slot);
+        for (uint32_t strength = 0; strength < 4; ++strength) {
+            constexpr uint32_t kPunches[] = {0, 1, 2, 0x13}, kKicks[] = {4, 5, 6, 0x17};
+            base[input + kMoves + 4 * slot + strength] = uint8_t(Half(base, move + kCommandMoves + 2 * strength));
+            const uint32_t button = change.input.motion < 0 ? Half(base, move + kCommandButtons + 2 * strength) : change.input.kick ? kKicks[strength] : kPunches[strength];
+            PutHalf(base, input + kButtons + kButtonsSize * slot + 2 * strength, button);
+        }
+        uint32_t flags = Half(base, move + kCommandFlags);
         if (change.donor == kAkuma) flags &= ~kHasEx;  // he has no EX ones, so nobody pays for one
-        PutHalf(base, input + kFlags + 2 * uint32_t(change.motion), flags);
+        PutHalf(base, input + kFlags + 2 * slot, flags);
     }
 }
 
@@ -120,7 +217,7 @@ void Settle(uint8_t* base, uint32_t fighter, const Plan& plan)
 {
     const uint32_t line = Word(base, fighter + kLine), number = Half(base, fighter + kNumber);
     for (const Plan::Change& change : plan.changes) {
-        const uint32_t lines = Word(base, kSteps + 16 * number + 4 * GroupOf(change.motion)), first = lines + kLinesSize * uint32_t(change.motion - FirstOf(change.motion));
+        const uint32_t lines = Word(base, kSteps + 16 * number + 4 * GroupOf(change.slot)), first = lines + kLinesSize * uint32_t(change.slot - FirstOf(change.slot));
         if (line < first || line >= first + kLinesSize) continue;
         uint32_t to = lines + kLinesSize * uint32_t(change.place - FirstOf(change.place));
         if (const Donor* const donor = DonorOf(change.donor))

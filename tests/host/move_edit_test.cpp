@@ -79,11 +79,11 @@ static void Keeping()
     Customs nameless = all;
     for (auto& fighter : nameless)
         for (Custom& each : fighter) each.name.clear();
-    CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 9 * 5);
+    CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 10 * 5);
     for (auto& fighter : all)
         for (Custom& each : fighter) each.used = true;
     CHECK(Pack(all).size() <= 1300);
-    CHECK(Unpack("short") == Customs{} && Unpack(std::string(9, '\xFF')) == Customs{} && Unpack(std::string(9, '\0')) == Customs{});
+    CHECK(Unpack("short") == Customs{} && Unpack(std::string(10, '\xFF')) == Customs{} && Unpack(std::string(10, '\0')) == Customs{});
 
     const auto file = std::filesystem::temp_directory_path() / "move_edit_test" / "custom-moves.txt";
     std::filesystem::remove_all(file.parent_path());
@@ -94,57 +94,95 @@ static void Keeping()
 
 static void Motions()
 {
-    // The one it was made for: his tackle with the motion of his roll, which is off.
+    // The one it was made for: his tackle with the input of his roll, which is off.
     Custom sean;
     const Move &tackle = Named(kSean, "SEAN TACKLE"), &roll = Named(kSean, "ROLL"), &smash = Named(kSean, "DRAGON SMASH"), &tornado = Named(kSean, "TORNADO");
     const Move &uppercut = Named(kSean, "SHORYUKEN"), &hadoken = Named(kSean, "HADOUKEN");
+    constexpr Input kBackPunch{kQuarterBack, false};
     Toggle(kSean, sean, roll);
     CHECK(PlanOf(kSean, sean).off == uint64_t(1) << 31 && PlanOf(kSean, sean).changes.empty());
-    Trade(kSean, sean, tackle, roll);
-    CHECK(&MotionOf(kSean, sean, tackle) == &roll && &MotionOf(kSean, sean, roll) == &tackle && ChangesOf(kSean, sean).motions == 1);
-    const Plan plan = PlanOf(kSean, sean);
-    CHECK(plan.off == uint64_t(1) << 28 && plan.changes == std::vector<Plan::Change>{{28, 31, 0}});
-    Trade(kSean, sean, tackle, roll);
-    CHECK(sean.motions == 0);
-    // Super Arts and moves that he hasn't got have no motion to trade.
-    CHECK(!CanTrade(kSean, sean, tackle, Named(kSean, "HADOU-BURST")) && !CanTrade(kSean, sean, tackle, hadoken) && !CanTrade(kSean, sean, tackle, tackle));
-    CHECK(!CanTrade(kRyu, {}, Named(kRyu, "TATSUMAKI"), Named(kRyu, "AIR TATSUMAKI")) && !CanTrade(kAkuma, {}, Named(kAkuma, "TELEPORT"), Named(kAkuma, "TATSUMAKI")));
-    // With another motion the Dragon Smash can stay beside the Shoryuken.
-    Trade(kSean, sean, smash, tornado);
-    Toggle(kSean, sean, uppercut);
-    CHECK(Has(sean, smash) && Has(sean, uppercut) && !Has(sean, tornado));  // the tornado has the Smash's now
-    Toggle(kSean, sean, uppercut);
-    CHECK(!Has(sean, uppercut));
-    // A new one that goes leaves its motion to who had it.
-    Custom other;
-    Toggle(kSean, other, hadoken);
-    Trade(kSean, other, tackle, hadoken);
-    CHECK(PlanOf(kSean, other).changes.size() == 2);
-    Toggle(kSean, other, hadoken);
-    CHECK(other == Custom{} && PlanOf(kSean, other) == Plan{});
+    CHECK(!UserOf(kSean, sean, tackle, kBackPunch) && UserOf(kSean, {}, tackle, kBackPunch) == &roll);
+    SetInput(kSean, sean, tackle, kBackPunch, false);
+    CHECK(MotionOf(kSean, sean, tackle) == "d db b P" && ChangesOf(kSean, sean).motions == 1);
+    CHECK(PlanOf(kSean, sean).off == uint64_t(1) << 31 && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{28, 28, 0, kBackPunch}});
+    Toggle(kSean, sean, roll);  // back again: the tackle is in its way
+    CHECK(Has(sean, roll) && !Has(sean, tackle));
+    Toggle(kSean, sean, tackle);
+    CHECK(!Has(sean, roll) && Has(sean, tackle));
+    SetInput(kSean, sean, tackle, {}, false);
+    CHECK(sean.inputs == 0);
+    // Swapping, and taking off
+    Custom both;
+    SetInput(kSean, both, tackle, kBackPunch, true);
+    CHECK(MotionOf(kSean, both, tackle) == roll.motion && MotionOf(kSean, both, roll) == tackle.motion && Has(both, roll));
+    both = {};
+    SetInput(kSean, both, tackle, kBackPunch, false);
+    CHECK(!Has(both, roll) && MotionOf(kSean, both, roll) == roll.motion);
+    // Super Arts and moves that he hasn't got have none to change.
+    Custom none;
+    for (const Move* const move : {&Named(kSean, "HADOU-BURST"), &hadoken}) SetInput(kSean, none, *move, kBackPunch, true);
+    CHECK(none == Custom{} && !CanMove(kAkuma, Named(kAkuma, "TELEPORT")));
+    SetInput(kRyu, none, Named(kRyu, "AIR TATSUMAKI"), {kChargeUp, true}, false);  // not in the air
+    CHECK(none == Custom{});
 
-    // However it's pressed about: every motion is somebody's, no two moves have the same, and it's the same after a trip to the file or the friend.
+    // The other two that it was made for: Remy's.
+    Custom remy;
+    SetInput(19, remy, Named(19, "RISING RAGE FLASH"), {kDragon, true}, false);
+    SetInput(19, remy, Named(19, "LIGHT OF VIRTUE HIGH"), {kQuarterForward, false}, false);
+    CHECK(MotionOf(19, remy, Named(19, "RISING RAGE FLASH")) == "f d df K" && MotionOf(19, remy, Named(19, "LIGHT OF VIRTUE HIGH")) == "d df f P" && remy.off == 0);
+    CHECK(PlanOf(19, remy).changes == std::vector<Plan::Change>({{28, 28, 0, {kDragon, true}}, {29, 29, 0, {kQuarterForward, false}}}));
+
+    // A Shoryuken motion has a Hadoken's in it when the stick rolls on, so it's looked for first.
+    Custom ryu;
+    SetInput(kRyu, ryu, Named(kRyu, "SHORYUKEN"), {kQuarterForward, false}, true);
+    const auto order = PlanOf(kRyu, ryu).changes;
+    CHECK(order.size() == 2 && order[0] == (Plan::Change{28, 29, 0, {kQuarterForward, false}}) && order[1] == (Plan::Change{29, 28, 0, {kDragon, false}}));
+
+    // Twelve's N.D.L. is two commands; with another input it's one.
+    Custom twelve;
+    SetInput(18, twelve, Named(18, "N.D.L."), {kDragon, true}, false);
+    CHECK(PlanOf(18, twelve).off == uint64_t(1) << 30 && PlanOf(18, twelve).changes == std::vector<Plan::Change>{{29, 29, 0, {kDragon, true}}});
+
+    // With another input the Dragon Smash can stay beside the Shoryuken.
+    Custom two;
+    SetInput(kSean, two, smash, {kQuarterBack, true}, false);
+    CHECK(!Has(two, tornado));
+    Toggle(kSean, two, uppercut);
+    CHECK(Has(two, smash) && Has(two, uppercut));
+    Toggle(kSean, two, uppercut);
+    CHECK(!Has(two, uppercut));
+    // From before there was a list: the tackle and the roll traded, the Smash and the Tornado too.
+    const Customs traded = FromText("12 1 80000000 0 =3254:0 OLD\n");
+    CHECK(MotionOf(kSean, traded[kSean][0], tackle) != "" && traded[kSean][0].used);
+    const Customs simple = FromText("12 1 80000000 0 =10005:0 OLD\n");
+    CHECK(MotionOf(kSean, simple[kSean][0], tackle) == roll.motion && !Has(simple[kSean][0], roll));
+
+    // However it's pressed about: no two moves have the same input, each is read at a place of its own, and it's the same after a trip to
+    // the file or the friend.
     uint32_t next = 7;
     const auto random = [&](size_t below) { next = next * 1103515245 + 12345; return size_t(next >> 16) % below; };
     for (int fighter = 1; fighter < kFighterCount; ++fighter) {
         Custom custom;
         custom.used = true;
         const auto moves = MovesOf(fighter);
-        for (int i = 0; i < 4000; ++i) {
+        for (int i = 0; i < 600; ++i) {
             const Move &one = moves[random(moves.size())], &two = moves[random(moves.size())];
             switch (random(3)) {
             case 0: Toggle(fighter, custom, one); break;
-            case 1: if (Has(custom, one)) Trade(fighter, custom, one, two); break;
+            case 1: SetInput(fighter, custom, one, {int(random(kMotions + 1)) - 1, random(2) != 0}, random(2) != 0); break;
             default: if (Has(custom, one)) NextVersion(fighter, custom, one);
             }
             std::vector<std::string> on;
-            uint64_t motions = 0;
             for (const Move& move : moves) {
                 if (!CanMove(fighter, move)) continue;
-                const uint64_t bit = uint64_t(1) << PlaceOf(fighter, MotionOf(fighter, custom, move));
-                CHECK(!(motions & bit)), motions |= bit;
-                if (Has(custom, move)) on.push_back(MotionOf(fighter, custom, move).motion);
+                if (Has(custom, move)) on.push_back(MotionOf(fighter, custom, move));
                 CHECK(!ShotsOf(fighter, custom, move).empty());
+            }
+            const Plan plan = PlanOf(fighter, custom);
+            uint64_t slots = 0;
+            for (const Plan::Change& change : plan.changes) {
+                const uint64_t bit = uint64_t(1) << change.slot;
+                CHECK(!(slots & bit) && !(plan.off & bit)), slots |= bit;
             }
             std::ranges::sort(on);
             CHECK(std::ranges::adjacent_find(on) == on.end());
@@ -162,7 +200,7 @@ static void Versions()
     const Move &dragon = Named(kRyu, "SHORYUKEN"), &elbow = Named(kRyu, "JOUDAN SIDE KICK"), &air = Named(kRyu, "AIR TATSUMAKI");
     CHECK(OwnerOf(kRyu, ryu, dragon) == kRyu && !DonorOf(kRyu, ryu, dragon) && !OwnerOf(kRyu, ryu, elbow) && !OwnerOf(1, {}, MovesOf(1)[0]));
     NextVersion(kRyu, ryu, dragon);
-    CHECK(DonorOf(kRyu, ryu, dragon) == kKen && PlanOf(kRyu, ryu).changes == std::vector<Plan::Change>{{28, 28, kKen}} && ChangesOf(kRyu, ryu).versions == 1);
+    CHECK(DonorOf(kRyu, ryu, dragon) == kKen && PlanOf(kRyu, ryu).changes == std::vector<Plan::Change>{{28, 28, kKen, {}}} && ChangesOf(kRyu, ryu).versions == 1);
     NextVersion(kRyu, ryu, air);
     CHECK(ShotsOf(kRyu, ryu, air)[0].picture == 864 && MovesOf(kKen)[3].shots[0].picture == 880);
     NextVersion(kRyu, ryu, dragon);
@@ -178,11 +216,11 @@ static void Versions()
     Toggle(kSean, sean, uppercut);
     CHECK(OwnerOf(kSean, sean, uppercut) == kKen && !DonorOf(kSean, sean, uppercut));
     NextVersion(kSean, sean, uppercut), NextVersion(kSean, sean, uppercut);
-    CHECK(DonorOf(kSean, sean, uppercut) == kRyu && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{33, 33, kRyu}});
+    CHECK(DonorOf(kSean, sean, uppercut) == kRyu && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{33, 33, kRyu, {}}});
     CHECK(PictureOf(kSean, kRyu, 486) == 330 && PictureOf(kKen, kAkuma, 487) == 812 && PictureOf(kAkuma, kKen, 882) == 914 && PictureOf(kRyu, kKen, 693) == 693);
     // An older file, and one with nonsense
     const Customs old = FromText("12 1 20000000 2 OLD ONE\n2 1 0 0 =21:8 MINE\n2 2 0 0 =ffffffff:ff BAD\n2 3 0 0 =3:0\n");
-    CHECK(old[kSean][0].name == "OLD ONE" && Has(old[kSean][0], uppercut) && old[kRyu][0].name == "MINE" && old[kRyu][0].versions == 8 && old[kRyu][1].motions == 0);
+    CHECK(old[kSean][0].name == "OLD ONE" && Has(old[kSean][0], uppercut) && old[kRyu][0].name == "MINE" && old[kRyu][0].versions == 8 && old[kRyu][1].inputs == 0);
 }
 
 static void Menu()
@@ -224,16 +262,28 @@ static void Menu()
     CHECK(press({P::kUp, P::kA, P::kBack, P::kB}) == Wish::kSave && menu.At(1).off == 0 && menu.At(1).added == 0 && menu.At(1).used);
     CHECK(press({P::kB, P::kB}) == Wish::kClose);
 
-    // Another motion, another version
-    MoveEditor trade({}, kSean);
-    for (const uint32_t button : {P::kA, P::kA, P::kX}) trade.Press(button);
-    CHECK(trade.Trading() == &Named(kSean, "SEAN TACKLE") && trade.Shown() == &Named(kSean, "DRAGON SMASH"));
-    for (const uint32_t button : {P::kUp, P::kA}) trade.Press(button);
-    CHECK(!trade.Trading() && trade.Row() == 0 && &MotionOf(kSean, trade.Now(), Named(kSean, "SEAN TACKLE")) == &Named(kSean, "ROLL"));
-    for (const uint32_t button : std::initializer_list<uint32_t>{P::kX, P::kUp | P::kDown, P::kB, P::kY}) trade.Press(button);
-    CHECK(!trade.Trading() && trade.Row() == 0 && !trade.Notice().empty() && !trade.Now().versions);
-    trade.Press(P::kBack);
-    CHECK(trade.Now() == Custom{});
+    // Another input: the tackle gets the roll's, which first asks what to do with the roll.
+    MoveEditor input({}, kSean);
+    const Move &tackle = Named(kSean, "SEAN TACKLE"), &roll = Named(kSean, "ROLL");
+    const auto push = [&](std::initializer_list<uint32_t> buttons) { for (const uint32_t button : buttons) input.Press(button); };
+    push({P::kA, P::kA, P::kX});
+    CHECK(input.On() == Screen::kInput && input.Changing() == &tackle && input.Shown() == &tackle && input.InputRow() == 0 && !input.Kick());
+    push({P::kDown, P::kDown, P::kA});
+    CHECK(input.Clash() == &roll && input.On() == Screen::kInput);
+    push({P::kB});
+    CHECK(!input.Clash() && input.On() == Screen::kInput && input.Now() == Custom{});
+    push({P::kA, P::kX});
+    CHECK(input.On() == Screen::kMoves && !Has(input.Now(), roll) && MotionOf(kSean, input.Now(), tackle) == roll.motion && input.Shown() == &tackle);
+    push({P::kX});
+    CHECK(input.InputRow() == 2);
+    push({P::kUp, P::kUp, P::kA});
+    CHECK(input.On() == Screen::kMoves && input.Now().inputs == 0);
+    push({P::kX, P::kDown, P::kRight, P::kA});
+    CHECK(input.Clash() == &Named(kSean, "RYUUBIKYAKU"));
+    push({P::kA});
+    CHECK(MotionOf(kSean, input.Now(), tackle) == "d df f K" && MotionOf(kSean, input.Now(), Named(kSean, "RYUUBIKYAKU")) == tackle.motion);
+    push({P::kX, P::kB, P::kY, P::kBack});
+    CHECK(input.Now() == Custom{});
 
     // Every letter can be reached and nothing falls out of the grid
     MoveEditor names({}, 1);

@@ -17,7 +17,7 @@ namespace {
 constexpr uint64_t At(int place) { return uint64_t(1) << place; }
 #include "moves/move_table.inc"
 
-std::string Hex(uint32_t value)
+std::string Hex(uint64_t value)
 {
     std::ostringstream out;
     out << std::hex << value;
@@ -30,25 +30,23 @@ uint32_t NewOf(int fighter)
     return all;
 }
 
+constexpr int kInputBits = 5;
+size_t PlaceIn(const std::vector<const Move*>& movable, const Move& move) { return size_t(std::ranges::find(movable, &move) - movable.begin()); }
 bool SameMotion(int fighter, const Custom& custom, const Move& one, const Move& other)
 {
-    return CanMove(fighter, one) && CanMove(fighter, other) && std::string_view(MotionOf(fighter, custom, one).motion) == MotionOf(fighter, custom, other).motion;
+    return CanMove(fighter, one) && CanMove(fighter, other) && MotionOf(fighter, custom, one) == MotionOf(fighter, custom, other);
 }
-void SetMotion(int fighter, Custom& custom, const Move& move, const Move& motion)
+void PutInput(int fighter, Custom& custom, const Move& move, const Input& input)
 {
-    const auto movable = Movable(fighter);
-    const auto at = [&](const Move& which) { return uint32_t(std::ranges::find(movable, &which) - movable.begin()); };
-    const uint32_t shift = 4 * at(move);
-    custom.motions = (custom.motions & ~(15u << shift)) | (&move == &motion ? 0 : at(motion) + 1) << shift;
+    const int shift = kInputBits * int(PlaceIn(Movable(fighter), move));
+    const uint64_t value = input.motion < 0 || input == OwnInput(move) ? 0 : uint64_t(1 + 2 * input.motion + input.kick);
+    custom.inputs = (custom.inputs & ~(uint64_t(31) << shift)) | value << shift;
 }
-// A new move that goes takes its motion with it: whoever has that gets the one that the new move had.
+// A new move that goes leaves nothing behind.
 void GiveBack(int fighter, Custom& custom, const Move& move)
 {
     if (!CanMove(fighter, move)) return;
-    const Move& had = MotionOf(fighter, custom, move);
-    for (const Move* const other : Movable(fighter))
-        if (other != &move && &MotionOf(fighter, custom, *other) == &move) SetMotion(fighter, custom, *other, had);
-    SetMotion(fighter, custom, move, move);
+    PutInput(fighter, custom, move, {});
     if (const auto version = VersionOf(fighter, PlaceOf(fighter, move))) custom.versions &= uint8_t(~(3 << (2 * int(*version))));
 }
 void TakeOffSame(int fighter, Custom& custom, const Move& move)
@@ -72,21 +70,14 @@ Custom Checked(int fighter, Custom custom)
     custom.off = off;
     custom.added &= NewOf(fighter);
 
-    // Everybody's motion has to be somebody's, once.
     const auto movable = Movable(fighter);
-    uint32_t taken = 0, motions = 0;
-    bool good = true;
-    for (size_t i = 0; i < 8; ++i) {
-        const uint32_t said = custom.motions >> (4 * i) & 15, to = said ? said - 1 : uint32_t(i);
-        if (i >= movable.size()) {
-            good = good && !said;
-            continue;
-        }
-        good = good && to < movable.size() && !(taken >> to & 1) && (to == i || CanTrade(fighter, custom, *movable[i], *movable[to]));
-        taken |= 1u << to;
-        if (to != i) motions |= (to + 1) << (4 * i);
+    uint64_t inputs = custom.inputs;
+    custom.inputs = 0;
+    for (size_t i = 0; i < movable.size(); ++i) {
+        const int said = int(inputs >> (kInputBits * i) & 31) - 1;
+        const Input input{said >> 1, (said & 1) != 0};
+        if (said >= 0 && input.motion < (InTheAir(fighter, *movable[i]) ? kAirMotions : kMotions) && (!movable[i]->choice || Has(custom, *movable[i]))) PutInput(fighter, custom, *movable[i], input);
     }
-    custom.motions = good ? motions : 0;
 
     uint8_t versions = 0;
     for (const Move* move : movable) {
@@ -122,10 +113,10 @@ void Toggle(int fighter, Custom& custom, const Move& move)
     if (on) return TakeOffSame(fighter, custom, move);
     if (!move.choice) return;
     // What had to go for it comes back: Sean's Shoryuken has the motion of his Dragon Smash.
-    const std::string motion = CanMove(fighter, move) ? MotionOf(fighter, custom, move).motion : "";
+    const std::string motion = CanMove(fighter, move) ? MotionOf(fighter, custom, move) : "";
     GiveBack(fighter, custom, move);
     for (const Move& other : MovesOf(fighter))
-        if (!other.choice && !Has(custom, other) && CanMove(fighter, other) && other.motion == motion && MotionOf(fighter, custom, other).motion == motion) {
+        if (!other.choice && !Has(custom, other) && CanMove(fighter, other) && other.motion == motion && MotionOf(fighter, custom, other) == motion) {
             const Custom before = custom;
             custom.off &= ~other.places;
             if (std::ranges::any_of(MovesOf(fighter), [&](const Move& each) { return &each != &other && Has(custom, each) && SameMotion(fighter, custom, each, other); })) custom = before;
@@ -134,7 +125,12 @@ void Toggle(int fighter, Custom& custom, const Move& move)
 
 int PlaceOf(int fighter, const Move& move) { return move.places ? std::countr_zero(move.places) : NewCommand(fighter, std::countr_zero(move.choice)); }
 
-bool CanMove(int, const Move& move) { return move.kind == Move::kSpecial && (move.choice || std::has_single_bit(move.places)); }
+// Akuma's Teleport is two commands that go different ways, so it keeps them. Twelve's N.D.L. is two that do the same.
+bool CanMove(int fighter, const Move& move)
+{
+    constexpr int kTwelve = 18;
+    return move.kind == Move::kSpecial && (move.choice || std::has_single_bit(move.places) || fighter == kTwelve);
+}
 
 std::vector<const Move*> Movable(int fighter)
 {
@@ -144,30 +140,65 @@ std::vector<const Move*> Movable(int fighter)
     return all;
 }
 
-bool CanTrade(int fighter, const Custom& custom, const Move& one, const Move& other)
+bool InTheAir(int fighter, const Move& move)
 {
     constexpr int kFirstAirMove = 46;
-    const auto there = [&](const Move& move) { return CanMove(fighter, move) && (!move.choice || Has(custom, move)); };
-    return &one != &other && there(one) && there(other) && (PlaceOf(fighter, one) < kFirstAirMove) == (PlaceOf(fighter, other) < kFirstAirMove);
+    return PlaceOf(fighter, move) >= kFirstAirMove;
 }
 
-const Move& MotionOf(int fighter, const Custom& custom, const Move& move)
+namespace {
+constexpr struct { const char *title, *words; } kInputs[kMotions] = {
+    {"HADOUKEN MOTION", "d df f"}, {"TATSUMAKI MOTION", "d db b"}, {"SHORYUKEN MOTION", "f d df"}, {"BACK SHORYUKEN MOTION", "b d db"},
+    {"HALF CIRCLE FORWARD", "b db d df f"}, {"HALF CIRCLE BACK", "f df d db b"}, {"HOLD BACK, THEN FORWARD", "CHARGE b f"},
+    {"HOLD DOWN, THEN UP", "CHARGE d u"}, {"FULL CIRCLE", "360"}};
+}  // namespace
+
+std::string_view TitleOf(int motion) { return motion >= 0 && motion < kMotions ? kInputs[motion].title : "ITS OWN"; }
+std::string WordsOf(const Input& input, bool air)
 {
-    if (!custom.motions || !CanMove(fighter, move)) return move;
-    const auto movable = Movable(fighter);
-    const size_t at = size_t(std::ranges::find(movable, &move) - movable.begin());
-    const uint32_t to = at < movable.size() ? custom.motions >> (4 * at) & 15 : 0;
-    return to && to <= movable.size() ? *movable[to - 1] : move;
+    if (input.motion < 0 || input.motion >= kMotions) return "";
+    return std::string(air ? "JUMP " : "") + kInputs[input.motion].words + (input.kick ? " K" : " P");
 }
 
-void Trade(int fighter, Custom& custom, const Move& one, const Move& other)
+Input OwnInput(const Move& move)
 {
-    if (!CanTrade(fighter, custom, one, other)) return;
-    const Move &ones = MotionOf(fighter, custom, one), &others = MotionOf(fighter, custom, other);
-    SetMotion(fighter, custom, one, others);
-    SetMotion(fighter, custom, other, ones);
-    for (const Move* const move : {&other, &one})
-        if (Has(custom, *move)) TakeOffSame(fighter, custom, *move);
+    const std::string_view own = move.motion;
+    for (int motion = 0; motion < kMotions; ++motion)
+        for (const bool kick : {false, true})
+            if (own == WordsOf({motion, kick}, false) || own == WordsOf({motion, kick}, true)) return {motion, kick};
+    return {-1, own.ends_with('K')};
+}
+
+Input InputOf(int fighter, const Custom& custom, const Move& move)
+{
+    if (!custom.inputs || !CanMove(fighter, move)) return OwnInput(move);
+    const size_t at = PlaceIn(Movable(fighter), move);
+    const int said = int(custom.inputs >> (kInputBits * at) & 31) - 1;
+    return said < 0 ? OwnInput(move) : Input{said >> 1, (said & 1) != 0};
+}
+bool HasOwnInput(int fighter, const Custom& custom, const Move& move) { return InputOf(fighter, custom, move) == OwnInput(move); }
+std::string MotionOf(int fighter, const Custom& custom, const Move& move)
+{
+    return HasOwnInput(fighter, custom, move) ? move.motion : WordsOf(InputOf(fighter, custom, move), InTheAir(fighter, move));
+}
+
+const Move* UserOf(int fighter, const Custom& custom, const Move& move, const Input& input)
+{
+    Custom would = custom;
+    PutInput(fighter, would, move, input);
+    for (const Move& other : MovesOf(fighter))
+        if (&other != &move && Has(custom, other) && SameMotion(fighter, would, move, other)) return &other;
+    return nullptr;
+}
+
+void SetInput(int fighter, Custom& custom, const Move& move, const Input& input, bool swap)
+{
+    if (!CanMove(fighter, move) || !Has(custom, move) || input.motion >= (InTheAir(fighter, move) ? kAirMotions : kMotions)) return;
+    const Move* const other = UserOf(fighter, custom, move, input);
+    const Input had = InputOf(fighter, custom, move);
+    PutInput(fighter, custom, move, input);
+    if (other && swap && had.motion >= 0) PutInput(fighter, custom, *other, had);
+    TakeOffSame(fighter, custom, move);
 }
 
 std::optional<Version> VersionOf(int fighter, int place)
@@ -250,7 +281,7 @@ Changed ChangesOf(int fighter, const Custom& custom)
         if (move.choice) changed.added += Has(custom, move);
         else changed.off += !Has(custom, move);
         if (!Has(custom, move) || !CanMove(fighter, move)) continue;
-        changed.motions += &MotionOf(fighter, custom, move) != &move;
+        changed.motions += !HasOwnInput(fighter, custom, move);
         changed.versions += DonorOf(fighter, custom, move) != 0;
     }
     return changed;
@@ -282,7 +313,7 @@ Customs ReadyMade()
     return all;
 }
 
-// A line each: fighter, slot, what's off, what's added, =motions:versions when there are any, name.
+// A line each: fighter, slot, what's off, what's added, ~inputs:versions when there are any, name.
 std::string ToText(const Customs& customs)
 {
     std::ostringstream out;
@@ -290,9 +321,21 @@ std::string ToText(const Customs& customs)
         for (int slot = 0; slot < kSlots; ++slot)
             if (const Custom& each = customs[size_t(fighter)][size_t(slot)]; each.used)
                 out << fighter << ' ' << slot + 1 << ' ' << std::hex << each.off << ' ' << each.added
-                    << (each.motions || each.versions ? " =" + Hex(each.motions) + ":" + Hex(each.versions) : "") << std::dec << ' ' << each.name << '\n';
+                    << (each.inputs || each.versions ? " ~" + Hex(each.inputs) + ":" + Hex(each.versions) : "") << std::dec << ' ' << each.name << '\n';
     return out.str();
 }
+
+namespace {
+// Before there was a list, moves traded with each other: four bits for each, 0 or 1 more than whose it had.
+uint64_t FromTrades(int fighter, uint32_t trades)
+{
+    Custom custom;
+    const auto movable = Movable(fighter);
+    for (size_t i = 0; i < movable.size() && i < 8; ++i)
+        if (const uint32_t whose = trades >> (4 * i) & 15; whose && whose <= movable.size()) PutInput(fighter, custom, *movable[i], OwnInput(*movable[whose - 1]));
+    return custom.inputs;
+}
+}  // namespace
 
 Customs FromText(std::string_view text)
 {
@@ -306,11 +349,13 @@ Customs FromText(std::string_view text)
         if (MovesOf(fighter).empty() || slot < 1 || slot > kSlots) continue;
         std::string name;
         std::getline(words, name);
-        if (const size_t at = name.find_first_not_of(' '); at != std::string::npos && name[at] == '=') {
+        if (const size_t at = name.find_first_not_of(' '); at != std::string::npos && (name[at] == '~' || name[at] == '=')) {
             std::istringstream more(name.substr(at + 1));
             uint32_t versions = 0;
+            uint64_t inputs = 0;
             char between = 0;
-            more >> std::hex >> custom.motions >> between >> versions;
+            more >> std::hex >> inputs >> between >> versions;
+            custom.inputs = name[at] == '~' ? inputs : FromTrades(fighter, uint32_t(inputs));
             custom.versions = uint8_t(versions);
             const size_t end = name.find(' ', at);
             name = end == std::string::npos ? "" : name.substr(end);
@@ -345,7 +390,7 @@ bool SaveCustoms(const std::filesystem::path& file, const Customs& customs)
     return !error;
 }
 
-// Nine bytes each: which one, which of his moves are off (two bytes), what's added, versions, motions (four).
+// Ten bytes each: which one, which of his moves are off (two bytes), what's added, versions, inputs (five).
 std::string Pack(const Customs& customs)
 {
     std::string out;
@@ -356,15 +401,17 @@ std::string Pack(const Customs& customs)
         const auto moves = MovesOf(int(i) / kSlots);
         uint32_t off = 0;
         for (size_t move = 0; move < moves.size(); ++move) off |= uint32_t(!moves[move].choice && !Has(each, moves[move])) << move;
-        for (const uint32_t byte : {off, off >> 8, each.added, uint32_t(each.versions), each.motions, each.motions >> 8, each.motions >> 16, each.motions >> 24}) out.push_back(char(byte));
+        for (const uint32_t byte : {off, off >> 8, each.added, uint32_t(each.versions)}) out.push_back(char(byte));
+        for (int byte = 0; byte < 5; ++byte) out.push_back(char(each.inputs >> (8 * byte)));
     }
     return out;
 }
 
 Customs Unpack(std::string_view packed)
 {
+    constexpr size_t kPacked = 10;
     Customs all;
-    for (size_t at = 0; at + 9 <= packed.size(); at += 9) {
+    for (size_t at = 0; at + kPacked <= packed.size(); at += kPacked) {
         const size_t i = uint8_t(packed[at]);
         if (i >= size_t(kFighterCount * kSlots) || MovesOf(int(i / kSlots)).empty()) continue;
         Custom custom;
@@ -374,7 +421,7 @@ Customs Unpack(std::string_view packed)
         for (size_t move = 0; move < moves.size(); ++move)
             if ((byte(1) | byte(2) << 8) >> move & 1) custom.off |= moves[move].places;
         custom.added = byte(3), custom.versions = uint8_t(byte(4));
-        for (int j = 0; j < 4; ++j) custom.motions |= byte(size_t(5 + j)) << (8 * j);
+        for (int j = 0; j < 5; ++j) custom.inputs |= uint64_t(byte(size_t(5 + j))) << (8 * j);
         all[i / kSlots][i % kSlots] = Checked(int(i / kSlots), custom);
     }
     return all;

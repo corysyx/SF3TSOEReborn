@@ -85,7 +85,7 @@ void DrawDoing(Canvas& canvas, const MoveEditor& editor, const Drawn& drawn, dou
 {
     constexpr float kLeft = 840, kRight = 1220, kEnd = 560, kFoot = 540;
     Panel(canvas, kLeft, kTop, kRight, kEnd);
-    const Move* const move = editor.Trading() ? editor.Trading() : editor.Shown();
+    const Move* const move = editor.Shown();
     const std::vector<Shot> shots = move ? ShotsOf(editor.Fighter(), editor.Now(), *move) : std::vector<Shot>{};
     int number = drawn.stands;
     float size = 2.7f;
@@ -174,7 +174,6 @@ std::string OwnerName(const MoveEditor& editor, const Move& move)
 
 void DrawMoves(Canvas& canvas, const MoveEditor& editor)
 {
-    const Move* const trading = editor.Trading();
     Panel(canvas, 60, kTop, 820, kBottom, true);
     const auto rows = editor.Rows();
     constexpr const char* kKinds[] = {"SPECIAL MOVES", "SUPER ARTS", "EFFECTS"};
@@ -192,22 +191,14 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
             y += step * 0.8f;
         }
         const bool at = int(i) == editor.Row(), has = Has(editor.Now(), move);
-        const bool out = trading && trading != &move && !CanTrade(editor.Fighter(), editor.Now(), *trading, move);
-        const ImU32 colour = at || trading == &move ? kSelected : has && !out ? kText : kDim;
-        const Move& motion = MotionOf(editor.Fighter(), editor.Now(), move);
+        const ImU32 colour = at ? kSelected : has ? kText : kDim;
+        const bool own = HasOwnInput(editor.Fighter(), editor.Now(), move);
         const bool others = has && DonorOf(editor.Fighter(), editor.Now(), move);
         if (at) Bar(canvas, 60, 820, y, step);
         canvas.Text(90, y, 21, colour, move.name);
-        Motion(canvas, 690, y, motion.motion, !at && !out && has && &motion != &move ? kChanged : colour);
+        Motion(canvas, 690, y, MotionOf(editor.Fighter(), editor.Now(), move).c_str(), !at && has && !own ? kChanged : colour);
         canvas.Text(804, y, 17, others || move.choice ? kChanged : has ? kText : kOff, others ? OwnerName(editor, move) : move.choice ? "ADDED" : has ? "ON" : "TAKEN OFF", 1);
         y += step;
-    }
-    if (trading) {
-        canvas.Text(1030, 584, 22, kSelected, trading->name, 0.5f);
-        canvas.Text(1030, 612, 18, kChanged, "PICK THE MOTION FOR IT", 0.5f);
-        canvas.Button(60, 660, "A", kGreen, "TRADE MOTIONS WITH THIS ONE", kSelected);
-        canvas.Button(60, 694, "B", kRed, "LEAVE IT AS IT IS");
-        return;
     }
     if (editor.OnAdd()) Bar(canvas, 60, 820, y, step);
     canvas.Text(90, y, 21, editor.OnAdd() ? kSelected : kChanged, "+  ADD A MOVE");
@@ -215,15 +206,53 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
     const Move* const move = editor.Shown();
     const bool has = move && Has(editor.Now(), *move);
     canvas.Text(1030, 584, 22, kSelected, move ? move->name : "ADD A MOVE", 0.5f);
-    const bool changed = has && (DonorOf(editor.Fighter(), editor.Now(), *move) || &MotionOf(editor.Fighter(), editor.Now(), *move) != move);
+    const bool changed = has && (DonorOf(editor.Fighter(), editor.Now(), *move) || !HasOwnInput(editor.Fighter(), editor.Now(), *move));
     if (move) canvas.Text(1030, 612, 18, move->choice || changed ? kChanged : has ? kDim : kOff, move->choice ? "ADDED" : changed ? "CHANGED" : has ? "ORIGINAL MOVE" : "TAKEN OFF", 0.5f);
     const std::string owner = has ? OwnerName(editor, *move) : "";
     if (!owner.empty()) canvas.Text(1030, 638, 17, kText, owner + " VERSION:   " + AboutVersion(editor.Fighter(), editor.Now(), *move), 0.5f);
     float x = canvas.Button(60, 660, "A", kGreen, editor.OnAdd() ? "SEE WHAT THERE IS" : has ? "TAKE IT OFF" : "PUT IT BACK", kSelected);
-    if (has && editor.CanTrade(*move)) x = canvas.Button(x, 660, "X", kBlue, "OTHER MOTION");
+    if (has && CanMove(editor.Fighter(), *move)) x = canvas.Button(x, 660, "X", kBlue, "CHANGE INPUT");
     if (!owner.empty()) canvas.Button(x, 660, "Y", kYellow, "OTHER VERSION");
     x = canvas.Button(60, 694, "B", kRed, "SAVE AND GO BACK");
     canvas.Button(x, 694, "BACK", kGrey, "ALL ORIGINAL");
+}
+
+void DrawInput(Canvas& canvas, const MoveEditor& editor)
+{
+    const Move& move = *editor.Changing();
+    const int fighter = editor.Fighter();
+    const Custom& now = editor.Now();
+    const bool air = InTheAir(fighter, move);
+    const Move* const clash = editor.Clash();
+    Panel(canvas, 60, kTop, 820, kBottom, true);
+    const float step = 46, top = 164;
+    const Input has = InputOf(fighter, now, move);
+    for (int i = 0; i < editor.InputRows(); ++i) {
+        const float y = top + step * float(i);
+        const Input input = editor.InputAt(i);
+        const bool at = i == editor.InputRow();
+        const ImU32 colour = at ? kSelected : clash ? kDim : kText;
+        if (at) Bar(canvas, 60, 820, y, step);
+        canvas.Text(90, y, 21, colour, i ? std::string(TitleOf(input.motion)) : "ITS OWN INPUT");
+        Motion(canvas, 560, y, i ? WordsOf(input, air).c_str() : move.motion, colour);
+        const Move* const user = UserOf(fighter, now, move, i ? input : Input{});
+        const bool is = input == has;
+        canvas.Text(804, y, 16, is ? kChanged : kDim, is ? "NOW" : user ? user->name : "", 1);
+    }
+    canvas.Text(1030, 584, 22, kSelected, move.name, 0.5f);
+    if (clash) {
+        canvas.Text(1030, 612, 18, kOff, std::string(clash->name) + " HAS THAT ONE", 0.5f);
+        canvas.Button(60, 660, "A", kGreen, std::string("SWAP:  ") + clash->name + " GETS THIS ONE'S", kSelected);
+        const float x = canvas.Button(60, 694, "X", kBlue, std::string("TAKE ") + clash->name + " OFF");
+        canvas.Button(x, 694, "B", kRed, "BACK");
+        return;
+    }
+    canvas.Text(1030, 612, 18, kChanged, "PICK AN INPUT FOR IT", 0.5f);
+    canvas.Button(60, 660, "A", kGreen, "USE THIS ONE", kSelected);
+    canvas.Text(300, 660, 20, kText, "LEFT / RIGHT:");
+    canvas.Text(420, 660, 20, editor.Kick() ? kDim : kSelected, "PUNCH");
+    canvas.Text(495, 660, 20, editor.Kick() ? kSelected : kDim, "KICK");
+    canvas.Button(60, 694, "B", kRed, "BACK");
 }
 
 void DrawAdd(Canvas& canvas, const MoveEditor& editor)
@@ -285,11 +314,13 @@ void Draw(ImDrawList& list, const ImVec2& window, const MoveEditor& editor, cons
                 on == Screen::kFighters ? "PICK A FIGHTER"
                 : on == Screen::kSlots ? who + "   PICK ONE OF FIVE"
                 : on == Screen::kMoves ? who + "   >   " + editor.Title()
+                : on == Screen::kInput ? who + "   >   INPUT FOR " + editor.Changing()->name
                 : on == Screen::kAdd   ? who + "   >   ADD A MOVE"
                                        : who + "   >   GIVE IT A NAME",
                 0.5f);
     if (on == Screen::kName) return DrawName(canvas, editor, seconds);
     if (on == Screen::kMoves) DrawMoves(canvas, editor);
+    else if (on == Screen::kInput) DrawInput(canvas, editor);
     else if (on == Screen::kAdd) DrawAdd(canvas, editor);
     else DrawSlots(canvas, editor);
     DrawDoing(canvas, editor, drawn, seconds);

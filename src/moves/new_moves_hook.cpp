@@ -57,7 +57,7 @@ void Choose(uint8_t* base)
             g_plans[i] = std::move(plan);
             REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], g_plans[i].off);
             for (const auto& change : g_plans[i].changes)
-                REXLOG_INFO("[moves] fighter {}: move {} with the motion of {}, version {}", fighters[i], change.place, change.motion, change.donor);
+                REXLOG_INFO("[moves] fighter {}: move {} read at {}, input {}{}, version {}", fighters[i], change.place, change.slot, change.input.motion, change.input.kick ? "K" : "P", change.donor);
         }
     }
     const bool on = wanted[0] || wanted[1];
@@ -138,22 +138,29 @@ REX_HOOK_RAW(sub_8233AA40)
 {
     constexpr uint32_t kReader = 0x834366F8, kReading = 0x83437C2C, kReadingPlayer = 0x83437362, kState = 0x16;
     const uint32_t reads = Word(base, kReader), fighter = g_on ? reads : 0;
-    const uint64_t off = IsFighter(reads) ? PlanFor(reads).off : 0;
+    const auto plan = IsFighter(reads) ? PlanFor(reads) : sf3tsoereborn::moves::Plan{};
+    const uint64_t off = plan.off;
     TakeOff(base, off);
+    std::optional<sf3tsoereborn::moves::OwnInputs> inputs;
+    if (!plan.changes.empty()) inputs.emplace(base, reads, plan);
+    const auto start = [&](int place, uint32_t command) {
+        const uint32_t state = Word(base, reads + kInput) + kState + 2 * uint32_t(place);
+        base[state] = base[state + 1] = 0;
+        base[kReadingPlayer] = base[reads + 8], base[kReadingPlayer + 1] = base[reads + 9];
+        PutWord(base, kReading, command);
+        PPCContext call = ctx;  // a copy, so that the game's own call carries on untouched
+        call.r3.u64 = uint32_t(place);
+        sub_8233A768(call, base);
+    };
     for (int which = 0; IsFighter(fighter) && which < 4; ++which) {
         if (!sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, 1u << which)) continue;
         const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number, which);
         if (off >> place & 1) continue;  // its motion is that of a move that was taken off
         const uint32_t state = Word(base, fighter + kInput) + kState + 2 * uint32_t(place);  // two bytes for each command
-        if (place && base[state] == 0xFF && base[state + 1] == 0xFF) {
-            base[state] = base[state + 1] = 0;
-            base[kReadingPlayer] = base[fighter + 8], base[kReadingPlayer + 1] = base[fighter + 9];
-            PutWord(base, kReading, sf3tsoereborn::moves::CommandAt(base, number, place));
-            PPCContext call = ctx;  // a copy, so that the game's own call carries on untouched
-            call.r3.u64 = uint32_t(place);
-            sub_8233A768(call, base);
-        }
+        if (place && base[state] == 0xFF && base[state + 1] == 0xFF) start(place, sf3tsoereborn::moves::CommandAt(base, number, place));
     }
+    if (inputs)
+        for (const auto& each : inputs->ToStart()) start(each.place, each.command);
     __imp__sub_8233AA40(ctx, base);
 }
 
