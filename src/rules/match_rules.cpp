@@ -73,8 +73,10 @@ constexpr Switch kSwitches[] = {
     {kStunLength, "Stun Gauge Length", 2, 4, "SHORTEST|SHORT|NORMAL|LONG|LONGEST",
      "How much it takes to be stunned. Longer is harder to stun."},
     {kStunRecovery, "Stun Gauge Recovery", 2, 3, "OFF|SLOW|NORMAL|FAST", "How quickly the Stun Gauge goes down again."},
+    {kBlockGauge, "S.A. Gauge on Block", 0, 4, "OFF|LOW|MEDIUM|HIGH|FULL",
+     "How much blocking a hit adds to your Super Arts Gauge. FULL gives a whole Super Art for each hit."},
 };
-static_assert(std::size(kSwitches) == kGameSwitches + 9);
+static_assert(std::size(kSwitches) == kGameSwitches + 10);
 
 constexpr RuleBytes MakeDefaultRules()
 {
@@ -129,6 +131,12 @@ void ApplyExtras(const RuleBytes& r, std::span<uint8_t> settings)
     if (changed(kStunLength)) both(kMore + 16, r[kStunLength]);               // 0x82103FE8: -16 to +16
     if (changed(kStunPower)) settings[kMore + 18] = r[kStunPower];            // 0x82103FD8: 0, 24, 32, 44 of 32
     if (changed(kStunRecovery)) settings[kMore + 19] = r[kStunRecovery];      // 0x82103FE0: 0, 20, 32, 44 of 32
+}
+
+int BlockGauge(uint8_t value)
+{
+    constexpr int kAmounts[] = {0, 2, 5, 10, kFillGauge};
+    return value < std::size(kAmounts) ? kAmounts[value] : 0;
 }
 
 bool IsValid(const RuleBytes& r)

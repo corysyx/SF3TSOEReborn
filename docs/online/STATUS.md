@@ -266,3 +266,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - Checked: 13 host tests; the two-program rehearsal, extra switches included; compile check with the Windows words `small`,
     `near`, `far` and `interface` defined.
   - To check in the game, one at a time: each does what it says, and both screens agree at the end of the fight.
+- 2026-12-28 (Track A): **new switch, S.A. Gauge on Block** (page 6 of the lobby menu), asked for by the user: OFF, LOW, MEDIUM,
+  HIGH, FULL. In `rules_hook.cpp`, on `0x822C8EA8`; how blocks work is in [dip-switches.md](dip-switches.md). **Not yet built into
+  or run in the game.** `kOnlineVersion` is 6: both players need setup again.
+  - The amount is fixed as the fight starts, so a later change to the switches can't make the two PCs differ.
+  - Checked: 13 host tests; the hook with stand-ins for the game's functions; the game's own `0x823220A8` run in an emulator with
+    each value and gauge speed, with a full gauge, and with a Super Art in progress.
+  - To check in the game: the blocker's gauge grows, both screens agree, and blocking fireballs and multi-hit Super Arts.
