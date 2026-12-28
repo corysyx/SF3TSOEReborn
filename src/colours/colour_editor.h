@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,12 @@ using Palette = std::array<Colour, kColours>;  // 0 is see-through and isn't use
 // The boxes that belong together: a run of shades of one thing, such as skin. Found from the colours, by where a run starts over.
 struct Part { int first, last; const char* name = ""; };
 std::vector<Part> FindParts(const Palette& palette, int fighter = 0);
+
+// What the menu offers to colour in one go, by the numbers of its colours.
+struct Piece {
+    std::string name;
+    std::vector<int> colours;
+};
 
 // One set of colours that can be edited: what a button gives the fighter, or one of the effects.
 struct Look {
@@ -48,11 +55,23 @@ struct LikeChoice {
 // Makes a projectile look like that one, or like itself again (-1).
 void MakeLike(Look& look, int like, const std::vector<LikeChoice>& choices);
 
+// Everything for seeing a projectile thrown.
+struct TryOut {
+    std::vector<Picture> poses;  // as in ThrowOf, then how he stands
+    Palette fighter{};
+    std::vector<Picture> flies;
+    Picture stands, hurt;        // the other one
+    Palette target{};
+    std::vector<Picture> burst;  // as in kBurst
+    Palette sparks{};
+};
+
 // What the menu needs of a fighter, from the player's own files.
 struct FighterFiles {
     std::vector<Look> looks;  // the buttons in the game's order, then the effects
     Changes changes;                         // the player's own, as saved
     std::vector<LikeChoice> choices;         // when he has projectiles
+    ButtonSwaps swaps;                       // what each button does to his projectiles
 };
 
 // A shade as its brightness, 0 to 31.
@@ -76,17 +95,37 @@ private:
 
 class Editor {
 public:
-    enum class Screen { kPick, kBoxes, kSliders, kLeave, kLikes };
-    enum class Wish { kNothing, kClose, kLoad, kSave, kSaveShow, kSaveLike };  // what the caller has to do now
+    enum class Screen { kPick, kBoxes, kSliders, kLeave, kLikes, kTry, kPieces, kGi };
+    enum class Wish { kNothing, kClose, kLoad, kSave, kSaveShow, kSaveLike, kSaveLikeAndTry, kSaveLook, kTry };  // what the caller has to do now
     enum Slider { kTint, kRed, kGreen, kBlue, kShade, kSliders_ };
-    static constexpr int kLikeColumns = 4;
+    static constexpr int kLikeColumns = 4, kGiColumns = 2;
     static constexpr std::array<const char*, 3> kLeaving{"SAVE", "DISCARD", "KEEP EDITING"};
 
     explicit Editor(int fighter, bool show_other = true) : fighter_(fighter), show_other_(show_other) {}
 
     void Loaded(FighterFiles files);  // after kLoad
     void Saved(bool worked);          // after kSave
+    void Try(TryOut out);             // after kTry
     Wish Press(uint32_t buttons, uint32_t held);
+
+    // A button is a whole look: his colours, and his projectiles with theirs.
+    int Button() const { return button_; }
+    const Swaps& Swapped() const { return files_.swaps[size_t(button_)]; }
+    const ButtonSwaps& AllSwaps() const { return files_.swaps; }
+    // Between Ryu, Ken, Sean and Akuma only the suit goes over: each keeps his own skin, hair and projectiles.
+    bool HasCopy() const;
+    // Picking: a fighter on the left, then what to colour in the list. `Order` is the list from top to bottom, as places in Looks.
+    bool OnList() const { return on_list_; }
+    const std::vector<int>& Order() const { return order_; }
+    // kPieces: a part, and its colour in the chart, which has the original colours as its first column.
+    const std::vector<Piece>& Pieces() const { return pieces_; }
+    int PieceAt() const { return piece_; }
+    int ChartColumn() const { return column_; }
+    int ChartRow() const { return line_; }
+    struct Tones { int light, shadow; bool operator==(const Tones&) const = default; };  // -1: the original colours, -2: some others
+    const Tones& PieceTones() const { return tones_; }  // of the piece that's picked
+    bool OnShadow() const { return on_shadow_; }    // the chart is for the shadows only
+    double PieceFor(double now) const { return now - (piece_from_ < 0 ? piece_from_ = now : piece_from_); }  // since it was picked
 
     Screen On() const { return screen_; }
     int Fighter() const { return fighter_; }
@@ -111,9 +150,15 @@ public:
     float SliderPlace(int slider) const;  // 0 to 1; not for the tints
     int Tint() const { return tint_; }        // in the chart; -1: none yet
     bool ShowsOther() const { return show_other_; }  // the other player's colours, online
+    const TryOut& Trying() const { return try_; }
+    double TryingFor(double now) const { return now - (try_from_ < 0 ? try_from_ = now : try_from_); }  // since the first time it's asked
     bool CanLookLike() const { return Current().thrown >= 0 && !files_.choices.empty(); }
+    bool HasSize() const { return Swapped().sizes.contains(Row()); }  // the player's own, not the one that fits
+    int Size() const { return Current().like < 0 ? 100 : SizeOf(Swapped().sizes, Current().thrown, Current().like); }  // of the projectile, in percent
     int LikeAt() const { return like_at_; }  // on kLikes; -1: like itself
     const std::vector<LikeChoice>& Choices() const { return files_.choices; }
+    bool CanWearGi() const;  // the look that's picked
+    int GiAt() const { return gi_; }
     int LeavingAt() const { return leaving_; }
     bool CanPaste() const { return !copied_.empty(); }
     bool CanUndo() const { return !before_.empty(); }
@@ -121,6 +166,15 @@ public:
 
 private:
     void TakeLook();
+    void FindPieces();
+    Tones TonesOf(const Piece& piece) const;
+    void PickButton(int button);
+    void OpenPieces();
+    Changes& ChangesOf(int row) { return row >= kFirstSwap ? files_.swaps[size_t(button_)].colours : files_.changes; }
+    const Changes& ChangesOf(int row) const { return row >= kFirstSwap ? Swapped().colours : files_.changes; }
+    void PickPiece(int piece);
+    Wish PressPieces(uint32_t buttons);
+    Wish PressGi(uint32_t buttons);
     void Remember();
     void StartSliders();
     void ApplySliders();
@@ -131,6 +185,7 @@ private:
     void PressSliders(uint32_t buttons);
     Wish PressLeave(uint32_t buttons);
     Wish PressLikes(uint32_t buttons);
+    Wish PressSize(uint32_t buttons);
     Wish Save();
 
     Screen screen_ = Screen::kPick;
@@ -145,6 +200,20 @@ private:
     Palette slider_start_{};
     std::array<int, kSliders_> moved_{};  // how far each slider is from where it started
     std::string notice_;
+    TryOut try_;
+    bool on_list_ = false;
+    int button_ = 0;
+    struct WholeLook { int fighter; std::map<int, Colour> colours; Swaps swaps; Palette suit; };
+    std::optional<WholeLook> copy_;
+    Tones tones_{-1, -1};
+    bool on_shadow_ = false;
+    int gi_ = 0;
+    std::vector<int> order_;
+    std::vector<Piece> pieces_;
+    int piece_ = 0, column_ = 0, line_ = 0;
+    mutable double piece_from_ = -1;
+    Screen asked_from_ = Screen::kBoxes;  // kLeave
+    mutable double try_from_ = -1;
 };
 
 }  // namespace sf3tsoereborn::colours

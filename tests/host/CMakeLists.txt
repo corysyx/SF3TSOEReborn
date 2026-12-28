@@ -55,7 +55,7 @@ add_host_test(colour_editor_test colour_editor_test.cpp ${REPO_SRC}/colours/colo
               ${REPO_SRC}/lobby/game_font.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)
 
 add_host_test(projectiles_test projectiles_test.cpp ${REPO_SRC}/colours/colour_editor.cpp ${REPO_SRC}/colours/colour_set.cpp
-              ${REPO_SRC}/colours/projectiles.cpp ${REPO_SRC}/colours/tints.cpp)
+              ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/projectiles.cpp ${REPO_SRC}/colours/tints.cpp)
 
 # The host's switch menu in the lobby (Track A)
 add_host_test(switch_menu_test switch_menu_test.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)

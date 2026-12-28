@@ -1,6 +1,7 @@
 // Which projectile looks like which. Only the drawing changes: speed, hits and damage stay those of the move. Standard library only.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <initializer_list>
 #include <map>
@@ -22,6 +23,7 @@ struct ProjectileLook {
     int first, last;   // the pictures while it flies
     int show;          // the picture for the menu
     int record;        // in 0x820CCCF0, for how it ends; -1: that stays as it is
+    int tall, dots;    // of its pictures, on average
     int above;         // how much the pictures add to the row they're drawn with
     std::string FullName() const { return std::string(owner) + " " + name; }
 };
@@ -32,6 +34,7 @@ std::span<const ProjectileLook> ProjectileLooks();
 struct Thrown {
     int fighter;
     const char* name;  // as in effects.h
+    int looks;         // which of ProjectileLooks is this one, or -1
     std::initializer_list<uint8_t> animations;
 };
 std::span<const Thrown> AllThrown();
@@ -42,12 +45,23 @@ int ThrownBy(int fighter, std::string_view name);     // its place in AllThrown,
 inline constexpr int kFirstSwap = 600;
 constexpr int SwapRow(int thrown, int look) { return kFirstSwap + 20 * thrown + look; }
 
+// What one of the buttons does to his projectiles.
 struct Swaps {
     std::map<int, int> looks;  // a place in AllThrown, and one in ProjectileLooks
     Changes colours;           // by SwapRow
+    std::map<int, int> sizes;  // the same, in percent; without one it's FittingSize
     bool operator==(const Swaps&) const = default;
 };
-std::string SwapsToText(const Swaps& swaps);
-std::optional<Swaps> SwapsFromText(std::string_view text, int fighter, std::string* problem = nullptr);
+inline constexpr int kSmallest = 30, kBiggest = 150, kSizeStep = 10;
+int FittingSize(int thrown, int look);  // so that it's about as big as the projectile was; never bigger than it is
+int SizeOf(const std::map<int, int>& sizes, int thrown, int look);
+// By the button that a fighter is picked with, so that each is a whole look: kPicked in fighters.h.
+inline constexpr int kButtons = 7;
+using ButtonSwaps = std::array<Swaps, kButtons>;
+std::string SwapsToText(const ButtonSwaps& swaps);
+std::optional<ButtonSwaps> SwapsFromText(std::string_view text, int fighter, std::string* problem = nullptr);
+// The colours of projectiles that look like themselves, by the row that they have in the fighter's file: what the other player
+// online can be shown.
+Changes OwnLookColours(const Swaps& swaps);
 
 }  // namespace sf3tsoereborn::colours

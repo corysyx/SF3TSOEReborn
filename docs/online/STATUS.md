@@ -335,6 +335,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   needs a new build: `src/menu/clean_pictures.cpp` makes the engine recognise them. **PlayStation button icons**: Esc, Controls, "Button icons"
   (`src/menu/button_icons.cpp`); new menus should draw buttons with `Canvas::Button`. Both tested with the real menu files, not yet seen in the
   running game.
-- 2026-12-28 (Track B): **Colour Edit is now Colour & Projectile Edit: a projectile can look like another one.** On its own branch `combo-edit`, not in
-  `online`, until the user has tried it. Combo Edit and Skill Edit, which were on that branch for a short while, are gone. Only drawing changes, see "One projectile that
-  looks like another" in [colours.md](../colours.md); `kOnlineVersion` stays 10. No Track A files touched. **Not yet built on Windows or seen in the game.**
+- 2026-12-28 (Track B): **Colour Edit is now Colour & Projectile Edit**, on its own branch `combo-edit`, not in `online`, until the user has tried it. A projectile
+  can look like another one, with a size that fits; each button is a whole look (colours and projectiles) that can be copied; a new, simpler screen for colours with named parts,
+  two tones and ready-made suits; a projectile can be thrown in the menu; Ryu's belt apart from his hair. Combo Edit and Skill Edit, which were on that branch for a
+  short while, are gone. Only drawing changes, see [colours.md](../colours.md); `kOnlineVersion` stays 10. No Track A files touched. **Not yet built on Windows or seen in the game.**

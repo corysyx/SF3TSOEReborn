@@ -24,6 +24,7 @@
 
 #include "colours/colour_screen.h"
 #include "colours/colour_set.h"
+#include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectile_hook.h"
 #include "online/play_online.h"
@@ -32,6 +33,7 @@ namespace {
 
 using namespace sf3tsoereborn::colours;
 
+constexpr int kRyu = 2;
 constexpr uint32_t kFighterOf = 0x83430FBC;  // one byte for each player
 constexpr uint32_t kOutfitOf = 0x8343630C;   // the same
 constexpr uint32_t kSetKept = 0x8343545C;    // the same: 1 when 0x8230B690 has kept the full set, and doesn't ask for it again
@@ -100,8 +102,11 @@ REX_HOOK_RAW(sub_821E66B0)
     __imp__sub_821E66B0(ctx, base);
     if (!set || pack != 0 || fighter < 1 || fighter >= kFighters) return;
     const Changes changes = LoadChanges(fighter);
+    Changes effects = changes;  // with what this button does to his projectiles, as long as they look like themselves
+    if (outfit < kButtons)
+        for (const auto& [row, colours] : OwnLookColours(LoadSwaps(fighter)[size_t(outfit)])) effects[row] = colours;
     // The game's message has no room for the effects, so they go by our own link. Also when there are none: that ends the old ones.
-    sf3tsoereborn::online::OfferColours(PackEffects(fighter, changes));
+    sf3tsoereborn::online::OfferColours(PackEffects(fighter, effects));
     const auto found = changes.find(outfit);
     if (found == changes.end()) return;
     ApplyFull(found->second, {rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize});
@@ -183,6 +188,7 @@ REX_HOOK_RAW(sub_8230A300)
     const auto read = [base](uint32_t at) { return Read(base, at); };
     constexpr uint32_t kFreedAfter = 11;         // of a block: not 0 when the game gives the memory back as soon as it has copied
     std::array<uint8_t, kFighterFileSize> as_it_was;
+    bool own_belt = false;
     int own_fighter = -1;  // to get his projectiles ready
     uint8_t* put_back = nullptr;
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
@@ -217,6 +223,18 @@ REX_HOOK_RAW(sub_8230A300)
                 Apply({{outfit, worn.colours}}, colours);
                 worn.hidden = !shown;
             }
+            if (fighter == kRyu) {
+                // His pictures may have the belt in a colour of its own; where nobody chose one, it's as black as before.
+                own_belt = worn.colours.contains(kBelt);
+                const auto black = worn.colours.find(kBlack);
+                const size_t at = (size_t(outfit) * kColours + kBlack) * 2;
+                worn.colours.try_emplace(kBelt, black != worn.colours.end() ? black->second : FromGame(uint16_t(colours[at] | colours[at + 1] << 8)));
+                if (outfit < kOutfits) Apply({{outfit, {{kBelt, worn.colours.at(kBelt)}}}}, colours);
+                for (const int flash : {16, 18, 22, 23, 24, 25}) {  // the same for both players, so it can stay
+                    const size_t from = (size_t(flash) * kColours + kBlack) * 2;
+                    Apply({{flash, {{kBelt, FromGame(uint16_t(colours[from] | colours[from + 1] << 8))}}}}, colours);
+                }
+            }
             // The effects are the same rows for both players, so with the same fighter twice one player's mustn't stay in the file.
             const Changes effects = EffectsFor(fighter, worn.other);
             if (!effects.empty()) {
@@ -239,7 +257,8 @@ REX_HOOK_RAW(sub_8230A300)
     if (put_back) std::ranges::copy(as_it_was, put_back);
     if (shared) g_shared.originals.clear();  // they're fresh
     if (shared || kind == kFighterFile) PaintShared(ctx, base);
-    if (own_fighter >= 0) PrepareProjectiles(ctx, base, player, own_fighter < kFighters ? own_fighter : 0);
+    if (own_fighter >= 0) PrepareBelt(base, player, own_belt);
+    if (own_fighter >= 0) PrepareProjectiles(ctx, base, player, own_fighter < kFighters ? own_fighter : 0, base[kOutfitOf + player]);
 }
 
 // (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.
@@ -254,7 +273,11 @@ REX_HOOK_RAW(sub_8222D8E8)
     const std::lock_guard lock(g_mutex);
     Worn& worn = g_worn[player];
     if (worn.fighter != base[kFighterOf + player] || worn.outfit != base[kOutfitOf + player]) return;
-    if (worn.other && !worn.hidden) return;  // theirs are in the set as it came
+    if (worn.other && !worn.hidden) {  // theirs are in the set as it came
+        if (const auto belt = worn.colours.find(kBelt); worn.fighter == kRyu && belt != worn.colours.end())
+            ApplyFull({*belt}, {rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize});
+        return;
+    }
     ApplyFull(worn.colours, {rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize});
     if (!worn.colours.empty() && !std::exchange(worn.painted, true))
         REXLOG_INFO("[colours] player {}: {} colours changed in the full set", player + 1, worn.colours.size());

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <iterator>
 
 namespace sf3tsoereborn::colours {
@@ -9,17 +10,17 @@ namespace sf3tsoereborn::colours {
 std::span<const ProjectileLook> ProjectileLooks()
 {
     static const ProjectileLook kLooks[] = {
-        {"RYU", "HADOKEN", kSharedPictures, 2, 19, 9, 28, 9, 0, 0},
-        {"RYU", "SUPER", kSharedPictures, 2, 20, 56, 63, 58, 4, 0},
-        {"RYU", "ELECTRIC", kSharedPictures, 2, 20, 64, 71, 64, 8, 0},
-        {"AKUMA", "FIRE", kSharedPictures, 14, 21, 30, 49, 30, 3, 0},
-        {"AKUMA", "AIR", 15, 14, 20, 848, 855, 851, 114, 0},
-        {"AKUMA", "SUPER", 15, 14, 20, 862, 877, 870, 105, 0},
-        {"SEAN", "SUPER", kSharedPictures, 12, 20, 79, 90, 79, 53, 0},
-        {"CHUN-LI", "KIKOKEN", 16, 15, 19, 1581, 1598, 1584, 208, 0},
-        {"REMY", "PROJECTILE", 20, 19, 19, 928, 935, 930, 160, 0},
-        {"URIEN", "SPHERE", 14, 13, 52, 1344, 1373, 1360, -1, 52},
-        {"ORO", "ORB", 10, 9, 19, 1288, 1299, 1294, 36, 4},
+        {"RYU", "HADOKEN", kSharedPictures, 2, 19, 9, 28, 9, 0, 34, 1897, 0},
+        {"RYU", "SUPER", kSharedPictures, 2, 20, 56, 63, 58, 4, 122, 3110, 0},
+        {"RYU", "ELECTRIC", kSharedPictures, 2, 20, 64, 71, 64, 8, 37, 1726, 0},
+        {"AKUMA", "FIRE", kSharedPictures, 14, 21, 30, 49, 30, 3, 34, 1897, 0},
+        {"AKUMA", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0},
+        {"AKUMA", "SUPER", 15, 14, 20, 862, 877, 870, 105, 61, 3740, 0},
+        {"SEAN", "SUPER", kSharedPictures, 12, 20, 79, 90, 79, 53, 42, 2394, 0},
+        {"CHUN-LI", "KIKOKEN", 16, 15, 19, 1581, 1598, 1584, 208, 42, 1088, 0},
+        {"REMY", "PROJECTILE", 20, 19, 19, 928, 935, 930, 160, 16, 370, 0},
+        {"URIEN", "SPHERE", 14, 13, 52, 1344, 1373, 1360, -1, 45, 1988, 52},
+        {"ORO", "ORB", 10, 9, 19, 1288, 1299, 1294, 36, 55, 3001, 4},
     };
     return kLooks;
 }
@@ -27,21 +28,21 @@ std::span<const ProjectileLook> ProjectileLooks()
 std::span<const Thrown> AllThrown()
 {
     static const Thrown kThrown[] = {
-        {2, "HADOKEN", {0x00, 0x07, 0x4F, 0x88, 0x96}},
-        {2, "FIRE HADOKEN", {0x4A, 0x75, 0x91, 0x92, 0x97, 0x98, 0x99}},
-        {2, "SUPER HADOKEN", {0x05}},
-        {2, "ELECTRIC HADOKEN", {0x06}},
-        {9, "SUN DISK", {0x1B, 0x25, 0x26, 0x27, 0x28}},
-        {9, "ORB", {0x20}},
-        {11, "HADOKEN", {0x00, 0x07, 0x4F, 0x88, 0x96}},
-        {12, "SUPER FIREBALL", {0x08}},
-        {13, "METAL SPHERE", {0x56, 0x5B, 0x90}},
-        {14, "HADOKEN", {0x00, 0x07, 0x4F, 0x88, 0x96}},
-        {14, "FIRE HADOKEN", {0x4A, 0x75, 0x91, 0x92, 0x97, 0x98, 0x99}},
-        {14, "AIR HADOKEN", {0x7A, 0x94}},
-        {14, "SUPER HADOKEN", {0x6B, 0x93, 0x7F, 0x95}},
-        {15, "KIKOKEN", {0xB3, 0xB8}},
-        {19, "PROJECTILE", {0x9E, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8}},
+        {2, "HADOKEN", 0, {0x00, 0x07, 0x4F, 0x88, 0x96}},
+        {2, "FIRE HADOKEN", 3, {0x4A, 0x75, 0x91, 0x92, 0x97, 0x98, 0x99}},
+        {2, "SUPER HADOKEN", 1, {0x05}},
+        {2, "ELECTRIC HADOKEN", 2, {0x06}},
+        {9, "SUN DISK", -1, {0x1B, 0x25, 0x26, 0x27, 0x28}},
+        {9, "ORB", 10, {0x20}},
+        {11, "HADOKEN", 0, {0x00, 0x07, 0x4F, 0x88, 0x96}},
+        {12, "SUPER FIREBALL", 6, {0x08}},
+        {13, "METAL SPHERE", 9, {0x56, 0x5B, 0x90}},
+        {14, "HADOKEN", 0, {0x00, 0x07, 0x4F, 0x88, 0x96}},
+        {14, "FIRE HADOKEN", 3, {0x4A, 0x75, 0x91, 0x92, 0x97, 0x98, 0x99}},
+        {14, "AIR HADOKEN", 4, {0x7A, 0x94}},
+        {14, "SUPER HADOKEN", 5, {0x6B, 0x93, 0x7F, 0x95}},
+        {15, "KIKOKEN", 7, {0xB3, 0xB8}},
+        {19, "PROJECTILE", 8, {0x9E, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8}},
     };
     return kThrown;
 }
@@ -53,11 +54,38 @@ int ThrownBy(int fighter, std::string_view name)
     return found == all.end() ? -1 : int(found - all.begin());
 }
 
-std::string SwapsToText(const Swaps& swaps)
+int FittingSize(int thrown, int look)
+{
+    constexpr int kDiskTall = 21, kDiskDots = 394;  // the one that isn't a look itself
+    const int own = AllThrown()[size_t(thrown)].looks;
+    const ProjectileLook& to = ProjectileLooks()[size_t(look)];
+    const double tall = own < 0 ? kDiskTall : ProjectileLooks()[size_t(own)].tall, dots = own < 0 ? kDiskDots : ProjectileLooks()[size_t(own)].dots;
+    // Half by how tall they are, half by how much there is to see.
+    const double fits = std::sqrt(tall / to.tall * std::sqrt(dots / to.dots));
+    return std::clamp(int(fits * 100 / kSizeStep + 0.05) * kSizeStep, kSmallest, 100);
+}
+
+int SizeOf(const std::map<int, int>& sizes, int thrown, int look)
+{
+    const auto found = sizes.find(SwapRow(thrown, look));
+    return found == sizes.end() ? FittingSize(thrown, look) : found->second;
+}
+
+Changes OwnLookColours(const Swaps& swaps)
+{
+    Changes out;
+    for (const auto& [thrown, look] : swaps.looks)
+        if (AllThrown()[size_t(thrown)].looks == look)
+            if (const auto found = swaps.colours.find(SwapRow(thrown, look)); found != swaps.colours.end()) out[ProjectileLooks()[size_t(look)].row] = found->second;
+    return out;
+}
+
+static std::string OneToText(const Swaps& swaps)
 {
     std::string text;
     for (const auto& [thrown, look] : swaps.looks)
         text += std::string(AllThrown()[size_t(thrown)].name) + " = " + ProjectileLooks()[size_t(look)].FullName() + "\n";
+    for (const auto& [row, size] : swaps.sizes) text += "size " + std::to_string(row) + " = " + std::to_string(size) + "\n";
     for (const auto& [row, colours] : swaps.colours)
         for (const auto& [number, c] : colours)
             text += "colour " + std::to_string(row) + " " + std::to_string(number) + " = " + std::to_string(c.red) + " " +
@@ -65,15 +93,51 @@ std::string SwapsToText(const Swaps& swaps)
     return text;
 }
 
-std::optional<Swaps> SwapsFromText(std::string_view text, int fighter, std::string* problem)
+std::string SwapsToText(const ButtonSwaps& swaps)
 {
-    Swaps swaps;
+    std::string text;
+    for (size_t i = 0; i < swaps.size(); ++i)
+        if (const std::string one = OneToText(swaps[i]); !one.empty()) text += "outfit " + std::to_string(i) + "\n" + one;
+    return text;
+}
+
+std::optional<ButtonSwaps> SwapsFromText(std::string_view text, int fighter, std::string* problem)
+{
+    ButtonSwaps all;
+    Swaps swaps;       // of the button that's being read
+    int button = -1;   // -1: from before the buttons had their own; it's for all of them
+    const auto keep = [&] {
+        if (button >= 0) all[size_t(button)] = swaps;
+        else all.fill(swaps);
+        swaps = {};
+    };
     const auto thrown_all = AllThrown();
     const auto looks = ProjectileLooks();
     const auto read = [&](std::string_view line) {
+        if (line.starts_with("outfit ")) {
+            if (line.size() != 8 || line[7] < '0' || line[7] >= '0' + kButtons) return false;
+            keep();
+            button = line[7] - '0';
+            return true;
+        }
         const size_t equals = line.find(" = ");
         if (equals == std::string_view::npos) return false;
         const std::string_view name = line.substr(0, equals), value = line.substr(equals + 3);
+        const auto known = [&](int row) {
+            const int thrown = (row - kFirstSwap) / 20, look = (row - kFirstSwap) % 20;
+            return row >= kFirstSwap && thrown < int(thrown_all.size()) && thrown_all[size_t(thrown)].fighter == fighter && look < int(looks.size());
+        };
+        if (name.starts_with("size ")) {
+            int row = 0, size = 0;
+            const std::string_view which = name.substr(5);
+            const auto first = std::from_chars(which.data(), which.data() + which.size(), row);
+            const auto second = std::from_chars(value.data(), value.data() + value.size(), size);
+            if (first.ec != std::errc() || first.ptr != which.data() + which.size() || second.ec != std::errc() || second.ptr != value.data() + value.size() ||
+                !known(row) || size < kSmallest || size > kBiggest)
+                return false;
+            swaps.sizes[row] = size;
+            return true;
+        }
         if (!name.starts_with("colour ")) {
             const int thrown = ThrownBy(fighter, name);
             const auto look = std::ranges::find_if(looks, [&](const ProjectileLook& each) { return each.FullName() == value; });
@@ -91,9 +155,7 @@ std::optional<Swaps> SwapsFromText(std::string_view text, int fighter, std::stri
             part.remove_prefix(size_t(end - part.data()));
         }
         const auto [row, number, red, green, blue] = numbers;
-        const int thrown = (row - kFirstSwap) / 20, look = (row - kFirstSwap) % 20;
-        const bool known = row >= kFirstSwap && thrown < int(thrown_all.size()) && thrown_all[size_t(thrown)].fighter == fighter && look < int(looks.size());
-        if (!parts[0].empty() || !parts[1].empty() || !known || number < 1 || number >= kColours ||
+        if (!parts[0].empty() || !parts[1].empty() || !known(row) || number < 1 || number >= kColours ||
             std::min({red, green, blue}) < 0 || std::max({red, green, blue}) > 31)
             return false;
         swaps.colours[row][number] = {uint8_t(red), uint8_t(green), uint8_t(blue)};
@@ -109,7 +171,8 @@ std::optional<Swaps> SwapsFromText(std::string_view text, int fighter, std::stri
         if (problem) *problem = "line " + std::to_string(number);
         return std::nullopt;
     }
-    return swaps;
+    keep();
+    return all;
 }
 
 }  // namespace sf3tsoereborn::colours

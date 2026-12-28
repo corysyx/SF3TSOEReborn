@@ -116,7 +116,22 @@ with its own colours for each pair. **Tested with a stand-in for the game; not y
 - The game has the pictures of the two fighters only. `0x83376200` says which files are there (12 bytes each: there, the squares, the pictures; the
   files are listed at `0x820D7038`, 20 bytes each). A file that isn't there is read by us and lent for the same moment.
 - The colours go in rows 462 to 490 of the table, which `default.bin` leaves black.
-- Online only the player's own fighter gets them, on that player's screen.
+- Online only the player's own fighter gets them, on that player's screen. A projectile that looks like itself but has other colours is still
+  sent to the other player, as before (`OwnLookColours`).
+- **By button**: `outfit N` in the file starts what belongs to that button. Lines before the first one, from older builds, are for all of them.
+- **Size**: `+0x24E` = 1 and `+0x250`, `+0x252` (63 is the size of the picture) make the game draw an object smaller, around its own point. `FittingSize`
+  has the size that fits the projectile it stands in for, from how tall the pictures are and how many dots they have.
+- **Throw it** (`throws.h`): the poses are from the game's own moves.
+
+**Ryu's belt** has the same black (colour 1) as his hair and outlines. `WithOwnBelt` makes his pictures again with colour 42, which they don't use, for the belt: the
+black dots nearer to the belt's lighter ones than to the hair's, and black patches in the middle of the suit. The hook puts that copy where the game looks for his
+pictures (file 3) as long as a Ryu in the fight has a colour for it. Checked on all 939 pictures: nothing else in them changes.
+
+**Two tones**: a colour for the light shades and one for the shadows. **Ready-made suits** (`gis.h`) and copying between Ryu, Ken, Sean and Akuma change colours
+2 to 15 and 18 to 31 only, the same clothes on all four; 34 to 47 are the skin.
+
+- Akuma's pillars of flame (1112 to 1155) are drawn with file row 19 (record 222), not 20.
+- The first byte of a square says how much of it is used: bits 5 to 7 the width and 2 to 4 the height, in eights. Turned pieces are turned within that.
 
 **Hit sparks** have their colours in the program, at `0x820FF1C8` (player 1, orange) and `0x820FF248` (player 2, green), 64 each, big
 end first. `0x8230A170` puts them in rows 7 and 15 of the table for player 1, 23 and 31 for player 2. **Hooked.** Colours 1 to 8 are a hit, 16 to 23 a

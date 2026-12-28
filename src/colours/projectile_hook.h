@@ -6,7 +6,10 @@ struct PPCContext;
 
 namespace sf3tsoereborn::colours {
 
-// As a fighter's colours load (colour_hook.cpp): gets ready what this player's projectiles look like. `fighter` 0: as normal.
-void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter);
+// Both as a fighter's colours load (colour_hook.cpp).
+// Whether this player is a Ryu whose belt has a colour of its own (WithOwnBelt). The pictures are the same ones for both players.
+void PrepareBelt(uint8_t* base, int player, bool own);
+// What this player's projectiles look like. `fighter` 0: as normal.
+void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter, int outfit);
 
 }  // namespace sf3tsoereborn::colours

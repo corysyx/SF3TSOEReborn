@@ -5,6 +5,7 @@
 
 #include "colours/colour_editor.h"
 #include "colours/effects.h"
+#include "colours/gis.h"
 #include "colours/life_bars.h"
 #include "colours/menu_row.h"
 #include "colours/tints.h"
@@ -42,11 +43,54 @@ int main()
     Editor e(2);
     e.Loaded(Files());
     const auto press = [&](uint32_t b, uint32_t held = 0) { return e.Press(b, b | held); };
-    CHECK(!e.HasOwn());
-    press(P::kRight);
-    CHECK(e.HasOwn() && e.Own()[5] == (Colour{1, 2, 3}));
-    press(P::kLeft);
+    // A fighter, then his list: right and left go through the buttons.
+    CHECK(!e.HasOwn() && !e.OnList());
     press(P::kA);
+    CHECK(e.OnList() && e.Button() == 0 && e.Order() == (std::vector<int>{0, 7}));
+    press(P::kRight);
+    CHECK(e.Button() == 1 && e.HasOwn() && e.Own()[5] == (Colour{1, 2, 3}));
+    press(P::kLeft);
+    // The easy screen: a part, and its colour, which shows right away.
+    press(P::kA);
+    CHECK(e.On() == Editor::Screen::kPieces && e.Pieces().size() == 8 && e.Pieces()[0].name == "WHOLE SUIT");
+    CHECK(std::ranges::count(e.Pieces()[3].colours, kBelt) == 0 && e.Pieces()[4].colours[0] == kBlack && e.Pieces()[5].colours[0] == kBelt);
+    CHECK(press(P::kRT) == Editor::Wish::kNothing && !e.OnShadow());  // no shadows without a colour
+    press(P::kRight);
+    CHECK(e.PieceTones() == (Editor::Tones{12, 12}) && e.Own()[2].red > e.Own()[2].green && e.Own()[20].red > e.Own()[20].green && e.Own()[34] == e.Original()[34]);
+    CHECK(e.Own()[16] == e.Original()[16]);
+    press(P::kRT);
+    for (int i = 0; i < 8; ++i) press(P::kRight);
+    CHECK(e.OnShadow() && e.PieceTones() == (Editor::Tones{12, 20}) && e.Own()[15].blue > e.Own()[15].red && e.Own()[2].red > e.Own()[2].blue);
+    press(P::kRB), press(P::kLB);  // back on it, both tones are found again
+    CHECK(e.PieceTones() == (Editor::Tones{12, 20}) && !e.OnShadow() && e.ChartColumn() == 1);
+    press(P::kLeft);
+    CHECK(e.PieceTones() == (Editor::Tones{-1, -1}) && !e.Unsaved());
+    // His hair and his belt share their black in the game. Coloured hair leaves the belt black.
+    for (int i = 0; i < 4; ++i) press(P::kRB);
+    press(P::kRight);
+    CHECK(press(P::kA) == Editor::Wish::kSave && e.AllChanges().at(0).contains(kBlack) && e.AllChanges().at(0).at(kBelt) == e.Original()[kBelt]);
+    e.Saved(true);
+    CHECK(e.On() == Editor::Screen::kPick && e.OnList() && e.HasOwn());
+    // Copied to another button, and put back
+    press(P::kBack);
+    CHECK(e.HasCopy());
+    press(P::kRight), press(P::kRight);
+    CHECK(press(P::kStart) == Editor::Wish::kSaveLook && e.AllChanges().at(2) == e.AllChanges().at(0));
+    press(P::kLeft), press(P::kLeft);
+    press(P::kA), press(P::kX);
+    CHECK(!e.HasOwn() || e.Own() == e.Original());
+    press(P::kA);
+    e.Saved(true);
+    CHECK(!e.AllChanges().contains(0));
+    // A ready-made suit leaves his skin alone.
+    press(P::kY);
+    CHECK(e.On() == Editor::Screen::kGi && e.Own()[2] != e.Original()[2] && e.Own()[34] == e.Original()[34] && e.Own()[17] == e.Original()[17]);
+    press(P::kLeft);
+    CHECK(e.GiAt() == int(std::size(kGis)) - 1);
+    press(P::kB);
+    CHECK(e.On() == Editor::Screen::kPick && !e.Unsaved());
+    // Every single shade, from the first part
+    press(P::kA), press(P::kY);
     CHECK(e.On() == Editor::Screen::kBoxes && e.Selected().first == 2 && e.Selected().last == 15);
     // A tint changes the whole part, keeps light and dark in order, and one undo takes all of it back.
     press(P::kA);
@@ -97,14 +141,26 @@ int main()
     CHECK(e.Own()[3] == e.Original()[3]);
     // Leaving asks; Save keeps only what's different, and leaves the other buttons' colours.
     press(P::kB);
+    CHECK(e.On() == Editor::Screen::kPieces);
+    press(P::kB);
     CHECK(e.On() == Editor::Screen::kLeave);
     press(P::kB);
-    CHECK(e.On() == Editor::Screen::kBoxes);
+    CHECK(e.On() == Editor::Screen::kPieces);
     press(P::kB);
     CHECK(press(P::kA) == Editor::Wish::kSave);
     CHECK(e.AllChanges().at(0).size() == 1 && e.AllChanges().at(1).size() == 1);
     e.Saved(true);
     CHECK(e.On() == Editor::Screen::kPick && e.HasOwn() && !e.Unsaved());
+    // The suit goes over to Ken, and nothing else of Ryu's.
+    press(P::kBack), press(P::kB);
+    while (e.Fighter() != 11) CHECK(press(P::kDown) == Editor::Wish::kLoad);
+    e.Loaded(Files());
+    press(P::kA);
+    CHECK(e.HasCopy() && press(P::kStart) == Editor::Wish::kSaveLook);
+    for (const auto& [number, colour] : e.AllChanges().at(0)) CHECK((number >= 2 && number <= 15) || (number >= 18 && number <= 31));
+    press(P::kB);
+    while (e.Fighter() != 2) press(P::kUp);
+    e.Loaded(Files());
     CHECK(press(P::kDown) == Editor::Wish::kLoad && e.Fighter() == 3);
     CHECK(press(P::kB) == Editor::Wish::kClose);
 
@@ -125,6 +181,10 @@ int main()
     CHECK(Tinted({31, 0, 0}, 48).red == Tinted({31, 0, 0}, 48).green && TintName(48) == "WHITE");
     CHECK(Brightness(Tinted({31, 31, 31}, 58)) < 14 && TintName(58) == "BLACK");
 
+    // A black part can still be given any colour.
+    const Colour black[] = {{0, 0, 0}, {6, 6, 6}, {8, 8, 8}};
+    CHECK(TintedPart(black, 12, false)[0].red > 8 && TintedPart(black, 12, false)[2].red > TintedPart(black, 12, false)[0].red);
+
     // Effects come after the buttons, start on the part that shows, and stay white in the middle.
     Editor h(2);
     FighterFiles files = Files();
@@ -134,9 +194,12 @@ int main()
     files.looks.back().stands = false;
     files.looks.back().glows = true;
     h.Loaded(files);
-    h.Press(P::kLeft, 0);
+    h.Press(P::kA, 0);
+    h.Press(P::kUp, 0);
     CHECK(h.Row() == 20 && h.Current().IsEffect() && h.HasOwn() && h.Own()[5] == (Colour{1, 2, 3}));
     h.Press(P::kA, 0);
+    CHECK(h.Pieces()[0].name == "EVERYTHING");
+    h.Press(P::kY, 0);
     CHECK(h.Selected().first <= 40 && h.Selected().last >= 40);
     CHECK(Tinted({31, 31, 31}, 24, true) == (Colour{31, 31, 31}) && Tinted({31, 31, 31}, 24) != (Colour{31, 31, 31}));
     h.Press(P::kB, 0);
@@ -152,10 +215,12 @@ int main()
     shares.looks.push_back({20, "", "HIGH", shares.looks.back().original, high, false, true, {}, -1, true});
     Editor two_effects(2);
     two_effects.Loaded(shares);
-    two_effects.Press(P::kLeft, 0);
-    two_effects.Press(P::kLeft, 0);
+    two_effects.Press(P::kA, 0);
+    two_effects.Press(P::kUp, 0);
+    two_effects.Press(P::kUp, 0);
     CHECK(two_effects.Current().what == "LOW" && two_effects.Parts().size() == 1 && two_effects.Parts()[0].first == 3 && two_effects.Parts()[0].last == 9);
     two_effects.Press(P::kA, 0);
+    two_effects.Press(P::kY, 0);
     two_effects.Press(P::kRT, 0);
     for (int i = 0; i < 50; ++i) two_effects.Press(P::kRight, 0), CHECK(two_effects.Box() >= 3 && two_effects.Box() <= 9);
     two_effects.Press(P::kRT, 0);
@@ -188,6 +253,8 @@ int main()
     Editor f(3);
     f.Loaded(Files());
     f.Press(P::kA, 0);
+    f.Press(P::kA, 0);
+    f.Press(P::kY, 0);
     f.Press(P::kRT, 0);
     for (int i = 0; i < 4000; ++i) {
         f.Press(1u << (i * 7 % 13 % 4), 0);

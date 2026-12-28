@@ -59,7 +59,7 @@ inline std::vector<Effect> AllEffects()
         {14, 21, "FIRE HADOKEN", {{kProjectiles, 30}}},
         {14, 20, "AIR HADOKEN", {{kOwn, 850}, {kOwn, 851}}},
         {14, 20, "SUPER HADOKEN", {{kOwn, 870}, {kOwn, 888}}},
-        {14, 20, "FLAMES", {{kOwn, 1115}}},
+        {14, 19, "FLAMES", {{kOwn, 1115}, {kOwn, 1140}}},
         {14, 20, "DEMON LIGHT", {{kOwn, 1106}}},
         {15, 19, "KIKOKEN", {{kOwn, 1584}, {kOwn, 1594}}},
         {15, 19, "SUPER KIKOKEN", {{kOwn, 1554}}},

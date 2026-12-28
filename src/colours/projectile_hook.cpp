@@ -35,7 +35,8 @@ namespace {
 
 // Of any object of the fight
 constexpr uint32_t kDrawn = 0x01, kType = 0x08, kGroupRow = 0x20A, kAnimation = 0x208, kStep = 0x204, kStepSize = 0x20C, kPicture = 0x21A,
-                   kOwnRow = 0x23A, kRow = 0x23E, kFlashRow = 0x346, kOtherRow = 0x348;
+                   kOwnRow = 0x23A, kRow = 0x23E, kFlashRow = 0x346, kOtherRow = 0x348, kSized = 0x24E, kWide = 0x250, kHigh = 0x252;
+constexpr int kWhole = 64;                                                            // kWide and kHigh, one less: as big as the picture
 constexpr int kProjectile = 13;                                                     // kType
 constexpr uint32_t kRecord = 0x330, kPlayer = 0x396, kFighter = 0x398;              // of a projectile
 
@@ -55,10 +56,29 @@ uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)
 void PutHalf(uint8_t* base, uint32_t at, uint32_t value) { base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value); }
 void PutWord(uint8_t* base, uint32_t at, uint32_t value) { PutHalf(base, at, value >> 16), PutHalf(base, at + 2, value); }
 
-struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row; };  // `row`: what to draw with
+struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row, size; };  // `row`: what to draw with; `size` in percent
 struct Ready { int fighter = 0; std::vector<Swapped> swaps; };
 std::array<Ready, 2> g_ready;            // only the game's own thread uses these
 std::map<int, uint32_t> g_pictures;      // files that we've read ourselves, by number: where they are
+
+constexpr int kRyuPictures = 3;
+std::array<bool, 2> g_belt{};
+uint32_t g_ryu = 0;           // his pictures with a belt of its own
+uint32_t g_ryu_as_loaded = 0;  // and the game's, while ours are in their place
+
+// Ours take the place of the game's as soon as those are there, and only the pointers change: the game keeps and frees its own.
+void KeepBelt(uint8_t* base)
+{
+    const uint32_t loaded = kLoaded + kLoadedSize * uint32_t(kRyuPictures), now = Word(base, loaded + 8);
+    if (!g_ryu || !base[loaded]) return;
+    const uint32_t squares = Word(base, kFiles + kFileSize * uint32_t(kRyuPictures) + 12);
+    const bool ours = now == g_ryu, wanted = g_belt[0] || g_belt[1];
+    if (ours == wanted) return;
+    if (wanted) g_ryu_as_loaded = now;
+    const uint32_t to = wanted ? g_ryu : g_ryu_as_loaded;
+    PutWord(base, loaded + 4, to + squares);
+    PutWord(base, loaded + 8, to);
+}
 
 std::vector<uint8_t> ReadGameFile(const std::string& name)
 {
@@ -111,7 +131,7 @@ std::optional<uint32_t> EndPicture(const uint8_t* base, uint32_t animation, uint
     return picture;
 }
 
-struct Drawing { uint32_t picture; int row; int file; };
+struct Drawing { uint32_t picture; int row, file, size; };
 
 std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
 {
@@ -126,25 +146,36 @@ std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
     const uint32_t animation = Half(base, object + kAnimation);
     if (animation == flies) {
         const uint32_t count = uint32_t(look.last - look.first + 1), first = Half(base, kFiles + kFileSize * uint32_t(look.file));
-        return Drawing{first + uint32_t(look.first) + Half(base, kFrames) / 2u % count, swap->row - look.above, look.file};
+        return Drawing{first + uint32_t(look.first) + Half(base, kFrames) / 2u % count, swap->row - look.above, look.file, swap->size};
     }
     if (look.record < 0) return {};
     for (uint32_t i = 9; i <= 12; ++i) {
         if (base[record + i] != animation) continue;
         const uint32_t size = Half(base, object + kStepSize), step = size ? uint32_t(std::max<int>(int16_t(Half(base, object + kStep)), 0)) / size : 0;
         if (const auto picture = EndPicture(base, base[kRecords + kRecordSize * uint32_t(look.record) + i], step))
-            return Drawing{*picture, swap->row - look.above, look.file};
+            return Drawing{*picture, swap->row - look.above, look.file, swap->size};
     }
     return {};
 }
 
 }  // namespace
 
-void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter)
+void PrepareBelt(uint8_t* base, int player, bool own)
+{
+    g_belt[size_t(player)] = own;
+    if (!own || g_ryu) return;
+    const auto file = RyuWithOwnBelt();
+    if (file.size() <= Word(base, kFiles + kFileSize * uint32_t(kRyuPictures) + 8)) return;  // it couldn't be made
+    g_ryu = rex::system::kernel_state()->memory()->SystemHeapAlloc(uint32_t(file.size()), 0x1000);
+    if (g_ryu) std::memcpy(rex::memory::GuestPtr<uint8_t*>(base, g_ryu), file.data(), file.size());
+    REXLOG_INFO("[colours] Ryu's belt has its own colour{}", g_ryu ? "" : ", but there's no memory for it");
+}
+
+void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter, int outfit)
 {
     Ready& ready = g_ready[size_t(player)];
     ready = {fighter, {}};
-    const Swaps swaps = fighter > 0 ? LoadSwaps(fighter) : Swaps{};
+    const Swaps swaps = fighter > 0 && outfit >= 0 && outfit < kButtons ? LoadSwaps(fighter)[size_t(outfit)] : Swaps{};
     for (const auto& [thrown, which] : swaps.looks) {
         const ProjectileLook& look = ProjectileLooks()[size_t(which)];
         if (int(ready.swaps.size()) == kMostThrown) break;
@@ -161,8 +192,9 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter)
         const auto changes = swaps.colours.find(SwapRow(thrown, which));
         for (int i = 0; i < kRowsEach; ++i)
             PaintRow(ctx, base, first + i, file, from + i - (shared ? kFirstShared : 0), from + i == look.row && changes != swaps.colours.end() ? &changes->second : nullptr);
-        ready.swaps.push_back({&AllThrown()[size_t(thrown)], &look, first});
-        REXLOG_INFO("[projectiles] player {}: {} looks like {}", player + 1, AllThrown()[size_t(thrown)].name, look.FullName());
+        ready.swaps.push_back({&AllThrown()[size_t(thrown)], &look, first, SizeOf(swaps.sizes, thrown, which)});
+        REXLOG_INFO("[projectiles] player {}: {} looks like {}, {}%", player + 1, AllThrown()[size_t(thrown)].name, look.FullName(),
+                    ready.swaps.back().size);
     }
 }
 
@@ -173,6 +205,7 @@ REX_HOOK_RAW(sub_822EF440)
 {
     using namespace sf3tsoereborn::colours;
     const uint32_t object = ctx.r3.u32;
+    KeepBelt(base);
     const auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
     if (!as) return __imp__sub_822EF440(ctx, base);
 
@@ -195,7 +228,21 @@ REX_HOOK_RAW(sub_822EF440)
     PutHalf(base, object + kRow, ours);
     PutHalf(base, object + kFlashRow, 0);
     PutHalf(base, object + kOtherRow, 0);
+    // The game's own way to draw something smaller. It shrinks towards the point that the projectile is at, which is in the middle of
+    // these pictures.
+    constexpr uint32_t kChanged[] = {kSized, kWide, kHigh};
+    std::array<uint16_t, std::size(kChanged)> before;
+    for (size_t i = 0; i < before.size(); ++i) before[i] = Half(base, object + kChanged[i]);
+    if (as->size != 100) {
+        const bool sized = Half(base, object + kSized) != 0;
+        for (const uint32_t at : {kWide, kHigh}) {
+            const int now = sized ? int16_t(Half(base, object + at)) + 1 : kWhole;
+            PutHalf(base, object + at, uint32_t(std::max(now * as->size / 100 - 1, 0)));
+        }
+        PutHalf(base, object + kSized, 1);
+    }
     __imp__sub_822EF440(ctx, base);
+    for (size_t i = 0; i < before.size(); ++i) PutHalf(base, object + kChanged[i], before[i]);
     // All as if the game had drawn its own, also what drawing leaves behind.
     PutHalf(base, object + kPicture, picture);
     PutHalf(base, object + kRow, row);

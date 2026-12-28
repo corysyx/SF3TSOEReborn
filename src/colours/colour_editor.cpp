@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "colours/fighters.h"
+#include "colours/gis.h"
 #include "colours/tints.h"
 
 namespace sf3tsoereborn::colours {
@@ -91,7 +92,28 @@ void Editor::Loaded(FighterFiles files)
 {
     files_ = std::move(files);
     if (files_.looks.empty()) files_.looks.emplace_back();
-    if (look_ >= int(files_.looks.size()) || look_ >= int(kPicked.size())) look_ = 0;  // every fighter has other effects
+    PickButton(0);
+}
+
+// The list for one of the buttons: his colours with it, his projectiles as it makes them, and what's the same for all.
+void Editor::PickButton(int button)
+{
+    button_ = button;
+    order_.clear();
+    const bool fighter = fighter_ < kFighters;
+    for (const int kind : {0, 1, 2}) {
+        for (int i = 0; i < int(files_.looks.size()); ++i) {
+            Look& look = files_.looks[size_t(i)];
+            if ((look.thrown >= 0 ? 1 : look.IsEffect() || !fighter ? 2 : 0) != kind || (kind == 0 && look.row != button)) continue;
+            if (kind == 1) {
+                const auto found = Swapped().looks.find(look.thrown);
+                MakeLike(look, found == Swapped().looks.end() ? -1 : found->second, files_.choices);
+            }
+            order_.push_back(i);
+        }
+    }
+    if (order_.empty()) order_.push_back(0);
+    look_ = order_[0];
     TakeLook();
 }
 
@@ -112,16 +134,167 @@ void Editor::TakeLook()
         while (!look.Has(part.last)) --part.last;
     }
     own_ = Original();
-    if (const auto found = files_.changes.find(Row()); found != files_.changes.end())
+    if (const auto found = ChangesOf(Row()).find(Row()); found != ChangesOf(Row()).end())
         for (const auto& [number, colour] : found->second) own_[size_t(number)] = colour;
     saved_ = own_;
     before_.clear();
+    FindPieces();
+}
+
+void Editor::FindPieces()
+{
+    pieces_.clear();
+    const Look& look = Current();
+    const auto add = [&](std::string name, std::initializer_list<Part> ranges) {
+        Piece piece{std::move(name), {}};
+        for (const Part& range : ranges)
+            for (int i = range.first; i <= range.last; ++i)
+                if (look.Has(i)) piece.colours.push_back(i);
+        if (!piece.colours.empty()) pieces_.push_back(std::move(piece));
+    };
+    if (!look.IsEffect() && WearsGi(fighter_)) {  // these four have the same drawings under their clothes
+        add("WHOLE SUIT", {{2, 15}, {18, 31}});
+        add("TOP", {{2, 15}});
+        add("TROUSERS", {{18, 31}});
+        add("SKIN", {{34, 47}});
+        if (fighter_ == 2) {
+            std::erase(pieces_.back().colours, kBelt);
+            add("HAIR", {{kBlack, kBlack}, {48, 51}});
+            add("BELT", {{kBelt, kBelt}, {52, 53}});
+            add("GLOVES", {{54, 60}});
+            add("HEADBAND", {{61, 63}});
+        } else if (fighter_ == 11) {
+            add("HAIR", {{48, 51}});
+            add("BELT", {{kBlack, kBlack}, {52, 53}});
+            add("GLOVES", {{54, 63}});
+        } else if (fighter_ == 12) {
+            add("HAIR AND BELT", {{kBlack, kBlack}, {48, 53}});
+            add("GLOVES", {{54, 63}});
+        } else {
+            add("HAIR", {{48, 51}});
+            add("GLOVES AND BELT", {{52, 63}});
+        }
+        return;
+    }
+    const bool named = std::ranges::any_of(parts_, [](const Part& part) { return *part.name; });
+    if (look.IsEffect() || (fighter_ >= kFighters && !named)) add("EVERYTHING", {{1, kColours - 1}});
+    if (parts_.size() > 1)
+        for (size_t i = 0; i < parts_.size(); ++i) add(*parts_[i].name ? parts_[i].name : "PART " + std::to_string(i + 1), {parts_[i]});
+    if (pieces_.empty()) add("EVERYTHING", {{1, kColours - 1}});
+}
+
+Editor::Tones Editor::TonesOf(const Piece& piece) const
+{
+    std::vector<Colour> now, original;
+    for (const int i : piece.colours) now.push_back(own_[size_t(i)]), original.push_back(Original()[size_t(i)]);
+    if (now == original) return {-1, -1};
+    for (int tint = 0; tint < kTints; ++tint)
+        if (TintedPart(original, tint, Current().glows) == now) return {tint, tint};
+    for (int light = 0; light < kTints; ++light)
+        for (int shadow = 0; shadow < kTints; ++shadow)
+            if (TwoTone(original, light, shadow, Current().glows) == now) return {light, shadow};
+    return {-2, -2};
+}
+
+void Editor::PickPiece(int piece)
+{
+    piece_ = piece;
+    piece_from_ = -1;
+    on_shadow_ = false;
+    tones_ = TonesOf(pieces_[size_t(piece)]);
+    column_ = tones_.light < 0 ? 0 : tones_.light % kTintColumns + 1;
+    line_ = tones_.light < 0 ? 1 : tones_.light / kTintColumns;
+}
+
+bool Editor::CanWearGi() const { return WearsGi(fighter_) && !Current().IsEffect(); }
+
+bool Editor::HasCopy() const { return copy_ && (copy_->fighter == fighter_ || (WearsGi(copy_->fighter) && WearsGi(fighter_))); }
+
+// Each one shows on him right away.
+Editor::Wish Editor::PressGi(uint32_t buttons)
+{
+    const int count = int(std::size(kGis));
+    if (buttons & Presses::kLeft) gi_ = (gi_ + count - 1) % count;
+    if (buttons & Presses::kRight) gi_ = (gi_ + 1) % count;
+    if (buttons & Presses::kUp) gi_ = (gi_ + count - kGiColumns) % count;
+    if (buttons & Presses::kDown) gi_ = (gi_ + kGiColumns) % count;
+    own_ = InGi(Original(), saved_, kGis[size_t(gi_)]);
+    if (buttons & Presses::kB) {
+        TakeLook();
+        screen_ = Screen::kPick;
+    } else if (buttons & Presses::kA) {
+        asked_from_ = Screen::kGi;
+        leave_after_save_ = true;
+        return Save();
+    }
+    return Wish::kNothing;
+}
+
+// Everything at once: which part, and its colour, which shows right away.
+Editor::Wish Editor::PressPieces(uint32_t buttons)
+{
+    const int count = int(pieces_.size());
+    if (buttons & (Presses::kLB | Presses::kRB)) {
+        PickPiece((piece_ + (buttons & Presses::kRB ? 1 : count - 1)) % count);
+        return Wish::kNothing;
+    }
+    if (buttons & (Presses::kLT | Presses::kRT)) {  // the same chart, for the shadows only
+        if (tones_.light < 0) {
+            notice_ = "PICK A COLOUR FIRST";
+            return Wish::kNothing;
+        }
+        on_shadow_ = !on_shadow_;
+        const int tint = on_shadow_ ? tones_.shadow : tones_.light;
+        column_ = tint % kTintColumns + 1, line_ = tint / kTintColumns;
+        return Wish::kNothing;
+    }
+    if (buttons & kDirections) {
+        constexpr int kWide = kTintColumns + 1;
+        if (buttons & Presses::kLeft) column_ = (column_ + kWide - 1) % kWide;
+        if (buttons & Presses::kRight) column_ = (column_ + 1) % kWide;
+        if (column_ > 0 && (buttons & Presses::kUp)) line_ = (line_ + kTintRows - 1) % kTintRows;
+        if (column_ > 0 && (buttons & Presses::kDown)) line_ = (line_ + 1) % kTintRows;
+        const int tint = line_ * kTintColumns + column_ - 1;
+        if (column_ == 0) tones_ = on_shadow_ ? Tones{tones_.light, tones_.light} : Tones{-1, -1};  // for the shadows: as the rest
+        else if (on_shadow_) tones_.shadow = tint;
+        else tones_ = {tint, tones_.light >= 0 && tones_.shadow != tones_.light ? tones_.shadow : tint};
+        const Piece& piece = pieces_[size_t(piece_)];
+        std::vector<Colour> shades;  // always from the original ones, so that trying many colours loses nothing
+        for (const int i : piece.colours) shades.push_back(Original()[size_t(i)]);
+        if (tones_.light >= 0) shades = TwoTone(shades, tones_.light, tones_.shadow, Current().glows);
+        for (size_t i = 0; i < shades.size(); ++i) own_[size_t(piece.colours[i])] = shades[i];
+        piece_from_ = -100;  // no more blinking
+    }
+    if (buttons & Presses::kX) {
+        own_ = Original();
+        PickPiece(piece_);
+        notice_ = "ORIGINAL COLOURS BACK";
+    } else if (buttons & Presses::kY) {
+        screen_ = Screen::kBoxes;
+        box_ = pieces_[size_t(piece_)].colours[0];
+        if (!Current().stands && Drawing()) {  // the first part that the picture shows
+            const auto& dots = Drawing()->dots;
+            const auto shown = std::ranges::find_if(pieces_[size_t(piece_)].colours, [&](int i) { return dots[size_t(i)] > 0; });
+            if (shown != pieces_[size_t(piece_)].colours.end()) box_ = *shown;
+        }
+        whole_part_ = true;
+        before_.clear();
+    } else if (buttons & (Presses::kA | Presses::kStart)) {
+        asked_from_ = Screen::kPieces;
+        leave_after_save_ = true;
+        return Save();
+    } else if (buttons & Presses::kB) {
+        screen_ = Unsaved() ? Screen::kLeave : Screen::kPick;
+        asked_from_ = Screen::kPieces;
+        leaving_ = 0;
+    }
+    return Wish::kNothing;
 }
 
 bool Editor::HasOwn(const Look& look) const
 {
-    const auto found = files_.changes.find(look.row);
-    return found != files_.changes.end() && std::ranges::any_of(found->second, [&](const auto& each) { return look.Has(each.first); });
+    const auto found = ChangesOf(look.row).find(look.row);
+    return found != ChangesOf(look.row).end() && std::ranges::any_of(found->second, [&](const auto& each) { return look.Has(each.first); });
 }
 
 Part Editor::Selected() const
@@ -211,46 +384,111 @@ void Editor::MoveBox(uint32_t buttons)
 
 Editor::Wish Editor::PressPick(uint32_t buttons)
 {
-    if (buttons & Presses::kB) return Wish::kClose;
-    if (buttons & (Presses::kUp | Presses::kDown)) {
-        const int count = kEntries - kFirstFighter;
-        fighter_ = kFirstFighter + (fighter_ - kFirstFighter + (buttons & Presses::kDown ? 1 : count - 1)) % count;
-        return Wish::kLoad;
-    }
-    if (buttons & (Presses::kLeft | Presses::kRight)) {
-        const int count = int(files_.looks.size());
-        look_ = (look_ + (buttons & Presses::kRight ? 1 : count - 1)) % count;
+    const auto look = [this](int place) {
+        look_ = order_[size_t(place)];
         TakeLook();
-    }
+    };
     if ((buttons & Presses::kX) && fighter_ < kFighters) {
         show_other_ = !show_other_;
         return Wish::kSaveShow;
     }
+    if (!on_list_) {
+        if (buttons & Presses::kB) return Wish::kClose;
+        if (buttons & (Presses::kUp | Presses::kDown)) {
+            const int count = kEntries - kFirstFighter;
+            fighter_ = kFirstFighter + (fighter_ - kFirstFighter + (buttons & Presses::kDown ? 1 : count - 1)) % count;
+            return Wish::kLoad;
+        }
+        if (buttons & (Presses::kA | Presses::kRight)) on_list_ = true;
+        return Wish::kNothing;
+    }
+    if (buttons & Presses::kB) {
+        on_list_ = false;
+        PickButton(button_);
+        return Wish::kNothing;
+    }
+    if ((buttons & (Presses::kLeft | Presses::kRight)) && fighter_ < kFighters) {
+        const int was = look_, at = int(std::ranges::find(order_, look_) - order_.begin());
+        PickButton((button_ + (buttons & Presses::kRight ? 1 : kButtons - 1)) % kButtons);
+        if (files_.looks[size_t(was)].IsEffect() && at < int(order_.size())) look(at);  // the same projectile, with the next button
+        return Wish::kNothing;
+    }
+    if ((buttons & Presses::kBack) && fighter_ < kFighters) {
+        const auto colours = files_.changes.find(button_);
+        copy_ = WholeLook{fighter_, colours == files_.changes.end() ? std::map<int, Colour>{} : colours->second, Swapped(), {}};
+        for (int i = kTopFirst; i <= kTrousersLast; ++i) {
+            const auto changed = copy_->colours.find(i);
+            copy_->suit[size_t(i)] = changed != copy_->colours.end() ? changed->second : files_.looks[size_t(button_)].original[size_t(i)];
+        }
+        notice_ = std::string("COPIED THE WHOLE LOOK OF ") + kPicked[size_t(button_)].what;
+        return Wish::kNothing;
+    }
+    if ((buttons & Presses::kStart) && HasCopy()) {
+        if (copy_->fighter != fighter_) {
+            auto& to = files_.changes[button_];
+            const Palette& original = files_.looks[size_t(button_)].original;
+            for (int i = kTopFirst; i <= kTrousersLast; ++i) {
+                if (i > kTopLast && i < kTrousersFirst) continue;
+                if (copy_->suit[size_t(i)] == original[size_t(i)]) to.erase(i);
+                else to[i] = copy_->suit[size_t(i)];
+            }
+            if (to.empty()) files_.changes.erase(button_);
+        } else {
+            if (copy_->colours.empty()) files_.changes.erase(button_);
+            else files_.changes[button_] = copy_->colours;
+            files_.swaps[size_t(button_)] = copy_->swaps;
+        }
+        PickButton(button_);
+        return Wish::kSaveLook;
+    }
+    if (buttons & (Presses::kUp | Presses::kDown)) {
+        const int count = int(order_.size()), at = int(std::ranges::find(order_, look_) - order_.begin());
+        look((at + (buttons & Presses::kDown ? 1 : count - 1)) % count);
+        return Wish::kNothing;
+    }
+    if (buttons & (Presses::kLB | Presses::kRB)) return PressSize(buttons);
+    if ((buttons & Presses::kRT) && CanLookLike()) return Wish::kTry;
     if ((buttons & Presses::kY) && CanLookLike()) {
         screen_ = Screen::kLikes;
         like_at_ = Current().like;
         return Wish::kNothing;
     }
-    if ((buttons & Presses::kA) && !parts_.empty()) {
-        screen_ = Screen::kBoxes;
-        box_ = parts_.size() > 1 && parts_[0].first == parts_[0].last ? parts_[1].first : parts_[0].first;
-        if (!Current().stands && Drawing()) {  // the first part that the picture shows
-            const auto shown = std::ranges::find_if(parts_, [this](const Part& part) {
-                const auto& dots = Drawing()->dots;
-                return std::any_of(dots.begin() + part.first, dots.begin() + part.last + 1, [](uint32_t n) { return n > 0; });
-            });
-            if (shown != parts_.end()) box_ = shown->first;
-        }
-        whole_part_ = true;
+    if ((buttons & Presses::kY) && CanWearGi()) {
+        screen_ = Screen::kGi;
+        return PressGi(0);
     }
+    if (buttons & Presses::kA) OpenPieces();
     return Wish::kNothing;
+}
+
+void Editor::OpenPieces()
+{
+    // A projectile's colours belong to the button, also when it looks like itself.
+    Look& look = files_.looks[size_t(look_)];
+    if (look.thrown >= 0 && look.like < 0) {
+        const int itself = AllThrown()[size_t(look.thrown)].looks;
+        if (itself >= 0 && itself < int(files_.choices.size()) && files_.choices[size_t(itself)].picture) {
+            const Palette before = own_;
+            MakeLike(look, itself, files_.choices);
+            TakeLook();
+            for (int i = 1; i < kColours; ++i)
+                if (look.Has(i)) own_[size_t(i)] = before[size_t(i)];
+            saved_ = own_;
+        }
+    }
+    if (pieces_.empty()) return;
+    screen_ = Screen::kPieces;
+    PickPiece(0);
 }
 
 Editor::Wish Editor::Save()
 {
+    if (const Look& look = Current(); look.like >= 0) files_.swaps[size_t(button_)].looks[look.thrown] = look.like;
     std::map<int, Colour> changed;
     for (int i = 1; i < kColours; ++i)
         if (own_[size_t(i)] != Original()[size_t(i)]) changed[i] = own_[size_t(i)];
+    // Without one of its own, Ryu's belt goes with his hair.
+    if (fighter_ == 2 && !Current().IsEffect() && changed.contains(kBlack)) changed.try_emplace(kBelt, own_[size_t(kBelt)]);
     if (const int also = Current().also; also >= 0) {
         auto& other = files_.changes[also];
         for (int i = 1; i < kColours; ++i) {
@@ -260,8 +498,8 @@ Editor::Wish Editor::Save()
         }
         if (other.empty()) files_.changes.erase(also);
     }
-    if (changed.empty()) files_.changes.erase(Row());
-    else files_.changes[Row()] = std::move(changed);
+    if (changed.empty()) ChangesOf(Row()).erase(Row());
+    else ChangesOf(Row())[Row()] = std::move(changed);
     return Wish::kSave;
 }
 
@@ -270,7 +508,7 @@ void Editor::Saved(bool worked)
     notice_ = worked ? "SAVED" : "IT COULDN'T BE SAVED";
     if (worked) saved_ = own_;
     if (worked && leave_after_save_) screen_ = Screen::kPick;
-    else if (!worked && leave_after_save_) screen_ = Screen::kBoxes;
+    else if (!worked && leave_after_save_) screen_ = asked_from_;
     leave_after_save_ = false;
 }
 
@@ -283,8 +521,8 @@ Editor::Wish Editor::PressBoxes(uint32_t buttons)
         slider_ = kTint;
         StartSliders();
     } else if (buttons & Presses::kB) {
-        screen_ = Unsaved() ? Screen::kLeave : Screen::kPick;
-        leaving_ = 0;
+        screen_ = Screen::kPieces;  // that one asks
+        PickPiece(piece_);
     }
     return Wish::kNothing;
 }
@@ -345,6 +583,23 @@ void Editor::PressSliders(uint32_t buttons)
     ApplySliders();
 }
 
+Editor::Wish Editor::PressSize(uint32_t buttons)
+{
+    if (Current().like < 0) return Wish::kNothing;
+    const int size = std::clamp(Size() + (buttons & Presses::kRB ? kSizeStep : -kSizeStep), kSmallest, kBiggest);
+    if (size == Size()) return Wish::kNothing;
+    files_.swaps[size_t(button_)].sizes[Row()] = size;
+    return Wish::kSaveLike;
+}
+
+void Editor::Try(TryOut out)
+{
+    if (out.poses.empty() || out.flies.empty() || out.burst.empty()) return;
+    try_ = std::move(out);
+    try_from_ = -1;
+    screen_ = Screen::kTry;
+}
+
 // A grid of all projectiles, the fighter's own first.
 Editor::Wish Editor::PressLikes(uint32_t buttons)
 {
@@ -362,10 +617,13 @@ Editor::Wish Editor::PressLikes(uint32_t buttons)
     like_at_ = at - 1;
     if (buttons & Presses::kB) screen_ = Screen::kPick;
     if (!(buttons & Presses::kA)) return Wish::kNothing;
-    MakeLike(files_.looks[size_t(look_)], like_at_, files_.choices);
+    Look& look = files_.looks[size_t(look_)];
+    MakeLike(look, like_at_, files_.choices);
+    if (look.like >= 0) files_.swaps[size_t(button_)].looks[look.thrown] = look.like;
+    else files_.swaps[size_t(button_)].looks.erase(look.thrown);
     TakeLook();
     screen_ = Screen::kPick;
-    return Wish::kSaveLike;
+    return Wish::kSaveLikeAndTry;
 }
 
 Editor::Wish Editor::PressLeave(uint32_t buttons)
@@ -373,14 +631,14 @@ Editor::Wish Editor::PressLeave(uint32_t buttons)
     const int count = int(kLeaving.size());
     if (buttons & Presses::kUp) leaving_ = (leaving_ + count - 1) % count;
     if (buttons & Presses::kDown) leaving_ = (leaving_ + 1) % count;
-    if (buttons & Presses::kB) screen_ = Screen::kBoxes;
+    if (buttons & Presses::kB) screen_ = asked_from_;
     else if (buttons & Presses::kA) {
         if (leaving_ == 0) {
             leave_after_save_ = true;
             return Save();
         }
         if (leaving_ == 1) TakeLook();
-        screen_ = leaving_ == 1 ? Screen::kPick : Screen::kBoxes;
+        screen_ = leaving_ == 1 ? Screen::kPick : asked_from_;
     }
     return Wish::kNothing;
 }
@@ -392,6 +650,14 @@ Editor::Wish Editor::Press(uint32_t buttons, uint32_t held)
     if (screen_ == Screen::kPick) return PressPick(buttons);
     if (screen_ == Screen::kLeave) return PressLeave(buttons);
     if (screen_ == Screen::kLikes) return PressLikes(buttons);
+    if (screen_ == Screen::kPieces) return PressPieces(buttons);
+    if (screen_ == Screen::kGi) return PressGi(buttons);
+    if (screen_ == Screen::kTry) {
+        if (buttons & Presses::kB) screen_ = Screen::kPick;
+        if (buttons & Presses::kY) screen_ = Screen::kLikes, like_at_ = Current().like;
+        if (buttons & Presses::kA) OpenPieces();
+        return buttons & (Presses::kLB | Presses::kRB) ? PressSize(buttons) : Wish::kNothing;
+    }
 
     // These work on the boxes and on the sliders.
     const Part part = Selected();
