@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@
 #include <rex/system/auto_updater.h>
 #include <rex/system/gpu_plugin.h>
 #include <rex/system/mod_registry.h>
+#include <rex/system/mod_state.h>
 #include <rex/ui/imgui_widgets.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/overlay/settings_overlay.h>
@@ -115,8 +117,8 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 17> kBasicCvarNames = {
-    "fullscreen",    "resolution",  "user_name",     "user_language", "gpu_backend",
+constexpr std::array<const char*, 18> kBasicCvarNames = {
+    "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
     "show_game_fps", "show_online_ping", "online_friends",
@@ -550,6 +552,32 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::PopID();
   }
 
+  // The pictures scripts/hd_menus.py makes are a mod, which the engine loads as the game starts.
+  void DrawHdMenus() {
+    using rex::system::ModState;
+    constexpr const char* kId = "hd-menus";
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("AI pictures");
+    ImGui::SameLine(Px(kLabelWidth));
+    if (!hd_menus_) {  // looked up once for each time the menu opens
+      const auto mods = ModState::ResolveModsRoot();
+      std::error_code error;
+      hd_menus_ = HdMenus{.made = std::filesystem::is_directory(mods / kId / "textures", error)};
+      for (const auto& mod : ModState::LoadReconciled(mods))
+        if (mod.id == kId) hd_menus_->on = mod.enabled;
+    }
+    if (!hd_menus_->made) {
+      ImGui::TextDisabled("Not made yet: close the game and run HD-Menus.bat.");
+      return;
+    }
+    if (!ImGui::Checkbox("Sharper menu characters (after a restart)##hd", &hd_menus_->on)) return;
+    const auto mods = ModState::ResolveModsRoot();
+    auto list = ModState::LoadReconciled(mods);
+    for (auto& mod : list)
+      if (mod.id == kId) mod.enabled = hd_menus_->on;
+    ModState::Save(mods, list);
+  }
+
   void DrawFolder(const char* label, const std::filesystem::path& folder) {
     ImGui::PushID(label);
     ImGui::AlignTextToFramePadding();
@@ -571,6 +599,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     static constexpr std::pair<const char*, const char*> kModes[] = {{"false", "Window"}, {"true", "Fullscreen"}};
     DrawChoice("fullscreen", "Display mode", kModes);
     DrawResolutionRow();
+    // The game draws for 1280x720 whatever the window's size. This makes the graphics card draw it all in more detail.
+    static constexpr std::pair<const char*, const char*> kDrawing[] = {{"1", "Normal (720p)"}, {"2", "1440p"}, {"3", "4K"}};
+    DrawChoice("resolution_scale", "Drawing size", kDrawing);
+    DrawHdMenus();
     static constexpr std::pair<const char*, const char*> kSmoothing[] = {
         {"none", "Off"}, {"fxaa", "FXAA"}, {"fxaa_extreme", "FXAA Extreme"}};
     DrawChoice("swap_post_effect", "Smooth edges", kSmoothing);
@@ -580,6 +612,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       DrawChoice("present_effect", "Fit to the screen", kEffects);
     static constexpr std::pair<const char*, const char*> kTearing[] = {{"false", "On"}, {"true", "Off"}};
     if (rex::cvar::GetFlagByName("gpu_backend") != "d3d12") DrawChoice("vulkan_allow_present_mode_immediate", "VSync", kTearing);
+    Note("Drawing size: a bigger one makes menus sharp and needs a stronger graphics card. If the picture has faults, go back to Normal. "
+         "Smooth edges softens text; with a bigger drawing size, Off looks best.");
     Note("VSync stops the picture tearing, and can add a little input lag. Display mode changes at once; the others "
          "change after a restart.");
     DrawTick("show_game_fps", "Show FPS over the game");
@@ -1149,6 +1183,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   const rex::system::AchievementManager* achievements_;
   menu::PadReader pad_;
   float scale_ = 1.0f;
+  struct HdMenus {
+    bool made = false, on = false;
+  };
+  std::optional<HdMenus> hd_menus_;
   int tab_ = 0;
   bool busy_ = false;               // something is open on top, or being typed or dragged
   const char* picking_ = nullptr;  // the keyboard setting that waits for a key

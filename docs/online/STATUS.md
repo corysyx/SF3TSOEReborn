@@ -331,3 +331,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   try it first. See [combos.md](../combos.md). Training and Versus only; online matches and `kOnlineVersion` stay as they are. It touches
   Track A's files a little: `XamInputGetState` asks Combo Edit after Colour Edit and hides the stick clicks in such a fight, and
   `lobby_rules.cpp` asks `combos::OnScreenMessage`. **Not yet built on Windows or seen in the game.**
+- 2026-12-28 (Track A): **sharp menus**, see [hd-menus.md](../hd-menus.md): Esc, Game, "Drawing size" (720p, 1440p or 4K) and `HD-Menus.bat`,
+  which makes AI upscaled main menu characters from the player's own files. Only for show; `kOnlineVersion` stays 10. Checked: the script
+  from start to end, and its names against the toolkit's code. **Not yet in the game**: faults in the picture at 4K, and whether the
+  characters are replaced.
