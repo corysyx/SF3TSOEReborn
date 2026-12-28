@@ -99,7 +99,7 @@ user_language = 1 # English
 
 ### Keyboard & mouse
 
-Keyboard and mouse controls are enabled by default. All bindings are overridable in the **F4** menu or `sf3tsoereborn.toml`. For example:
+Keyboard and mouse controls are enabled by default. All bindings are overridable in the **Esc** menu or `sf3tsoereborn.toml`. For example:
 
 ```toml
 keybind_a = "J"

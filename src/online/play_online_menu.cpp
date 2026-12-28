@@ -29,7 +29,7 @@ void ShowCode(const char* id, const std::string& code) {
   ImGui::PushID(id);
   std::array<char, 64> text{};
   std::snprintf(text.data(), text.size(), "%s", code.c_str());
-  ImGui::SetNextItemWidth(310.0f);
+  ImGui::SetNextItemWidth(18.0f * ImGui::GetFontSize());
   ImGui::InputText("##code", text.data(), text.size(), ImGuiInputTextFlags_ReadOnly);
   ImGui::SameLine();
   if (ImGui::Button("Copy")) ImGui::SetClipboardText(code.c_str());
@@ -39,7 +39,7 @@ void ShowCode(const char* id, const std::string& code) {
 // A box for a code from the friend. True when the button is pressed.
 bool AskCode(const char* id, const char* button, std::array<char, 128>& text) {
   ImGui::PushID(id);
-  ImGui::SetNextItemWidth(310.0f);
+  ImGui::SetNextItemWidth(18.0f * ImGui::GetFontSize());
   ImGui::InputTextWithHint("##code", "code from your friend", text.data(), text.size());
   ImGui::SameLine();
   if (ImGui::Button("Paste")) {
@@ -58,12 +58,12 @@ void DrawPlayOnline() {
   static std::array<char, 128> join_text{}, reply_text{};
   static std::string problem;
 
-  if (!ImGui::CollapsingHeader("Play Online", ImGuiTreeNodeFlags_DefaultOpen)) return;
+  ImGui::SeparatorText("Play a friend");
   if (!Enabled()) {
     ImGui::TextDisabled("To play a friend online, start the game with Online.bat.");
     return;
   }
-  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 440.0f);
+  ImGui::PushTextWrapPos(0.0f);
   const LinkStatus status = OnlineStatus();
   const bool hosting = !status.code.empty();
 

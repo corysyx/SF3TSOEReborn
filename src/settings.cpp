@@ -3,15 +3,22 @@
 
 #include "settings.h"
 
+#include "lobby/lobby_overlay.h"
+#include "lobby/switch_menu_draw.h"
+#include "menu/menu_pad.h"
 #include "online/play_online_menu.h"
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <rex/cvar.h>
@@ -20,12 +27,18 @@
 #include <rex/logging/macros.h>
 #include <rex/platform.h>
 #include <rex/platform/process.h>
+#include <rex/system/achievement_manager.h>
 #include <rex/system/auto_updater.h>
 #include <rex/system/gpu_plugin.h>
 #include <rex/system/mod_registry.h>
 #include <rex/ui/imgui_widgets.h>
+#include <rex/ui/keybinds.h>
 #include <rex/ui/overlay/settings_overlay.h>
+#include <rex/ui/ui_event.h>
+#include <rex/ui/virtual_key.h>
 #include <rex/ui/window.h>
+#include <rex/ui/window_listener.h>
+#include <rex/ui/windowed_app_context.h>
 #include <imgui.h>
 
 #if REX_HAS_VULKAN
@@ -72,7 +85,7 @@ constexpr std::array kGameDefaults = {
     DefaultValue{"keybind_right_trigger", "L"},  // Heavy Kick
     DefaultValue{"keybind_left_shoulder", "H"},  // L+M+H Punch
     DefaultValue{"keybind_right_shoulder", "O"}, // Heavy Punch
-    DefaultValue{"keybind_back", "Escape"},      // Select
+    DefaultValue{"keybind_back", "Tab"},         // Select. Escape opens our menu
     DefaultValue{"keybind_start", "Return"},     // Start
     DefaultValue{"keybind_dpad_up", "Up"},
     DefaultValue{"keybind_dpad_left", "Left"},
@@ -90,6 +103,7 @@ constexpr std::array kGameDefaults = {
     DefaultValue{"game_data_root", "assets"},
     DefaultValue{"update_data_root", "update"},
     DefaultValue{"license_mask", "1"},
+    DefaultValue{"bind_settings", "Escape"},
     DefaultValue{"mnk_mode", "true"},
     DefaultValue{"mnk_capture_mouse", "false"},
 };
@@ -99,9 +113,11 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 9> kBasicCvarNames = {
+constexpr std::array<const char*, 15> kBasicCvarNames = {
     "fullscreen",    "resolution",  "user_name",     "user_language", "gpu_backend",
-    "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume"};
+    "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
+    "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
+    "show_game_fps", "show_online_ping"};
 
 
 // Named resolution presets offered by DrawResolutionRow, ordered ascending.
@@ -269,123 +285,428 @@ std::vector<std::string> g_gpu_plugin_names;
 std::vector<rex::ui::vulkan::DeviceInfo> g_vulkan_devices;
 #endif
 
-class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
+// The keyboard's keys, as the game uses the buttons to begin with.
+struct KeyRow {
+  const char* cvar;
+  const char* button;
+  const char* move;
+};
+constexpr KeyRow kKeyRows[] = {
+    {"keybind_dpad_up", "Up", "Jump"},
+    {"keybind_dpad_down", "Down", "Crouch"},
+    {"keybind_dpad_left", "Left", ""},
+    {"keybind_dpad_right", "Right", ""},
+    {"keybind_x", "X", "Low Punch"},
+    {"keybind_y", "Y", "Mid Punch"},
+    {"keybind_right_shoulder", "RB", "Heavy Punch"},
+    {"keybind_a", "A", "Low Kick"},
+    {"keybind_b", "B", "Mid Kick"},
+    {"keybind_right_trigger", "RT", "Heavy Kick"},
+    {"keybind_left_shoulder", "LB", "All punches"},
+    {"keybind_left_trigger", "LT", "All kicks"},
+    {"keybind_start", "Start", ""},
+    {"keybind_back", "Back", ""},
+};
+
+class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::WindowInputListener {
  public:
   CuratedSettingsDialog(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window,
                         std::filesystem::path user_settings_path,
                         std::filesystem::path app_config_path,
-                        rex::input::InputSystem* input_system)
+                        rex::input::InputSystem* input_system,
+                        const rex::system::AchievementManager* achievements)
       : rex::ui::ImGuiDialog(drawer),
         window_(window),
         user_settings_path_(std::move(user_settings_path)),
         app_config_path_(std::move(app_config_path)),
-        input_system_(input_system) {
+        input_system_(input_system),
+        achievements_(achievements) {
+    menu::TheGate().SetOpen(true);
+    if (window_) window_->AddInputListener(this, kInputOrder);
+    // The controller stays readable here with the mouse over the menu, or the window's own input shut off.
+    if (input_system_) input_system_->SetForceActive(true);
+    ImGuiIO& io = GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
     gpu_plugin_names_ = g_gpu_plugin_names;
 #if REX_HAS_VULKAN
     vulkan_devices_ = g_vulkan_devices;
 #endif
   }
+  ~CuratedSettingsDialog() override {
+    ImGuiIO& io = GetIO();
+    for (const ImGuiKey key : {ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft,
+                               ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight})
+      io.AddKeyEvent(key, false);
+    io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+    io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
+    if (input_system_) input_system_->SetForceActive(false);
+    if (window_) window_->RemoveInputListener(this);
+    menu::TheGate().SetOpen(false);
+  }
 
  protected:
-  void OnDraw(ImGuiIO& /*io*/) override {
-    ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowBgAlpha(0.9f);
-    if (!ImGui::Begin("Settings##rex", nullptr,
-                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
-      ImGui::End();
-      return;
-    }
+  void OnDraw(ImGuiIO& io) override {
+    // 1 on a 1080-line window. The game's own font, as our other menus have.
+    scale_ = std::clamp(io.DisplaySize.y / 1080.0f, 0.6f, 2.5f);
+    const lobby::Fonts& fonts = lobby::MenuFonts();
+    ImFont* const font = scale_ > 1.3f && fonts.large ? fonts.large : fonts.normal;
+    if (font) ImGui::PushFont(font, Px(23.0f));
+    const int colours = PushLook();
 
-    if (AnyPendingRestart()) {
-      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.2f, 1.0f));
-      ImGui::TextWrapped("Some changes require a restart to take effect.");
-      ImGui::PopStyleColor();
-      ImGui::SameLine();
-      if (ImGui::SmallButton("Restart Now")) {
-        if (rex::platform::process::Relaunch() && window_) {
-          window_->RequestClose();
-        }
+    const menu::PadMoves moves = ReadPad(io);
+    const float width = std::min(Px(860.0f), io.DisplaySize.x), height = std::min(Px(860.0f), io.DisplaySize.y * 0.92f);
+    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::Begin("3RD STRIKE###rex_settings", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
+      DrawTop();
+      const float below = ImGui::GetFrameHeightWithSpacing() + Px(14.0f);
+      if (ImGui::BeginTabBar("##tabs")) {
+        int next = -1;
+        if (moves.page) next = (tab_ + moves.page + kTabs) % kTabs;
+        const auto page = [&](int number, const char* name, auto&& draw) {
+          const ImGuiTabItemFlags flags = next == number ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+          if (!ImGui::BeginTabItem(name, nullptr, flags)) return;
+          if (next < 0) tab_ = number;
+          if (ImGui::BeginChild("##page", ImVec2(0, -below), ImGuiChildFlags_NavFlattened)) draw();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        };
+        page(0, "Game", [this] { DrawGameTab(); });
+        page(1, "Controls", [this] { DrawControlsTab(); });
+        page(2, "Online", [this] { DrawOnlineTab(); });
+        page(3, "Achievements", [this] { DrawAchievementsTab(); });
+        if (next >= 0) tab_ = next;
+        ImGui::EndTabBar();
       }
       ImGui::Separator();
+      if (ImGui::Button("Close (Esc)")) CloseMenu();
+      ImGui::SameLine();
+      ImGui::TextDisabled("Pad: A picks, B closes, LB and RB change the tab");
+    }
+    ImGui::End();
+
+    ImGui::PopStyleColor(colours);
+    ImGui::PopStyleVar(kLookVars);
+    if (font) ImGui::PopFont();
+    if (moves.close && !busy_) CloseMenu();
+  }
+
+  // Above the drawing's own listener (64), so the key that answers "press a key" reaches nothing else.
+  void OnKeyDown(rex::ui::KeyEvent& e) override {
+    if (!picking_) return;
+    e.set_handled(true);
+    const std::string key = rex::ui::VirtualKeyToString(e.virtual_key());
+    if (e.virtual_key() == rex::ui::VirtualKey::kEscape || key.empty()) {
+      if (!key.empty()) picking_ = nullptr;
+      return;
+    }
+    rex::cvar::SetFlagByName(picking_, key, /*persist=*/true);
+    picking_ = nullptr;
+    SaveKeys();
+  }
+
+ private:
+  static constexpr int kTabs = 4, kLookVars = 5;
+  static constexpr float kLabelWidth = 250.0f, kItemWidth = 330.0f;
+  static constexpr size_t kInputOrder = 65;
+
+  float Px(float at_1080) const { return at_1080 * scale_; }
+
+  // The colours of the game's own screens (lobby/canvas.h): black, grey letters, yellow for what's picked.
+  int PushLook() const {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Px(18), Px(14)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Px(10), Px(5)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(Px(10), Px(9)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, Px(14));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    const std::pair<ImGuiCol, ImU32> look[] = {
+        {ImGuiCol_Text, IM_COL32(0xDC, 0xDC, 0xDC, 255)},
+        {ImGuiCol_TextDisabled, IM_COL32(0x96, 0x96, 0x96, 255)},
+        {ImGuiCol_WindowBg, IM_COL32(0x0A, 0x0A, 0x0A, 242)},
+        {ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0)},
+        {ImGuiCol_PopupBg, IM_COL32(0x12, 0x12, 0x12, 250)},
+        {ImGuiCol_Border, IM_COL32(0x5A, 0x5A, 0x5A, 255)},
+        {ImGuiCol_TitleBg, IM_COL32(0x1C, 0x1C, 0x1C, 255)},
+        {ImGuiCol_TitleBgActive, IM_COL32(0x6B, 0x60, 0x00, 255)},
+        {ImGuiCol_FrameBg, IM_COL32(0x2B, 0x2B, 0x2B, 255)},
+        {ImGuiCol_FrameBgHovered, IM_COL32(0x3D, 0x3D, 0x3D, 255)},
+        {ImGuiCol_FrameBgActive, IM_COL32(0x4A, 0x4A, 0x4A, 255)},
+        {ImGuiCol_Button, IM_COL32(0x4A, 0x42, 0x00, 255)},
+        {ImGuiCol_ButtonHovered, IM_COL32(0x6E, 0x63, 0x00, 255)},
+        {ImGuiCol_ButtonActive, IM_COL32(0x8E, 0x80, 0x00, 255)},
+        {ImGuiCol_Header, IM_COL32(0x32, 0x2D, 0x00, 255)},
+        {ImGuiCol_HeaderHovered, IM_COL32(0x6E, 0x63, 0x00, 255)},
+        {ImGuiCol_HeaderActive, IM_COL32(0x8E, 0x80, 0x00, 255)},
+        {ImGuiCol_Tab, IM_COL32(0x2B, 0x2B, 0x2B, 255)},
+        {ImGuiCol_TabHovered, IM_COL32(0x6E, 0x63, 0x00, 255)},
+        {ImGuiCol_TabSelected, IM_COL32(0x8E, 0x80, 0x00, 255)},
+        {ImGuiCol_TabSelectedOverline, IM_COL32(0xDF, 0xC8, 0x00, 255)},
+        {ImGuiCol_TabDimmed, IM_COL32(0x2B, 0x2B, 0x2B, 255)},
+        {ImGuiCol_TabDimmedSelected, IM_COL32(0x8E, 0x80, 0x00, 255)},
+        {ImGuiCol_CheckMark, IM_COL32(0xDF, 0xC8, 0x00, 255)},
+        {ImGuiCol_SliderGrab, IM_COL32(0xBF, 0xAB, 0x00, 255)},
+        {ImGuiCol_SliderGrabActive, IM_COL32(0xDF, 0xC8, 0x00, 255)},
+        {ImGuiCol_Separator, IM_COL32(0x6B, 0x60, 0x00, 255)},
+        {ImGuiCol_PlotHistogram, IM_COL32(0xDF, 0xC8, 0x00, 255)},
+        {ImGuiCol_NavCursor, IM_COL32(0x3D, 0xEE, 0xDB, 255)},
+    };
+    for (const auto& [part, colour] : look) ImGui::PushStyleColor(part, colour);
+    return static_cast<int>(std::size(look));
+  }
+
+  menu::PadMoves ReadPad(ImGuiIO& io) {
+    // Only while something is open on top, B means "back" there and not "close".
+    busy_ = io.WantTextInput || picking_ || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || ImGui::IsAnyItemActive();
+    rex::input::X_INPUT_STATE state{};
+    menu::PadMoves moves;
+    // The keyboard can be a controller too, so nothing is read while somebody types.
+    if (input_system_ && !io.WantTextInput && !picking_) {
+      input_system_->GetState(0, &state);
+      moves = pad_.Read(state.gamepad.buttons, state.gamepad.thumb_lx, state.gamepad.thumb_ly);
+    }
+    io.AddKeyEvent(ImGuiKey_GamepadDpadUp, moves.up);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadDown, moves.down);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, moves.left);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadRight, moves.right);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceDown, moves.pick);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceRight, moves.back);
+    return moves;
+  }
+
+  // This window goes away with the call, so never while it's being drawn.
+  void CloseMenu() {
+    if (window_) window_->app_context().CallInUIThreadDeferred([] { rex::ui::InvokeBind("bind_settings"); });
+  }
+
+  void DrawTop() {
+    if (AnyPendingRestart()) {
+      ImGui::AlignTextToFramePadding();
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.2f, 1.0f));
+      ImGui::TextUnformatted("Some changes need a restart.");
+      ImGui::PopStyleColor();
+      ImGui::SameLine();
+      if (ImGui::Button("Restart now")) {
+        if (rex::platform::process::Relaunch() && window_) window_->RequestClose();
+      }
+      ImGui::SameLine();
+    }
+    const char* const quit = "Quit Game";
+    const float size = ImGui::CalcTextSize(quit).x + 2 * ImGui::GetStyle().FramePadding.x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - size));
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0xA0, 0x14, 0x14, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(0xC8, 0x24, 0x24, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(0x80, 0x0E, 0x0E, 255));
+    if (ImGui::Button(quit)) ImGui::OpenPopup("##quit");
+    ImGui::PopStyleColor(3);
+    if (ImGui::BeginPopup("##quit")) {
+      ImGui::TextUnformatted("Quit the game?");
+      if (ImGui::Button("Yes, quit") && window_) window_->RequestClose();
+      ImGui::SameLine();
+      if (ImGui::Button("No")) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
+    DrawUpdateSection();
+  }
+
+  void Note(const char* text) const {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+  }
+
+  // A setting that's on or off.
+  void DrawTick(const char* name, const char* label) {
+    if (!rex::cvar::GetFlagInfo(name)) return;
+    bool on = rex::cvar::GetFlagByName(name) == "true";
+    if (!ImGui::Checkbox(label, &on)) return;
+    rex::cvar::SetFlagByName(name, on ? "true" : "false", /*persist=*/true);
+    SaveBasic();
+  }
+
+  // One of a few values, side by side.
+  void DrawChoice(const char* name, const char* label, std::span<const std::pair<const char*, const char*>> choices) {
+    const auto* entry = rex::cvar::GetFlagInfo(name);
+    if (!entry) return;
+    const auto& allowed = entry->constraints.allowed_values;
+    const std::string current = entry->getter();
+    ImGui::PushID(name);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(Px(kLabelWidth));
+    bool first = true;
+    for (const auto& [value, words] : choices) {
+      if (!allowed.empty() && std::find(allowed.begin(), allowed.end(), value) == allowed.end()) continue;
+      if (!first) ImGui::SameLine();
+      first = false;
+      if (ImGui::RadioButton(words, current == value)) {
+        rex::cvar::SetFlagByName(name, value, /*persist=*/true);
+        SaveBasic();
+      }
+    }
+    ImGui::PopID();
+  }
+
+  void DrawFolder(const char* label, const std::filesystem::path& folder) {
+    ImGui::PushID(label);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(Px(kLabelWidth));
+    if (ImGui::Button("Open folder")) rex::platform::process::OpenFolder(folder);
+    ImGui::PopID();
+  }
+
+  void DrawGameTab() {
+    ImGui::SeparatorText("Language");
+    DrawLanguageRow();
+
+    ImGui::SeparatorText("Sound");
+    DrawAudioVolumeRow();
+    DrawTick("audio_mute", "Mute all sound");
+
+    ImGui::SeparatorText("Picture");
+    static constexpr std::pair<const char*, const char*> kModes[] = {{"false", "Window"}, {"true", "Fullscreen"}};
+    DrawChoice("fullscreen", "Display mode", kModes);
+    DrawResolutionRow();
+    static constexpr std::pair<const char*, const char*> kSmoothing[] = {
+        {"none", "Off"}, {"fxaa", "FXAA"}, {"fxaa_extreme", "FXAA Extreme"}};
+    DrawChoice("swap_post_effect", "Smooth edges", kSmoothing);
+    static constexpr std::pair<const char*, const char*> kEffects[] = {
+        {"bilinear", "Normal"}, {"cas", "Sharper"}, {"fsr", "FSR"}};
+    if (const auto* effect = rex::cvar::GetFlagInfo("present_effect"); effect && effect->constraints.allowed_values.size() > 1)
+      DrawChoice("present_effect", "Fit to the screen", kEffects);
+    static constexpr std::pair<const char*, const char*> kTearing[] = {{"false", "On"}, {"true", "Off"}};
+    if (rex::cvar::GetFlagByName("gpu_backend") != "d3d12") DrawChoice("vulkan_allow_present_mode_immediate", "VSync", kTearing);
+    Note("VSync stops the picture tearing, and can add a little input lag. Display mode changes at once; the others "
+         "change after a restart.");
+    DrawTick("show_game_fps", "Show FPS over the game");
+
+    ImGui::SeparatorText("Folders");
+    DrawFolder("Game files", rex::cvar::GetFlagByName("game_data_root"));
+    DrawFolder("Saves and settings", user_settings_path_.parent_path());
+    DrawFolder("Logs", rex::filesystem::GetExecutableFolder() / "logs");
+
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("Graphics card and testing")) DrawAdvanced();
+  }
+
+  void DrawKeyRow(const char* name, const char* button, const char* move) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(button);
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%s", move);
+    ImGui::TableNextColumn();
+    ImGui::PushID(name);
+    const bool picking = picking_ == name;
+    const std::string key = picking ? "Press a key..." : rex::cvar::GetFlagByName(name);
+    if (ImGui::Button(((key.empty() ? "(none)" : key) + "###key").c_str(), ImVec2(-FLT_MIN, 0))) picking_ = picking ? nullptr : name;
+    ImGui::PopID();
+  }
+
+  void DrawControlsTab() {
+    ImGui::SeparatorText("Controller");
+    Note("The game's own controller settings are on its main menu, under Help & Options.");
+
+    ImGui::SeparatorText("Keyboard");
+    DrawTick("mnk_mode", "Play with the keyboard");
+    if (ImGui::BeginTable("##keys", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+      ImGui::TableSetupColumn("button", ImGuiTableColumnFlags_WidthFixed, Px(150));
+      ImGui::TableSetupColumn("move", ImGuiTableColumnFlags_WidthFixed, Px(200));
+      ImGui::TableSetupColumn("key");
+      for (const KeyRow& row : kKeyRows) DrawKeyRow(row.cvar, row.button, row.move);
+      ImGui::EndTable();
+    }
+    if (ImGui::Button("Reset keyboard")) {
+      picking_ = nullptr;
+      for (const KeyRow& row : kKeyRows)
+        for (const auto& d : kGameDefaults)
+          if (std::string_view(d.cvar) == row.cvar) rex::cvar::SetFlagByName(row.cvar, d.value, /*persist=*/true);
+      SaveKeys();
     }
 
-    DrawUpdateSection();
+    ImGui::SeparatorText("This menu");
+    Note("Esc or F4 on the keyboard. Start and Back together on a controller.");
+  }
 
+  void DrawOnlineTab() {
     online::DrawPlayOnline();
-    ImGui::Separator();
-
-    DrawFullscreenRow();
-    DrawResolutionRow();
-    DrawAudioMuteRow();
-    DrawAudioVolumeRow();
+    ImGui::SeparatorText("You");
     DrawUserNameRow();
-    DrawLanguageRow();
+    Note("Your friend sees this name. It changes after a restart.");
+    ImGui::SeparatorText("During matches");
+    DrawTick("show_online_ping", "Show ping over the game");
+  }
+
+  void DrawAchievementsTab() {
+    const auto all = achievements_ ? achievements_->ListAchievements() : std::vector<rex::system::AchievementInfo>{};
+    if (all.empty()) {
+      ImGui::TextDisabled("The game hasn't loaded its achievements yet.");
+      return;
+    }
+    int unlocked = 0;
+    uint32_t score = 0, most = 0;
+    for (const auto& one : all) {
+      most += one.gamerscore;
+      if (!achievements_->IsUnlocked(one.id)) continue;
+      ++unlocked;
+      score += one.gamerscore;
+    }
+    ImGui::Text("%d / %d unlocked    %uG / %uG", unlocked, int(all.size()), score, most);
+    ImGui::ProgressBar(float(unlocked) / float(all.size()), ImVec2(-FLT_MIN, Px(8)), "");
+    for (const auto& one : all) {
+      const bool done = achievements_->IsUnlocked(one.id);
+      ImGui::PushID(static_cast<int>(one.id));
+      ImGui::Separator();
+      // Something to stop at, so that a controller can scroll the list.
+      const ImVec2 at = ImGui::GetCursorPos();
+      ImGui::Selectable("##row", false, ImGuiSelectableFlags_AllowOverlap, ImVec2(0, 2 * ImGui::GetTextLineHeightWithSpacing()));
+      ImGui::SetCursorPos(at);
+      ImGui::PushStyleColor(ImGuiCol_Text, done ? IM_COL32(0xDF, 0xC8, 0x00, 255) : IM_COL32(0xDC, 0xDC, 0xDC, 255));
+      ImGui::Text("%s%uG   %s", done ? "DONE   " : "", one.gamerscore, one.label.c_str());
+      ImGui::PopStyleColor();
+      ImGui::TextDisabled("%s", (done || one.unachieved_description.empty() ? one.description : one.unachieved_description).c_str());
+      ImGui::PopID();
+    }
+  }
+
+  void DrawAdvanced() {
     DrawGpuPluginRow();
-    // gpu_plugin is kRequiresRestart, so a change made just above hasn't
-    // taken effect yet -- this session is still running whatever renderer
-    // was active at launch. DrawGpuBackendRow queries the *selected*
-    // plugin's supported backends by actually loading its DLL
-    // (QuerySupportedBackends), which collides with an already-live native
-    // renderer's own Vulkan device/swapchain and crashes if run before the
-    // restart. Skip it while gpu_plugin has a pending restart.
-    bool gpu_plugin_restart_pending = IsPendingRestart("gpu_plugin");
-    if (!gpu_plugin_restart_pending && rex::cvar::GetFlagByName("gpu_plugin") != "") {
+    // Asking which backends the picked plugin has loads it, which crashes next to one that's running. So not until a
+    // changed plugin has been started.
+    if (!IsPendingRestart("gpu_plugin") && !rex::cvar::GetFlagByName("gpu_plugin").empty()) {
       DrawGpuBackendRow();
 #if REX_HAS_VULKAN
-      if (rex::cvar::GetFlagByName("gpu_backend") == "vulkan") {
-        DrawVulkanDeviceRow();
-      }
+      if (rex::cvar::GetFlagByName("gpu_backend") == "vulkan") DrawVulkanDeviceRow();
 #endif
     }
-
-    ImGui::Separator();
-    if (ImGui::CollapsingHeader("Advanced")) {
-      for (const char* name : kAdvancedCvarNames) {
-        DrawAdvancedRow(name);
-      }
-    }
-
-    ImGui::Separator();
-    if (ImGui::Button("Reset All to Defaults")) {
-      for (const char* name : kBasicCvarNames) {
-        rex::cvar::ResetToDefault(name);
-      }
-      for (const char* name : kAdvancedCvarNames) {
-        rex::cvar::ResetToDefault(name);
-      }
+    for (const char* name : kAdvancedCvarNames) DrawAdvancedRow(name);
+    if (ImGui::Button("Reset all of this to normal")) {
+      for (const char* name : kBasicCvarNames) rex::cvar::ResetToDefault(name);
+      for (const char* name : kAdvancedCvarNames) rex::cvar::ResetToDefault(name);
       SaveBasic();
       SaveAdvanced();
     }
     ImGui::SameLine();
-    // Opens the SDK's own full cvar browser (the same one bind_settings/F4
-    // would show if settings_manager_enabled were false) for anything not
-    // surfaced above. It's a separate top-level ImGuiDialog -- constructing
-    // it registers it with the drawer (see ImGuiDialog's ctor), so it starts
-    // drawing/receiving input immediately, independent of this dialog; this
-    // button just toggles that lifetime, mirroring bind_settings's own
-    // open/close toggle in rex_app.cpp. Given a distinct window_title
-    // ("All Settings##rexdev") so its ImGui window doesn't share an ID with
-    // this dialog's own "Settings##rex" -- same ID would merge both
-    // dialogs' draws into a single squeezed window instead of two.
-    if (ImGui::Button(dev_settings_overlay_ ? "Close All Settings" : "All Settings...")) {
+    // The toolkit's own list of every setting. It saves to settings.toml as well; the game never writes to <game>.toml.
+    if (ImGui::Button(dev_settings_overlay_ ? "Close all settings" : "All settings...")) {
       if (dev_settings_overlay_) {
         dev_settings_overlay_.reset();
       } else {
-        // config_path here is where the SDK's dialog writes ("Save to
-        // config"), not where it reads from; cvars are already loaded from
-        // app_config_path_ at boot (see ReXApp::SetupEnvironment). Pointing
-        // saves at user_settings_path_ instead keeps <game>.toml read-only:
-        // it can still be hand-edited for dev-only setup, but nothing the
-        // running game does ever writes to it.
-        dev_settings_overlay_ = std::make_unique<rex::ui::SettingsDialog>(
-            imgui_drawer(), user_settings_path_, input_system_, "All Settings##rexdev");
+        dev_settings_overlay_ = std::make_unique<rex::ui::SettingsDialog>(imgui_drawer(), user_settings_path_, input_system_,
+                                                                          "All Settings##rexdev");
       }
     }
-
-    ImGui::End();
   }
 
- private:
+  void SaveKeys() {
+    std::vector<std::string> names;
+    for (const KeyRow& row : kKeyRows) names.push_back(row.cvar);
+    rex::cvar::SaveConfigSubset(user_settings_path_, names);
+  }
+
   void SaveBasic() { rex::cvar::SaveConfigSubset(user_settings_path_, BasicCvarNames()); }
   // Advanced rows used to persist to app_config_path_ (<game>.toml). That
   // file is kept read-only from the game's own UI (the "All Settings..."
@@ -468,32 +789,6 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
     ImGui::Separator();
   }
 
-  void DrawFullscreenRow() {
-    const auto* entry = rex::cvar::GetFlagInfo("fullscreen");
-    if (!entry)
-      return;
-    ImGui::TextUnformatted("Fullscreen");
-    ImGui::SameLine(180.0f);
-    ImGui::PushID("fullscreen");
-    if (rex::ui::DrawCvarWidget(*entry, 160.0f, /*persist=*/true)) {
-      SaveBasic();
-    }
-    ImGui::PopID();
-  }
-
-  void DrawAudioMuteRow() {
-    const auto* entry = rex::cvar::GetFlagInfo("audio_mute");
-    if (!entry)
-      return;
-    ImGui::TextUnformatted("Mute Audio");
-    ImGui::SameLine(180.0f);
-    ImGui::PushID("audio_mute");
-    if (rex::ui::DrawCvarWidget(*entry, 160.0f, /*persist=*/true)) {
-      SaveBasic();
-    }
-    ImGui::PopID();
-  }
-
   // GetPendingRestartFlags() only tracks cvars that were actually changed at
   // runtime (settings UI, console, mods) this session -- values applied
   // while loading a config file at boot don't count, so a saved preference
@@ -537,9 +832,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
 
     int percent = VolumePercentFromAmplitude(std::atof(entry->getter().c_str()));
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Volume");
-    ImGui::SameLine(180.0f);
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
     ImGui::PushID("audio_volume");
     bool changed = ImGui::SliderInt("##v", &percent, 0, 100, "%d%%");
     if (changed) {
@@ -565,9 +861,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
       }
     }
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Resolution");
-    ImGui::SameLine(180.0f);
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
     ImGui::PushID("resolution");
     int idx = cur_idx;
     // Format string is a fixed label, not a %d placeholder -- SliderInt just
@@ -583,10 +880,11 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
     const auto* entry = rex::cvar::GetFlagInfo("user_name");
     if (!entry)
       return;
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Player Name");
-    ImGui::SameLine(180.0f);
+    ImGui::SameLine(Px(kLabelWidth));
     ImGui::PushID("user_name");
-    if (rex::ui::DrawCvarWidget(*entry, 160.0f, /*persist=*/true)) {
+    if (rex::ui::DrawCvarWidget(*entry, Px(kItemWidth), /*persist=*/true)) {
       SaveBasic();
     }
     ImGui::PopID();
@@ -608,9 +906,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
       }
     }
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Language");
-    ImGui::SameLine(180.0f);
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
     ImGui::PushID("user_language");
     if (ImGui::BeginCombo("##v", options[cur_idx].label)) {
       for (int i = 0; i < static_cast<int>(options.size()); ++i) {
@@ -667,9 +966,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
       }
     }
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("GPU Backend");
-    ImGui::SameLine(180.0f);
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
     ImGui::PushID("gpu_backend");
     if (ImGui::BeginCombo("##v", label_for(gpu_backend_names_[cur_idx]).c_str())) {
       for (int i = 0; i < static_cast<int>(gpu_backend_names_.size()); ++i) {
@@ -709,12 +1009,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
 
     std::string current = entry->getter();
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("GPU Plugin");
     if (!entry->description.empty() && ImGui::IsItemHovered()) {
       ImGui::SetTooltip("%s", entry->description.c_str());
     }
-    ImGui::SameLine(180.0f);
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
     ImGui::PushID("gpu_plugin");
     if (ImGui::BeginCombo("##v", label_for(current))) {
       {
@@ -764,12 +1065,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
       return real_idx < 0 ? kAuto : vulkan_devices_[real_idx].name;
     };
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Vulkan Device");
     if (!entry->description.empty() && ImGui::IsItemHovered()) {
       ImGui::SetTooltip("%s", entry->description.c_str());
     }
-    ImGui::SameLine(180.0f);
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
     ImGui::PushID("vulkan_device");
     if (ImGui::BeginCombo("##v", label_for(current).c_str())) {
       {
@@ -812,12 +1114,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
     if (read_only)
       ImGui::BeginDisabled();
 
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(name);
     if (!entry->description.empty() && ImGui::IsItemHovered()) {
       ImGui::SetTooltip("%s", entry->description.c_str());
     }
-    ImGui::SameLine(240.0f);
-    if (rex::ui::DrawCvarWidget(*entry, 160.0f, /*persist=*/true)) {
+    ImGui::SameLine(Px(kLabelWidth));
+    if (rex::ui::DrawCvarWidget(*entry, Px(kItemWidth), /*persist=*/true)) {
       SaveAdvanced();
     }
 
@@ -836,6 +1139,12 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog {
   std::vector<rex::ui::vulkan::DeviceInfo> vulkan_devices_;
 #endif
   rex::input::InputSystem* input_system_;
+  const rex::system::AchievementManager* achievements_;
+  menu::PadReader pad_;
+  float scale_ = 1.0f;
+  int tab_ = 0;
+  bool busy_ = false;               // something is open on top, or being typed or dragged
+  const char* picking_ = nullptr;  // the keyboard setting that waits for a key
   std::unique_ptr<rex::ui::SettingsDialog> dev_settings_overlay_;
 
   rex::system::AutoUpdater auto_updater_;
@@ -861,6 +1170,10 @@ int VolumePercentFromAmplitude(double amplitude) {
   if (db <= kMinVolumeDb)
     return 0;
   return std::clamp(static_cast<int>(std::lround(100.0 - db * 100.0 / kMinVolumeDb)), 0, 100);
+}
+
+void MoveKeyOffEscape() {
+  if (rex::cvar::GetFlagByName("keybind_back") == "Escape") rex::cvar::SetFlagByName("keybind_back", "Tab");
 }
 
 void ApplySettingDefaults() {
@@ -953,9 +1266,9 @@ const char16_t* FindNativeStringTranslation(uint32_t language_id, std::string_vi
 std::unique_ptr<rex::ui::ImGuiDialog> CreateSettingsDialog(
     rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window,
     std::filesystem::path user_settings_path, std::filesystem::path app_config_path,
-    rex::input::InputSystem* input_system) {
+    rex::input::InputSystem* input_system, const rex::system::AchievementManager* achievements) {
   return std::make_unique<CuratedSettingsDialog>(drawer, window, std::move(user_settings_path),
-                                                 std::move(app_config_path), input_system);
+                                                 std::move(app_config_path), input_system, achievements);
 }
 
 }  // namespace sf3tsoereborn

@@ -14,9 +14,12 @@
 #include <rex/input/input_system.h>
 #include <rex/runtime.h>
 #include <rex/system/game_data_selector.h>
+#include <rex/system/kernel_state.h>
 #include <rex/version.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/imgui_theme.h>
+#include <rex/ui/keybinds.h>
+#include <rex/ui/windowed_app_context.h>
 #include <rex/ui/window.h>
 #include <imgui.h>
 #include <rex/ui/window.h>
@@ -31,6 +34,7 @@
 #include "graphics_card.h"
 #include "icon.generated.h"
 #include "lobby/lobby_overlay.h"
+#include "menu/stats_overlay.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "settings.h"
@@ -65,7 +69,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     config.game_version = sf3tsoereborn::kVersionString;
 
     // One-shot toast shown top-left as the game starts
-    config.startup_hint = "Press F4 to open settings.";
+    config.startup_hint = "Menu: Esc, or Start + Back on a controller.";
 
     #ifdef _WIN32
         timeBeginPeriod(1);
@@ -88,6 +92,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // are loaded last so they win over both.
     if (std::filesystem::exists(user_settings_path()))
       rex::cvar::LoadConfig(user_settings_path());
+    sf3tsoereborn::MoveKeyOffEscape();
 
     // Two copies side by side: both need a window, and the controller should only move the one in front.
     if (sf3tsoereborn::online::SeveralCopies()) {
@@ -150,11 +155,13 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   std::unique_ptr<rex::ui::ImGuiDialog> OnCreateUserSettingsOverlay() override {
     return sf3tsoereborn::CreateSettingsDialog(
         imgui_drawer(), window(), user_settings_path(), config_path(),
-        static_cast<rex::input::InputSystem*>(runtime()->input_system()));
+        static_cast<rex::input::InputSystem*>(runtime()->input_system()),
+        runtime()->kernel_state() ? &runtime()->kernel_state()->achievements() : nullptr);
   }
 
   // Says goodbye to the friend and closes the router port we opened.
   void OnShutdown() override {
+    stats_overlay_.reset();
     colour_overlay_.reset();
     lobby_overlay_.reset();
     sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
@@ -167,6 +174,16 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     colour_overlay_ = sf3tsoereborn::colours::CreateColourOverlay(drawer);
     lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
+    stats_overlay_ = sf3tsoereborn::menu::CreateStatsOverlay(
+        drawer, [this] { return guest_frame_count_.load(std::memory_order_relaxed); });
+
+    // Esc opens the menu (bind_settings); these do the same. A bind is called with the list of binds locked, so the menu's own
+    // one can only be called after it.
+    const auto open_menu = [this] {
+      app_context().CallInUIThreadDeferred([] { rex::ui::InvokeBind("bind_settings"); });
+    };
+    rex::ui::RegisterBind("bind_menu_f4", "F4", "Open or close the menu", open_menu);
+    rex::ui::RegisterBind("bind_menu_pad", "Back+Start", "Open or close the menu with a controller", open_menu);
   }
 
   // Override virtual hooks for customization:
@@ -179,7 +196,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:
-  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_;
+  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, stats_overlay_;
   std::atomic<uint64_t> guest_frame_count_{0};
   std::chrono::steady_clock::time_point fps_poll_time_ = std::chrono::steady_clock::now();
   uint64_t fps_poll_frame_count_ = 0;

@@ -92,6 +92,8 @@ set(SF3TSOEREBORN_SOURCES
     src/lobby/lobby_rules.cpp
     src/lobby/switch_menu.cpp
     src/lobby/switch_menu_draw.cpp
+    src/menu/menu_pad.cpp
+    src/menu/stats_overlay.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/xbox_live.cpp

@@ -32,6 +32,7 @@
 #include "live_signal.h"
 #include "colours/colour_screen.h"
 #include "lobby/lobby_rules.h"
+#include "menu/menu_pad.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -324,7 +325,14 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
   const auto word = [pad](int at) { return uint16_t(pad[at] << 8 | pad[at + 1]); };
   const bool first_player = (user & 0xFF) == 0 || (user & 0xFF) == 0xFF;
   const sf3tsoereborn::lobby::Pad now{word(0), pad[2], pad[3], int16_t(word(4)), int16_t(word(6))};
-  bool taken = first_player ? sf3tsoereborn::colours::TakePad(now) : sf3tsoereborn::colours::PadTaken();
+  // The Esc menu first: while it's open, what's pressed is for it and not for a menu under it.
+  auto& gate = sf3tsoereborn::menu::TheGate();
+  bool taken = first_player ? gate.Take(word(0), pad[2], pad[3]) : gate.Taken();
+  if (taken) {
+    std::fill_n(pad, 12, uint8_t{0});
+    return;
+  }
+  taken = first_player ? sf3tsoereborn::colours::TakePad(now) : sf3tsoereborn::colours::PadTaken();
   if (!taken && sf3tsoereborn::online::Enabled())
     taken = first_player ? sf3tsoereborn::lobby::TakePad(now) : sf3tsoereborn::lobby::PadTaken();
   if (taken) std::fill_n(pad, 12, uint8_t{0});
@@ -333,5 +341,5 @@ REX_HOOK_RAW(__imp__XamInputGetKeystrokeEx) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetKeystrokeEx");
   if (!original) return sf3tsoereborn::online::Unknown(ctx, base);
   original(ctx, base);
-  if (sf3tsoereborn::colours::PadTaken() || (sf3tsoereborn::online::Enabled() && sf3tsoereborn::lobby::PadTaken())) ctx.r3.u64 = 4306;  // ERROR_EMPTY
+  if (sf3tsoereborn::menu::TheGate().Taken() || sf3tsoereborn::colours::PadTaken() || (sf3tsoereborn::online::Enabled() && sf3tsoereborn::lobby::PadTaken())) ctx.r3.u64 = 4306;  // ERROR_EMPTY
 }

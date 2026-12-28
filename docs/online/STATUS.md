@@ -279,3 +279,22 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   to `src/lobby/canvas.h` as it was; the menu font and overlay are there offline too; `XamInputGetState` asks the colour menu first.
   The one hook on `0x822734A8` is in `lobby_rules.cpp` and asks
   `colours::OnScreenMessage` first. `kOnlineVersion` stays as it is. Next: sending a player's colours to the friend, so that both see the same. That will need a new version.
+- 2026-12-28 (Track A): **fixed: the extra switches for health, gauges and stun did nothing** (the user set S.A. Stocks to +3 and had
+  2; log at 00:19). They were put in a copy of the settings an online fight doesn't read them from. See
+  [dip-switches.md](dip-switches.md). Round Timer, Rounds to Win and S.A. Gauge on Block were in the right place.
+  `kOnlineVersion` is 7: both players need setup again. Checked with the game's own code in an emulator, **not yet in the game.**
+- 2026-12-28 (Track A): **new menu, asked for by the user, after the one of DOA4 Online: Esc, or Start and Back together** (F4 still
+  works). Tabs: Game, Controls, Online, Achievements. The game's own font and colours. **Not yet built into or run in the game.**
+  - Code: `src/settings.cpp` (the menu), `src/menu/menu_pad.*` (the controller), `src/menu/stats_overlay.*` (FPS and ping in the
+    corner). Written new; nothing is copied from DOA4 Online (MIT).
+  - The game sees an untouched controller while the menu is open and until all buttons are let go. The order of who gets the
+    controller in `live_intercept.cpp`: the Esc menu, Colour Edit, the lobby menu.
+  - The keyboard's Back button was Esc. It's Tab now, also when an older config says Esc (`MoveKeyOffEscape`).
+  - The toolkit calls a bind with its list locked, so a bind can't call another one: use `CallInUIThreadDeferred`.
+  - The toolkit's `vsync` setting is the speed of the game's own clock, so it isn't in the menu. VSync there is
+    `vulkan_allow_present_mode_immediate`.
+  - Checked: the real menu code drawn at 1080 and 720 lines and used with a pretend controller; 15 host tests; compile check.
+  - To check in the game: opening and closing both ways, no button leaking into the game, a match online with the menu opened in it.
+- 2026-12-28 (Track A): **plan, not started:** colours for the life and S.A. bars, next to Colour Edit (**Track B, say so here before
+  starting, so that we don't both do it**); a build with the title update and DLC. The update we have (0.0.3.3) isn't the one in
+  `sf3tsoereborn_tu_config.toml`: none of its addresses fit, and all of ours would have to be found again.

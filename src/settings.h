@@ -32,6 +32,7 @@ class InputSystem;
 }  // namespace rex::input
 
 namespace rex::system {
+class AchievementManager;
 class ModRegistry;
 }  // namespace rex::system
 
@@ -48,6 +49,10 @@ int VolumePercentFromAmplitude(double amplitude);
 // before rex::ReXApp::SetupEnvironment() (i.e. before any config file is
 // loaded), so a saved config or CLI/env override still takes precedence.
 void ApplySettingDefaults();
+
+// Escape opens our menu. In a config from before that it's the keyboard's Back button; that becomes Tab. After the configs are
+// loaded.
+void MoveKeyOffEscape();
 
 // Subscribes to the "settings.language_option" mod-registry event so a mod
 // can add its own entry to the Language dropdown without patching this file.
@@ -131,7 +136,8 @@ void PrewarmSettingsDialogCaches();
 std::unique_ptr<rex::ui::ImGuiDialog> CreateSettingsDialog(
     rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window,
     std::filesystem::path user_settings_path, std::filesystem::path app_config_path,
-    rex::input::InputSystem* input_system = nullptr);
+    rex::input::InputSystem* input_system = nullptr,
+    const rex::system::AchievementManager* achievements = nullptr);
 
 }  // namespace sf3tsoereborn
 

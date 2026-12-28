@@ -1,5 +1,5 @@
 @echo off
-rem Starts the game with online play on. In the game, press F4 and open Play Online.
+rem Starts the game with online play on. In the game, press Esc and open the Online tab.
 cd /d "%~dp0"
 set "PY="
 py -3 -c "" >nul 2>nul && set "PY=py -3"
