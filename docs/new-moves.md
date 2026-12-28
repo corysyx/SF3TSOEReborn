@@ -7,7 +7,7 @@ Asked for by the user (Track B), on its own branch `new-moves` until he has trie
 | Sean | Hadoken, with an EX one | down, down-forward, forward + punch (two punches: EX) |
 | Ryu, Ken | Hadoken in the air, one at a time, no EX | the same, in a jump |
 
-Switch **New Moves** in the match rules (on unless it's turned off). Versus, training and online; never in arcade and the trials.
+Switch **New Moves** in the match rules (on unless it's turned off). Arcade, versus, training and online; never in the trials.
 `kOnlineVersion` is 11 because of it: both PCs need the same moves.
 
 Sean's is Ken's in every frame, hit and bit of gauge: the same animation with Sean's drawings, voice and boxes, and the same projectile
