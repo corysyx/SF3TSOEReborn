@@ -573,6 +573,7 @@ void Link::SetColours(std::string packed) {
 }
 
 std::optional<std::pair<std::string, std::string>> Link::Moves() const { return run_ ? run_->Moves() : std::nullopt; }
+std::optional<std::pair<uint8_t, uint8_t>> Link::Packs() const { return run_ ? run_->Packs() : std::nullopt; }
 
 std::string Link::PeerColours() const { return run_ ? run_->PeerColours() : std::string(); }
 
