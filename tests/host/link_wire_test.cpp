@@ -91,9 +91,32 @@ void Stun() {
   }
 }
 
+void Colours() {
+  std::string whole;
+  for (int i = 0; i < 3000; ++i) whole += char(g_random());
+  auto parts = SplitColours(whole);
+  CHECK(parts.size() == 3 && SplitColours("a").size() == 1 && SplitColours("").empty());
+  CHECK(SplitColours(std::string(kMostColours, 'x')).size() == 4 && SplitColours(std::string(kMostColours + 1, 'x')).empty());
+  for (const auto& part : SplitColours(std::string(kMostColours, 'x'))) CHECK(part.size() <= kMaxBody);
+  ColourParts in;
+  CHECK(!in.Add(parts[2]) && !in.Add(parts[0]) && !in.Add(parts[0]) && in.Add(parts[1]) == whole);  // any order, one twice
+  // One of something newer in between starts over
+  CHECK(!in.Add(parts[0]) && in.Add(SplitColours("new")[0]) == "new" && !in.Add(parts[1]) && !in.Add(parts[2]) && in.Add(parts[0]) == whole);
+  auto damaged = parts;
+  damaged[1].back() ^= 1;
+  CHECK(!in.Add(damaged[0]) && !in.Add(damaged[1]) && !in.Add(damaged[2]));
+  for (int i = 0; i < 20000; ++i) {
+    auto part = parts[g_random() % 3];
+    part[g_random() % 8] = uint8_t(g_random());
+    part.resize(g_random() % (part.size() + 1));
+    if (const auto out = in.Add(part)) CHECK(out == whole);
+  }
+}
+
 }  // namespace
 
 int main() {
+  Colours();
   Codes();
   Packets();
   Stun();

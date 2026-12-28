@@ -62,6 +62,47 @@ std::array<uint8_t, 4> SessionSum(std::span<const uint8_t> session) {
   return bytes;
 }
 
+namespace {
+constexpr size_t kPartHead = 6, kPartBytes = 1300;  // under kMaxBody
+constexpr size_t kMostParts = (kMostColours + kPartBytes - 1) / kPartBytes;
+}  // namespace
+
+std::vector<std::vector<uint8_t>> SplitColours(std::string_view whole) {
+  std::vector<std::vector<uint8_t>> parts;
+  if (whole.empty() || whole.size() > kMostColours) return parts;
+  const auto sum = SessionSum({reinterpret_cast<const uint8_t*>(whole.data()), whole.size()});
+  const size_t count = (whole.size() + kPartBytes - 1) / kPartBytes;
+  for (size_t i = 0; i < count; ++i) {
+    std::vector<uint8_t>& part = parts.emplace_back(sum.begin(), sum.end());
+    part.push_back(uint8_t(i));
+    part.push_back(uint8_t(count));
+    const std::string_view bytes = whole.substr(i * kPartBytes, kPartBytes);
+    part.insert(part.end(), bytes.begin(), bytes.end());
+  }
+  return parts;
+}
+
+std::optional<std::string> ColourParts::Add(std::span<const uint8_t> part) {
+  if (part.size() <= kPartHead || part.size() > kPartHead + kPartBytes) return std::nullopt;
+  std::array<uint8_t, 4> sum;
+  std::copy_n(part.begin(), sum.size(), sum.begin());
+  const size_t number = part[4], count = part[5];
+  if (count < 1 || count > kMostParts || number >= count) return std::nullopt;
+  if (sum != sum_ || parts_.size() != count) {
+    sum_ = sum;
+    parts_.assign(count, {});
+  }
+  parts_[number].assign(part.begin() + kPartHead, part.end());
+  std::string whole;
+  for (const std::string& each : parts_) {
+    if (each.empty()) return std::nullopt;
+    whole += each;
+  }
+  parts_.clear();
+  if (SessionSum({reinterpret_cast<const uint8_t*>(whole.data()), whole.size()}) != sum) return std::nullopt;
+  return whole;
+}
+
 std::vector<uint8_t> WriteGreeting(const Greeting& greeting) {
   std::vector<uint8_t> body(12);
   Put(body, 0, greeting.version, 4);

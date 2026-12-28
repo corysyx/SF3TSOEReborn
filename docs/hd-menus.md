@@ -5,7 +5,7 @@ Esc menu, and both only change the looks: players with and without them can play
 
 ## Drawing size
 
-Esc, Game. The toolkit's `resolution_scale` (1, 2 or 3): the graphics card draws everything at 2 or 3 times the size. The menus are vector art, so
+Esc, Display. The toolkit's `resolution_scale` (1, 2 or 3): the graphics card draws everything at 2 or 3 times the size. The menus are vector art, so
 their text and shapes become really sharp. Pictures stay as they are.
 
 ## AI pictures
@@ -31,6 +31,8 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
 - **No two pictures have the same size** (`all_different()`). The engine finds a picture it already has by its place in memory and its size, and
   then shows what was on it before (`TextureCache::FindOrCreateTexture`: `textures_.find(key)`, whose `replacement_content_hash_` is the old
   one). The game uses a place again for the next picture, and 150 of them were 96 by 96, so arrows and buttons swapped now and then.
+- **Pictures from an older version** are left out as the game starts, so the game's own ones show, and the update starts by itself (`LeaveOutOldPictures`; a line in the
+  corner says so). They show after a restart. When the player presses Stop, `stopped.txt` keeps it from starting by itself again.
 - **Never clear more than `PictureMemory()`.** The first version took plain rows for tiles, and wiped the start of whatever came next in memory:
   tops of pictures were missing all over. The sizes are checked against the game's own `D3DDevice_CreateTexture` for 8436 shapes.
 - **Small portraits** (command list, replays, life bars) are the big ones made small, so they're drawn again from those (`REDRAWN`). Q has no big one.
@@ -43,3 +45,14 @@ Esc, Controls, "Button icons": Xbox or PlayStation. The game's menus have both s
 `_global.platform == "xbox"`. Telling them "ps3" would also change menu rows, messages and what presses do. `src/menu/button_icons.cpp` instead
 changes the 21 comparisons that only pick a picture, one byte each, in the copy of the menus that `colours::MountMenuRow` makes as the game starts.
 Our own menus ask `menu::ButtonName` and `Canvas::Button`.
+
+# The window
+
+Esc, Display (`src/video/window_mode.*`): Window, Borderless or Fullscreen, at once. Alt + Enter switches between the window and the last of the other two.
+
+- The engine's fullscreen is a window without a frame. Borderless is just that; Fullscreen also keeps it in front of all other windows while it's in use
+  (`fullscreen_in_front`). There's no real difference in the picture or its delay: with Direct3D 12 Windows shows both the same way.
+- The window can have any size: from a list, or by dragging its edges. It's kept in `last_window_width`
+  and `last_window_height`. The engine's own `window_width` would also change the console's screen, and with it the picture's shape, so it's only set while the window opens. The
+  picture keeps its shape, with black bars where it doesn't fit. The old `resolution` setting is no longer in the menu.
+- **Not yet tried on a real PC.**

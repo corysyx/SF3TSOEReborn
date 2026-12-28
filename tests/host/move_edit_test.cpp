@@ -3,6 +3,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "colours/colour_editor.h"
 #include "moves/move_editor.h"
@@ -248,8 +249,44 @@ static void Menu()
     CHECK(std::ranges::all_of(seen, [](bool each) { return each; }));
 }
 
+// Whose drawings a fighter is in, and whose hit it is, read from the game's memory
+static void Owners()
+{
+    std::vector<uint8_t> memory(0x83500000);  // zeros take no real memory until touched
+    uint8_t* const base = memory.data();
+    const auto half = [&](uint32_t at, uint32_t v) { base[at] = uint8_t(v >> 8), base[at + 1] = uint8_t(v); };
+    const auto word = [&](uint32_t at, uint32_t v) { half(at, v >> 16), half(at + 2, v); };
+    constexpr uint32_t kFighter = 0x82F073C0, kThing = 0x83400000, kRecords = 0x820CCCF0, kRecordSize = 0x1C;
+    const auto animation = [&](int fighter, uint32_t at) { return half(kFighter + 0x39C, uint32_t(fighter)), word(kFighter + 0x200, at), AnimationOwner(base, kFighter); };
+    struct Range { uint32_t first, end; int owner; };
+    for (const Range& r : {Range{0x82DE69E0, 0x82DE9130, kRyu}, Range{0x82DD14D0, 0x82DD3B80, kKen}, Range{0x82D79070, 0x82D7C5D0, kAkuma}, Range{0x82CC1580, 0x82CC3AD0, kAkuma}})
+        for (const int fighter : {kRyu, kKen, kSean, kAkuma}) {
+            const int expected = fighter == r.owner ? 0 : r.owner;
+            CHECK(animation(fighter, r.first) == expected && animation(fighter, r.end - 8) == expected);
+        }
+    CHECK(animation(kRyu, 0x82DE9130) == kKen && animation(kKen, 0x82DE9130) == 0);  // Ryu's end is where Ken's start
+    CHECK(animation(kSean, 0x82DD3B80) == 0 && animation(kSean, 0) == 0 && animation(1, 0x82DE9130) == 0);
+
+    // What's thrown, by its record
+    half(kThing + 6, 2), word(kThing + 0x390, kFighter), half(kFighter + 0x39C, kRyu);
+    const auto thrown = [&](uint32_t record) { return word(kThing + 0x330, kRecords + kRecordSize * record), AttackOwner(base, kThing); };
+    for (const uint32_t record : {0u, 7u, 8u, 39u, 44u, 113u, 122u, 127u, 132u, 243u}) CHECK(thrown(record) == 0);
+    CHECK(thrown(40) == kKen && thrown(43) == kKen && thrown(114) == kAkuma && thrown(121) == kAkuma && thrown(128) == kAkuma && thrown(131) == kAkuma);
+    word(kThing + 0x390, 0);
+    CHECK(thrown(40) == 0);
+    word(kThing + 0x390, kFighter), word(kThing + 0x330, 0);
+    CHECK(AttackOwner(base, kThing) == 0);
+
+    // His own move, with Ken's line
+    half(kFighter + 6, 1), half(kFighter + 0x26, 4), half(kFighter + 0x28, 0x11), word(kFighter + 0x3C8, 0x82DF41BC);
+    CHECK(AttackOwner(base, kFighter) == kKen);
+    half(kFighter + 0x39C, kKen);
+    CHECK(AttackOwner(base, kFighter) == 0);
+}
+
 int main()
 {
+    Owners();
     List(), Changing(), Motions(), Versions(), Keeping(), Menu();
     std::puts(failed ? "FAILED" : "ok");
     return failed != 0;

@@ -12,6 +12,7 @@
 #include "online/play_online.h"
 #include "online/play_online_menu.h"
 #include "video/crt_filter.h"
+#include "video/window_mode.h"
 
 #include <algorithm>
 #include <array>
@@ -128,54 +129,13 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 21> kBasicCvarNames = {
+constexpr std::array<const char*, 22> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
     "show_game_fps", "button_icons", "show_online_ping", "online_friends",
-    "online_friends_only", "crt_filter", "crt_strength"};
+    "online_friends_only", "crt_filter", "crt_strength", "fullscreen_in_front"};
 
-
-// Named resolution presets offered by DrawResolutionRow, ordered ascending.
-constexpr std::array<const char*, 4> kResolutionPresetsAscending = {"720p", "1080p", "1440p",
-                                                                    "4K"};
-
-// Vertical pixel count of each named resolution preset.
-int ResolutionHeightFor(const char* option) {
-  std::string_view opt(option);
-  if (opt == "720p")
-    return 720;
-  if (opt == "1080p")
-    return 1080;
-  if (opt == "1440p")
-    return 1440;
-  if (opt == "4K")
-    return 2160;
-  return 720;
-}
-
-// Number of leading entries of kResolutionPresetsAscending that fit on the
-// display the settings window currently resides on -- offering a preset
-// taller than the desktop's own resolution just leaves the player with an
-// oversized window/fullscreen mode they can't fully see.
-// window->GetDesktopDisplayHeight() is routed through the SDK's Window
-// abstraction (SDL under the hood on every platform), so this works on
-// Windows, X11, and Wayland alike without any platform-specific code here.
-// A 0 result (no window yet, or the backend couldn't answer) means "assume
-// everything fits" -- fail open rather than hide presets over a query that
-// simply isn't available.
-int AllowedResolutionCount(rex::ui::Window* window) {
-  uint32_t display_height = window ? window->GetDesktopDisplayHeight() : 0;
-  if (display_height == 0)
-    return static_cast<int>(kResolutionPresetsAscending.size());
-  int count = 0;
-  for (const char* opt : kResolutionPresetsAscending) {
-    if (static_cast<uint32_t>(ResolutionHeightFor(opt)) > display_height)
-      break;
-    ++count;
-  }
-  return std::max(count, 1);
-}
 
 // audio_volume is stored (and applied to samples by the SDL audio driver) as
 // linear amplitude, but human loudness perception is roughly logarithmic --
@@ -397,18 +357,21 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
           ImGui::EndTabItem();
         };
         page(0, "Game", [this] { DrawGameTab(); });
-        page(1, "Controls", [this] { DrawControlsTab(); });
-        page(2, "Online", [this] { DrawOnlineTab(); });
-        page(3, "Extras", [this] { DrawExtrasTab(); });
-        page(4, "Achievements", [this] { DrawAchievementsTab(); });
+        page(1, "Display", [this] { DrawDisplayTab(); });
+        page(2, "Controls", [this] { DrawControlsTab(); });
+        page(3, "Online", [this] { DrawOnlineTab(); });
+        page(4, "Extras", [this] { DrawExtrasTab(); });
+        page(5, "Achievements", [this] { DrawAchievementsTab(); });
         if (next >= 0) tab_ = to_first_ = next;
         ImGui::EndTabBar();
       }
       ImGui::Separator();
       if (ImGui::Button("Close (Esc)")) CloseMenu();
       ImGui::SameLine();
-      ImGui::TextDisabled("Pad: %s picks, %s closes, %s and %s change the tab", menu::ButtonName("A"), menu::ButtonName("B"), menu::ButtonName("LB"),
+      ImGui::TextDisabled("%s picks, %s closes, %s and %s switch pages", menu::ButtonName("A"), menu::ButtonName("B"), menu::ButtonName("LB"),
                           menu::ButtonName("RB"));
+      ImGui::SameLine();
+      DrawQuit();
     }
     ImGui::End();
 
@@ -433,7 +396,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   }
 
  private:
-  static constexpr int kTabs = 5, kLookVars = 5;
+  static constexpr int kTabs = 6, kLookVars = 5;
   static constexpr float kLabelWidth = 250.0f, kItemWidth = 330.0f;
   static constexpr size_t kInputOrder = 65;
 
@@ -515,8 +478,11 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (ImGui::Button("Restart now")) {
         if (rex::platform::process::Relaunch() && window_) window_->RequestClose();
       }
-      ImGui::SameLine();
     }
+    DrawUpdateSection();
+  }
+
+  void DrawQuit() {
     const char* const quit = "Quit Game";
     const float size = ImGui::CalcTextSize(quit).x + 2 * ImGui::GetStyle().FramePadding.x;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - size));
@@ -532,7 +498,6 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (ImGui::Button("No")) ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
     }
-    DrawUpdateSection();
   }
 
   void Note(const char* text) const {
@@ -608,8 +573,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       const std::string words = progress.total > 0 ? std::to_string(progress.done) + " of " + std::to_string(progress.total) : "...";
       ImGui::ProgressBar(part, ImVec2(-FLT_MIN, 0), words.c_str());
       if (ImGui::Button("Stop")) menu::StopHdPictures();
-      Note("You can close this menu and play on; the game may be slower meanwhile. If you stop or close the game, it goes on from there "
-           "next time.");
+      Note("You can close this menu and play on; the game may be slower meanwhile. If you stop it, the button here goes on from there.");
       return;
     }
     if (progress.state == HdProgress::kDone) {
@@ -627,7 +591,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::TextDisabled("Ready, and up to date.");
       return;
     }
-    if (found == menu::HdPictures::kOld) ImGui::TextWrapped("There's an update for your pictures. It stops arrows and buttons from swapping.");
+    if (found == menu::HdPictures::kOld)
+      ImGui::TextWrapped(menu::OldPicturesLeftOut() ? "Your pictures need an update, because arrows and buttons can show in each other's place. Until then the game shows its own ones."
+                                                    : "Your pictures need an update, because arrows and buttons can show in each other's place.");
     if (ImGui::Button(found == menu::HdPictures::kOld ? "Update" : "Download and make them")) menu::StartHdPictures();
     if (found == menu::HdPictures::kNone)
       Note("Downloads a free AI tool (45 MB) and makes the pictures from your own game files with your graphics card. It needs about 5 GB, "
@@ -641,7 +607,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("CRT filter");
     ImGui::SameLine(Px(kLabelWidth));
-    ImGui::SetNextItemWidth(Px(kItemWidth));
+    ImGui::SetNextItemWidth(-FLT_MIN);  // long names
     if (ImGui::BeginCombo("##crt", video::kFilters[row].words)) {
       for (size_t i = 0; i < video::kFilters.size(); ++i)
         if (ImGui::Selectable(video::kFilters[i].words, i == row)) video::Pick(i);
@@ -659,7 +625,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       rex::cvar::SetFlagByName("crt_strength", std::to_string(strength), /*persist=*/true);
       SaveBasic();
     }
-    Note("Shows in fights, at once. It looks best in fullscreen with the 4K drawing size. Smooth edges goes off with it, after a restart.");
+    Note("Shows in fights, at once. It looks best full screen with the 4K drawing size. Smooth edges goes off with it, after a restart.");
   }
 
   void DrawFolder(const char* label, const std::filesystem::path& folder) {
@@ -679,33 +645,40 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     DrawAudioVolumeRow();
     DrawTick("audio_mute", "Mute all sound");
 
+    ImGui::SeparatorText("Folders");
+    DrawFolder("Game files", rex::cvar::GetFlagByName("game_data_root"));
+    DrawFolder("Saves and settings", user_settings_path_.parent_path());
+    DrawFolder("Logs", rex::filesystem::GetExecutableFolder() / "logs");
+  }
+
+  void DrawDisplayTab() {
+    ImGui::SeparatorText("Window");
+    DrawWindowRows();
+
     ImGui::SeparatorText("Picture");
-    static constexpr std::pair<const char*, const char*> kModes[] = {{"false", "Window"}, {"true", "Fullscreen"}};
-    DrawChoice("fullscreen", "Display mode", kModes);
-    DrawResolutionRow();
     // The game draws for 1280x720 whatever the window's size. This makes the graphics card draw it all in more detail.
     static constexpr std::pair<const char*, const char*> kDrawing[] = {{"1", "Normal (720p)"}, {"2", "1440p"}, {"3", "4K"}};
     DrawChoice("resolution_scale", "Drawing size", kDrawing);
-    DrawFilter();
+    Note("Bigger is sharper and needs a stronger graphics card. If the picture has faults, go back to Normal.");
     static constexpr std::pair<const char*, const char*> kSmoothing[] = {
         {"none", "Off"}, {"fxaa", "FXAA"}, {"fxaa_extreme", "FXAA Extreme"}};
     DrawChoice("swap_post_effect", "Smooth edges", kSmoothing);
+    Note("Softens text too. With a bigger drawing size, Off looks best.");
     static constexpr std::pair<const char*, const char*> kEffects[] = {
         {"bilinear", "Normal"}, {"cas", "Sharper"}, {"fsr", "FSR"}};
     if (const auto* effect = rex::cvar::GetFlagInfo("present_effect"); effect && effect->constraints.allowed_values.size() > 1)
       DrawChoice("present_effect", "Fit to the screen", kEffects);
     static constexpr std::pair<const char*, const char*> kTearing[] = {{"false", "On"}, {"true", "Off"}};
-    if (rex::cvar::GetFlagByName("gpu_backend") != "d3d12") DrawChoice("vulkan_allow_present_mode_immediate", "VSync", kTearing);
-    Note("Drawing size: a bigger one makes menus sharp and needs a stronger graphics card. If the picture has faults, go back to Normal. "
-         "Smooth edges softens text; with a bigger drawing size, Off looks best.");
-    Note("VSync stops the picture tearing, and can add a little input lag. Display mode changes at once; the others "
-         "change after a restart.");
+    if (rex::cvar::GetFlagByName("gpu_backend") != "d3d12") {
+      DrawChoice("vulkan_allow_present_mode_immediate", "VSync", kTearing);
+      Note("Stops the picture tearing, and can add a little input lag.");
+    }
     DrawTick("show_game_fps", "Show FPS over the game");
 
-    ImGui::SeparatorText("Folders");
-    DrawFolder("Game files", rex::cvar::GetFlagByName("game_data_root"));
-    DrawFolder("Saves and settings", user_settings_path_.parent_path());
-    DrawFolder("Logs", rex::filesystem::GetExecutableFolder() / "logs");
+    if (rex::cvar::GetFlagInfo("crt_filter")) {
+      ImGui::SeparatorText("Old screen look");
+      DrawFilter();
+    }
 
     ImGui::Spacing();
     if (ImGui::CollapsingHeader("Graphics card and testing")) DrawAdvanced();
@@ -974,34 +947,47 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::PopID();
   }
 
-  void DrawResolutionRow() {
-    const auto* entry = rex::cvar::GetFlagInfo("resolution");
-    if (!entry)
-      return;
-    const auto& kOptions = kResolutionPresetsAscending;
-    int count = std::clamp(AllowedResolutionCount(window_), 1, static_cast<int>(kOptions.size()));
-    std::string current = entry->getter();
-    int cur_idx = 0;
-    for (int i = 0; i < count; ++i) {
-      if (current == kOptions[i]) {
-        cur_idx = i;
-        break;
+  void DrawWindowRows() {
+    using video::WindowMode;
+    static constexpr std::pair<WindowMode, const char*> kModes[] = {
+        {WindowMode::kWindow, "Window"}, {WindowMode::kBorderless, "Borderless"}, {WindowMode::kFullscreen, "Fullscreen"}};
+    const WindowMode now = video::CurrentWindowMode();
+    ImGui::PushID("window");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Display mode");
+    ImGui::SameLine(Px(kLabelWidth));
+    for (const auto& [mode, words] : kModes) {
+      if (mode != kModes[0].first) ImGui::SameLine();
+      if (ImGui::RadioButton(words, now == mode) && now != mode) {
+        video::PickWindowMode(window_, mode);
+        SaveBasic();
       }
     }
+    if (now == WindowMode::kWindow && window_) DrawWindowSizes();
+    ImGui::PopID();
+    Note(now == WindowMode::kWindow && size_later_ ? "The new size comes after a restart."
+         : now == WindowMode::kWindow     ? "Drag the edges for any size in between. The game remembers it."
+         : now == WindowMode::kBorderless ? "Fills the screen. Other windows can go in front of it."
+                                          : "Fills the screen and stays in front of other windows until you switch to one.");
+  }
 
+  void DrawWindowSizes() {
+    static constexpr std::pair<uint32_t, uint32_t> kSizes[] = {{960, 540}, {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800}};
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Resolution");
+    ImGui::TextUnformatted("Window size");
     ImGui::SameLine(Px(kLabelWidth));
     ImGui::SetNextItemWidth(Px(kItemWidth));
-    ImGui::PushID("resolution");
-    int idx = cur_idx;
-    // Format string is a fixed label, not a %d placeholder -- SliderInt just
-    // displays it verbatim.
-    if (ImGui::SliderInt("##v", &idx, 0, count - 1, kOptions[idx])) {
-      rex::cvar::SetFlagByName("resolution", kOptions[idx], /*persist=*/true);
-      SaveBasic();
+    const auto words = [](uint32_t width, uint32_t height) { return std::to_string(width) + " x " + std::to_string(height); };
+    const uint32_t width = window_->GetActualPhysicalWidth(), height = window_->GetActualPhysicalHeight();
+    if (!ImGui::BeginCombo("##size", words(width, height).c_str())) return;
+    const auto room = video::RoomForWindow(*window_);
+    for (const auto& [wide, high] : kSizes) {
+      if (room && (wide > room->first || high > room->second)) break;
+      if (!ImGui::Selectable(words(wide, high).c_str(), wide == width && high == height)) continue;
+      size_later_ = !video::ResizeWindow(*window_, wide, high);
+      video::SaveWindowSize(user_settings_path_);
     }
-    ImGui::PopID();
+    ImGui::EndCombo();
   }
 
   void DrawUserNameRow() {
@@ -1275,6 +1261,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     bool on = false;
   };
   std::optional<HdMenus> hd_menus_;
+  bool size_later_ = false;  // the window couldn't be resized now
   menu::HdProgress::State hd_state_ = menu::HdProgress::kNothing;
   int tab_ = 0;
   int to_first_ = -1;

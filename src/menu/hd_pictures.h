@@ -2,9 +2,11 @@
 // running scripts/hd_menus.py out of sight. The pictures themselves can't be offered as a download: they're the game's art.
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sf3tsoereborn::menu {
 
@@ -22,8 +24,13 @@ enum class HdPictures { kNone, kOld, kReady };
 HdPictures FindHdPictures();
 
 void StartHdPictures();
-void StopHdPictures();  // what's made stays, and the next start goes on from there
+void StopHdPictures();  // what's made stays, and the button goes on from there
 HdProgress HdPicturesProgress();
+
+// As the game starts, with the folders that it takes pictures from: pictures from an older version of the script are left out, as they
+// show in the wrong places, and brought up to date meanwhile. Not when the player stopped that, or `may_start` is false.
+void LeaveOutOldPictures(std::vector<std::filesystem::path>& folders, bool may_start);
+bool OldPicturesLeftOut();
 
 void OpenPythonPage();  // the engine's LaunchWebBrowser isn't in the ready-made toolkit
 

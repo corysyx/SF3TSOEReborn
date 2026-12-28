@@ -77,8 +77,18 @@ inline constexpr int kButtons = 7;
 using ButtonSwaps = std::array<Swaps, kButtons>;
 std::string SwapsToText(const ButtonSwaps& swaps);
 std::optional<ButtonSwaps> SwapsFromText(std::string_view text, int fighter, std::string* problem = nullptr);
-// The colours of projectiles that look like themselves, by the row that they have in the fighter's file: what the other player
-// online can be shown.
-Changes OwnLookColours(const Swaps& swaps);
+
+// What the other player online has to know to see this fighter as we do, besides the outfit, which the game itself sends: the colours of
+// his effects, and what his projectiles look like. As a message, and back.
+struct SentLook {
+    int fighter = 0;
+    Changes effects;  // effect rows only
+    Swaps swaps;      // with a size and colours only for the looks that he has
+    bool operator==(const SentLook&) const = default;
+};
+inline constexpr size_t kMostSent = 5200;  // more than all of one fighter's projectiles and effects; online/link_wire.h carries as much
+std::string PackLook(const SentLook& look);
+// What arrives comes from another PC: anything that isn't exactly right gives nothing.
+std::optional<SentLook> UnpackLook(std::string_view packed);
 
 }  // namespace sf3tsoereborn::colours

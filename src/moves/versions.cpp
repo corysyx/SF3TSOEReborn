@@ -136,6 +136,38 @@ int DonorNow(const uint8_t* base, uint32_t fighter)
     return now.donor && uint32_t(now.donor->fighter) != Half(base, fighter + kNumber) ? now.donor->fighter : 0;
 }
 
+int AnimationOwner(const uint8_t* base, uint32_t fighter)
+{
+    constexpr uint32_t kAnimation = 0x200;
+    struct Range { int fighter; uint32_t from, to; };
+    static constexpr Range kRanges[] = {  // attacks, landings
+        {kRyu, 0x82DE69E0, 0x82DE9130}, {kRyu, 0x82D84670, 0x82D865A0}, {kKen, 0x82DD14D0, 0x82DD3B80}, {kKen, 0x82DE9130, 0x82DEA8E0},
+        {kAkuma, 0x82D79070, 0x82D7C5D0}, {kAkuma, 0x82CC1580, 0x82CC3AD0}};
+    const uint32_t at = Word(base, fighter + kAnimation), number = Half(base, fighter + kNumber);
+    if (!PicturesOf(int(number))) return 0;
+    for (const Range& range : kRanges)
+        if (at >= range.from && at < range.to) return uint32_t(range.fighter) == number ? 0 : range.fighter;
+    return 0;
+}
+
+int AttackOwner(const uint8_t* base, uint32_t attacker)
+{
+    constexpr uint32_t kKind = 6, kFighterKind = 1, kThrower = 0x390, kRecord = 0x330, kRecords = 0x820CCCF0, kRecordSize = 0x1C, kRecordCount = 243;
+    if (Half(base, attacker + kKind) == kFighterKind) {
+        if (const int donor = DonorNow(base, attacker)) return donor;
+        return InUppercut(base, attacker) ? kKen : 0;
+    }
+    struct Thrown { int fighter; uint32_t first, last; };
+    static constexpr Thrown kThrown[] = {{kRyu, 0, 7}, {kKen, 40, 43}, {kAkuma, 114, 121}, {kAkuma, 128, 131}};
+    const uint32_t thrower = Word(base, attacker + kThrower), record = (Word(base, attacker + kRecord) - kRecords) / kRecordSize;
+    if (record >= kRecordCount || !thrower) return 0;
+    const int number = int(Half(base, thrower + kNumber));
+    if (!PicturesOf(number)) return 0;
+    for (const Thrown& each : kThrown)
+        if (record >= each.first && record <= each.last) return each.fighter == number ? 0 : each.fighter;
+    return 0;
+}
+
 Borrowed::Borrowed(uint8_t* base, uint32_t fighter, int donor) : base_(base), fighter_(fighter)
 {
     for (size_t i = 0; i < kTables; ++i) {

@@ -114,10 +114,17 @@ always belongs to one move, also when that one is taken off.
   says which sound: his own voice. Ken's Shoryuken doesn't burn from anybody else.
 - Akuma has no EX moves: his versions don't take any gauge, and he gets none with the versions of the others.
 
+- **Outside the move's own code.** While a hit freezes the fight and while he lands, the game goes on with the animation itself (`sub_822F7888`, `sub_822FB778`, `sub_822FBD60`).
+  He borrowed nothing then, so the numbers of the other fighter's pictures came through, which aren't loaded: he flashed, up to 22 frames. Now it goes by whose
+  animation he's in (`AnimationOwner`).
+- **What the hit does.** How far and how the opponent flies, and the damage, go by the attacker's number (`sub_822CA5D0` copies it with the hit, `sub_822C9868` is the damage).
+  So Akuma's Tatsumaki from Ryu threw like Ryu's. The number is the owner's for those two calls (`AttackOwner`, also for the fireballs).
+
 **Checked** with the game's own code in an emulator, from the pressed buttons on: every version, strength, fighter and both players, against the real one: the
 same in every frame (step, place, height, hit, boxes' numbers). Tackle and Roll, a charge motion, moves in the air, new moves, and two Ryus with different settings.
-**Not checked: the running game, hitting somebody, the fireballs on screen.**
+And in whole fights, hitting and blocked: the other one's flight, the times and the pictures are the same, but for 1 or 2 dots sideways and 1 to 3 points of life.
+Those 2 dots can decide whether somebody just out of reach still blocks. **Not checked: the running game.**
 
-`kOnlineVersion` is 16. A version is still nine bytes when it's sent. In the file a line can have `=motions:versions` before the name.
+`kOnlineVersion` is 17. A version is still nine bytes when it's sent. In the file a line can have `=motions:versions` before the name.
 
 When Sean lands from his Shoryuken without holding down, his chewing-gum pose (811 and 812) showed for four frames. It's 330 and 409 now.

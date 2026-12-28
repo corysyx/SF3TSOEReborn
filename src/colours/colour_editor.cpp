@@ -188,11 +188,7 @@ Editor::Tones Editor::TonesOf(const Piece& piece) const
     std::vector<Colour> now, original;
     for (const int i : piece.colours) now.push_back(own_[size_t(i)]), original.push_back(Original()[size_t(i)]);
     if (now == original) return {-1, -1};
-    for (int tint = 0; tint < kTints; ++tint)
-        if (TintedPart(original, tint, Current().glows) == now) return {tint, tint};
-    for (int light = 0; light < kTints; ++light)
-        for (int shadow = 0; shadow < kTints; ++shadow)
-            if (TwoTone(original, light, shadow, Current().glows) == now) return {light, shadow};
+    if (const auto found = FindTones(original, now, Current().glows)) return {found->first, found->second};
     return {-2, -2};
 }
 
@@ -203,7 +199,7 @@ void Editor::PickPiece(int piece)
     on_shadow_ = false;
     tones_ = TonesOf(pieces_[size_t(piece)]);
     column_ = tones_.light < 0 ? 0 : tones_.light % kTintColumns + 1;
-    line_ = tones_.light < 0 ? 1 : tones_.light / kTintColumns;
+    line_ = tones_.light < 0 ? kBrightRow : tones_.light / kTintColumns;
 }
 
 bool Editor::CanWearGi() const { return WearsGi(fighter_) && !Current().IsEffect(); }

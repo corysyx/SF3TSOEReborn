@@ -53,15 +53,7 @@ std::optional<Changes> FromText(std::string_view text, std::string* problem = nu
 // Puts the changes into a fighter's colour file, as the game has it in memory. A file too short for an outfit is left alone.
 void Apply(const Changes& changes, std::span<uint8_t> file);
 
-// The effects of one fighter as a message for the other player online, and back. Rows without changes aren't in it, and neither
-// is what no longer fits: projectiles go first, flashes last.
-// What arrives comes from another PC: anything that isn't exactly right gives nothing.
-struct EffectColours {
-    int fighter = 0;
-    Changes changes;  // effect rows only
-    bool operator==(const EffectColours&) const = default;
-};
-std::string PackEffects(int fighter, const Changes& changes);
-std::optional<EffectColours> UnpackEffects(std::string_view packed);
+// Whether a fighter's file, or the shared one, can have changes in this row.
+bool IsRow(int row);
 
 }  // namespace sf3tsoereborn::colours

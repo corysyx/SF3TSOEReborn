@@ -41,6 +41,7 @@
 #include "menu/button_icons.h"
 #include "settings.h"
 #include "video/crt_filter.h"
+#include "video/window_mode.h"
 #include "version.generated.h"
 
 // Single on/off vsync toggle for this renderer, layered on top of the SDK's
@@ -96,6 +97,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     if (std::filesystem::exists(user_settings_path()))
       rex::cvar::LoadConfig(user_settings_path());
     sf3tsoereborn::MoveKeyOffEscape();
+    sf3tsoereborn::video::OpenAtLastSize();
 
     // Two copies side by side: both need a window, and the controller should only move the one in front.
     if (sf3tsoereborn::online::SeveralCopies()) {
@@ -132,6 +134,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     if (sf3tsoereborn::online::SeveralCopies())
       window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
 
+    sf3tsoereborn::video::WatchWindow(*window(), user_settings_path(), !sf3tsoereborn::online::SeveralCopies());
     window()->SetIcon(sf3tsoereborn::kIconPNG, sf3tsoereborn::kIconPNGSize);
 
     // Feed the F3 debug overlay's "Guest FPS" readout. RegisterTick fires once

@@ -13,6 +13,8 @@
 #include <rex/runtime.h>
 #include <rex/system/interfaces/graphics.h>
 
+#include "menu/hd_pictures.h"
+#include "online/live_intercept.h"
 #include "video/final_picture_shader.h"
 #include "video/final_picture_spirv.h"
 
@@ -85,19 +87,25 @@ void PutShader(rex::Runtime& runtime, bool with_pictures)
 {
     State& state = TheState();
     auto* const graphics = runtime.graphics_system();
-    if (!state.ready || !graphics) return;
-    // With Direct3D 12 on Intel chips the engine draws in another way that this shader isn't for. Its list of shaders is named after the
-    // way. On Vulkan it's one way for all.
-    std::error_code none;
-    const auto lists = runtime.cache_root() / "shaders" / "shareable";
-    const bool usual = std::filesystem::exists(lists / "58410B16.rtv.d3d12.xpso", none);
-    const bool other = std::filesystem::exists(lists / "58410B16.rov.d3d12.xpso", none);
-    if (usual && !other) Write(state.folder / kWithAlphaTest, kFinalPictureShader);
-    state.needs_vulkan = other && !usual && rex::cvar::GetFlagByName("gpu_backend") != "vulkan";
+    if (!graphics) return;
     rex::system::AssetReplacementConfig config;
     config.shader_mod_roots = runtime.ModOverlayRoots("shaders");
-    config.shader_mod_roots.push_back(state.folder);
-    if (with_pictures) config.texture_mod_roots = runtime.ModOverlayRoots("textures");
+    if (with_pictures) {
+        config.texture_mod_roots = runtime.ModOverlayRoots("textures");
+        menu::LeaveOutOldPictures(config.texture_mod_roots, !online::SeveralCopies());
+    }
+    if (!state.ready && !(with_pictures && menu::OldPicturesLeftOut())) return;  // as the engine has it already
+    if (state.ready) {
+        // With Direct3D 12 on Intel chips the engine draws in another way that this shader isn't for. Its list of shaders is named after the
+        // way. On Vulkan it's one way for all.
+        std::error_code none;
+        const auto lists = runtime.cache_root() / "shaders" / "shareable";
+        const bool usual = std::filesystem::exists(lists / "58410B16.rtv.d3d12.xpso", none);
+        const bool other = std::filesystem::exists(lists / "58410B16.rov.d3d12.xpso", none);
+        if (usual && !other) Write(state.folder / kWithAlphaTest, kFinalPictureShader);
+        state.needs_vulkan = other && !usual && rex::cvar::GetFlagByName("gpu_backend") != "vulkan";
+        config.shader_mod_roots.push_back(state.folder);
+    }
     config.dump_root = runtime.ModDumpRoot();
     graphics->InitializeAssetReplacement(config);
 }

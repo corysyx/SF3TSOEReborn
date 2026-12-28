@@ -368,3 +368,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **Move Edit is in `online`**, and does two more things that Dujean asked for: a special move can be done with another one's motion, and Ryu,
   Ken, Akuma (and Sean for his two new ones) can have each other's Hadoken, Shoryuken and Tatsumaki. See the end of docs/new-moves.md. Both PCs need the new version
   (`kOnlineVersion` 16). New hooks: `0x82358F90`, `0x824656C0`, `0x822FB778`, `0x822FBCF0`. To check in the real game: hits, the fireballs' colours, an online match.
+- 2026-12-28 (Track A): asked for by both users, and `kOnlineVersion` is **17**, so both PCs need it. **Borrowed moves** no longer flash and hit like the real ones (two causes, see the end of
+  docs/new-moves.md; new hooks `0x822F7888`, `0x822FBD60`, `0x822C9868`, `0x822CA5D0`). **The other player sees projectiles** that look like another one, with their colours and sizes
+  (docs/colours.md). `PackEffects` is now `PackLook` in `projectiles.*`. **The chart** has 288 colours; the ready-made suits name theirs. **Esc** has a page Display with Window, Borderless
+  and Fullscreen, and a window of any size. **Old HD pictures** update by themselves. To check in the real game: all of these; none has been seen running.

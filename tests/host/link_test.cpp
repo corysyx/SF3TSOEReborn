@@ -163,6 +163,9 @@ void PlayAndComeBack() {
   CHECK(Until([&] { return two.link.PeerColours() == "red" && one.link.PeerColours() == "blue"; }));
   one.link.SetColours("green");
   CHECK(Until([&] { return two.link.PeerColours() == "green"; }));
+  const std::string many(3000, 'c');  // more than one packet
+  one.link.SetColours(many);
+  CHECK(Until([&] { return two.link.PeerColours() == many; }));
   one.link.SetSession("full");
   CHECK(Until([&] { return two.link.PeerSession() == "full"; }, 200ms));  // changes go at once
 

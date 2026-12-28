@@ -35,6 +35,44 @@ int main()
     }
 
     // The file
+    // What goes to the other player: all effects and projectiles of this button, and nothing from a damaged message that isn't real
+    {
+        SentLook most{14, {}, {}};
+        for (const int row : {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 52})
+            for (int number = 1; number < kColours; ++number) most.effects[row][number] = {uint8_t(row % 32), uint8_t(number / 2), 1};
+        for (size_t i = 0; i < thrown.size(); ++i) {
+            if (thrown[i].fighter != 14) continue;
+            const int row = SwapRow(int(i), 9);
+            most.swaps.looks[int(i)] = 9, most.swaps.sizes[row] = 90;
+            for (int number = 1; number < kColours; ++number) most.swaps.colours[row][number] = {uint8_t(number / 2), uint8_t(i), 31};
+        }
+        const std::string packed = PackLook(most);
+        CHECK(most.swaps.looks.size() >= 4 && packed.size() <= kMostSent && UnpackLook(packed) == most);
+        CHECK(UnpackLook(PackLook({3, {}, {}})) == (SentLook{3, {}, {}}));
+        // An outfit isn't in it, a look without a size of its own gets the one that fits, and colours of another look stay here.
+        const int thrown_by_ryu = ThrownBy(2, "HADOKEN");
+        const auto few = UnpackLook(PackLook({2, {{0, {{1, {1, 1, 1}}}}, {19, {{2, {3, 4, 5}}}}}, {{{thrown_by_ryu, 5}}, {{SwapRow(thrown_by_ryu, 9), {{1, {}}}}}, {}}}));
+        CHECK(few && few->effects.size() == 1 && few->effects.contains(19) && few->swaps.colours.empty() &&
+              few->swaps.sizes.at(SwapRow(thrown_by_ryu, 5)) == FittingSize(thrown_by_ryu, 5));
+        CHECK(!UnpackLook(packed + packed.substr(2)));  // everything twice
+        for (size_t size = 0; size < packed.size(); ++size)  // cut off: nothing, or whole records
+            if (const auto part = UnpackLook(std::string_view(packed).substr(0, size))) CHECK(PackLook(*part) == packed.substr(0, size));
+        CHECK(!UnpackLook("") && !UnpackLook(packed + "x") && !UnpackLook(PackLook({0, {}, {}})) && !UnpackLook(PackLook({20, {}, {}})));
+        std::string another = packed;  // the same projectiles, but said to be Ryu's
+        another[1] = 2;
+        CHECK(!UnpackLook(another));
+        uint32_t seed = 7;
+        for (int i = 0; i < 20000; ++i) {
+            std::string broken = packed;
+            for (int k = 0; k < 3; ++k) seed = seed * 1103515245 + 12345, broken[(seed >> 8) % broken.size()] = char(seed >> 20);
+            const auto out = UnpackLook(broken);
+            if (!out) continue;
+            for (const auto& [row, colours] : out->effects) CHECK(row >= kFirstEffect && row < kEndShared && !colours.contains(0));
+            for (const auto& [place, look] : out->swaps.looks) CHECK(thrown[size_t(place)].fighter == out->fighter && look < int(looks.size()));
+            for (const auto& [row, size] : out->swaps.sizes) CHECK(size >= kSmallest && size <= kBiggest);
+        }
+    }
+
     const int hadoken = ThrownBy(11, "HADOKEN");
     ButtonSwaps swaps;
     swaps[3] = {{{hadoken, 9}}, {{SwapRow(hadoken, 9), {{5, {31, 2, 0}}, {63, {1, 1, 1}}}}}, {{SwapRow(hadoken, 9), 70}}};
@@ -93,9 +131,14 @@ int main()
     CHECK(editor.On() == Editor::Screen::kLikes && editor.LikeAt() == -1);
     press(P::kRight), press(P::kRight);
     CHECK(editor.LikeAt() == 2);  // without the unread one
+    // Up and down go past places without a projectile, or whose picture couldn't be read.
+    for (int i = 0; i < 40; ++i) {
+        press(i % 3 == 0 ? P::kDown : i % 3 == 1 ? P::kUp : P::kRight);
+        CHECK(editor.LikeAt() >= -1 && editor.LikeAt() < int(looks.size()) && editor.LikeAt() != 1);
+    }
     press(P::kB);
     CHECK(editor.On() == Editor::Screen::kPick && editor.Current().like == -1);
-    press(P::kA), press(P::kDown), press(P::kDown), press(P::kRight), press(P::kRight);
+    press(P::kA), press(P::kDown), press(P::kDown);
     CHECK(editor.LikeAt() == 9);
     CHECK(press(P::kA) == Wish::kSaveLikeAndTry && editor.Current().like == 9 && editor.Row() == SwapRow(hadoken, 9) && editor.Original()[3].red == 9);
     CHECK(!editor.HasOwn() && editor.Swapped().looks.at(hadoken) == 9 && editor.AllSwaps()[1].looks.empty());
@@ -110,7 +153,9 @@ int main()
     // Its colours belong to the button too, and are what the other player is told.
     press(P::kY), press(P::kRight), press(P::kA);
     editor.Saved(true);
-    CHECK(editor.Swapped().looks.at(hadoken) == 0 && OwnLookColours(editor.Swapped()).contains(19) && OwnLookColours(editor.AllSwaps()[0]).empty());
+    CHECK(editor.Swapped().looks.at(hadoken) == 0);
+    const auto told = UnpackLook(PackLook({11, {}, editor.Swapped()}));
+    CHECK(told && told->swaps.looks == editor.Swapped().looks && told->swaps.colours == editor.Swapped().colours);
     to_button(P::kUp);
     CHECK(editor.Current().like == 9 && editor.HasOwn());
     // Copying takes the projectile along.

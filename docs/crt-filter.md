@@ -1,7 +1,7 @@
 # CRT filters and Smooth
 
 HELP & OPTIONS > SETTINGS has **CRT FILTER** where the game had SCAN LINES: OFF, ARCADE, TRINITRON, DOT MASK, HOME TV, CABINET, SCAN LINES.
-The Esc menu has the same setting (Game tab), and how strong it is. It shows in fights, at once.
+The Esc menu has the same setting (Display tab), and how strong it is. It shows in fights, at once.
 
 **FILTER: SMOOTH** is new too: outlines are drawn round and straight in the screen's own resolution. It's used when CRT FILTER is OFF.
 

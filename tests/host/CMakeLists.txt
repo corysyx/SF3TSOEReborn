@@ -29,7 +29,7 @@ add_host_test(plates_test plates_test.cpp ${REPO_SRC}/moves/plates.cpp ${REPO_SR
 add_host_test(move_edit_test move_edit_test.cpp ${REPO_SRC}/moves/versions.cpp ${REPO_SRC}/moves/move_editor.cpp ${REPO_SRC}/moves/move_list.cpp
               ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/colours/colour_editor.cpp ${REPO_SRC}/colours/colour_set.cpp
               ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/projectiles.cpp ${REPO_SRC}/colours/tints.cpp)
-add_host_test(new_moves_test new_moves_test.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/colours/projectiles.cpp)
+add_host_test(new_moves_test new_moves_test.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/colours/projectiles.cpp)
 
 # Online call log (Track A)
 add_host_test(live_log_test live_log_test.cpp ${REPO_SRC}/online/live_log.cpp)

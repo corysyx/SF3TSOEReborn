@@ -23,12 +23,9 @@ std::optional<std::vector<int>> Numbers(std::string_view line)
     }
 }
 
-constexpr char kEffectMessage = char(0x82);
-constexpr size_t kMostPacked = 1300;  // of the 1400 that our link carries
+}  // namespace
 
 bool IsRow(int row) { return (row >= 0 && row < kOutfits) || (row >= kFirstEffect && row < kEndEffects) || (row >= kFirstShared && row < kEndShared); }
-
-}  // namespace
 
 std::string ToText(const Changes& changes)
 {
@@ -85,52 +82,6 @@ void Apply(const Changes& changes, std::span<uint8_t> file)
             file[start + 2 * number + 1] = uint8_t(value >> 8);
         }
     }
-}
-
-// The kind of message and the fighter. Then for each row: its number, a bit for each colour that's there, and those colours as the
-// game's two bytes.
-std::string PackEffects(int fighter, const Changes& changes)
-{
-    std::vector<int> rows;
-    for (const auto& [row, colours] : changes)
-        if (row >= kFirstEffect && IsRow(row) && !colours.empty()) rows.push_back(row);
-    const auto flash = [](int row) { return row == 16 || row == 18 || (row >= 22 && row < kEndEffects); };
-    std::ranges::stable_partition(rows, [&](int row) { return !flash(row); });
-    std::string packed{kEffectMessage, char(fighter)};
-    for (const int row : rows) {
-        std::string one(1 + kColours / 8, '\0');
-        one[0] = char(row);
-        for (const auto& [number, colour] : changes.at(row)) {
-            if (number < 1 || number >= kColours) continue;
-            char& bits = one[size_t(1 + number / 8)];
-            bits = char(bits | 1 << number % 8);
-            const uint16_t value = ToGame(colour);
-            one += char(value & 0xFF);
-            one += char(value >> 8);
-        }
-        if (packed.size() + one.size() <= kMostPacked) packed += one;
-    }
-    return packed;
-}
-
-std::optional<EffectColours> UnpackEffects(std::string_view packed)
-{
-    if (packed.size() < 2 || packed[0] != kEffectMessage) return std::nullopt;
-    EffectColours effects{uint8_t(packed[1]), {}};
-    if (effects.fighter < 1 || effects.fighter >= kFighters) return std::nullopt;
-    for (size_t at = 2; at < packed.size();) {
-        const std::string_view head = packed.substr(at, 1 + kColours / 8);
-        const int row = uint8_t(head[0]);
-        if (head.size() != 1 + kColours / 8 || row < kFirstEffect || !IsRow(row) || effects.changes.contains(row)) return std::nullopt;
-        at += head.size();
-        for (int number = 0; number < kColours; ++number) {
-            if (!(uint8_t(head[size_t(1 + number / 8)]) >> number % 8 & 1)) continue;
-            if (number == 0 || packed.size() - at < 2) return std::nullopt;
-            effects.changes[row][number] = FromGame(uint16_t(uint8_t(packed[at]) | uint8_t(packed[at + 1]) << 8));
-            at += 2;
-        }
-    }
-    return effects;
 }
 
 void ApplyFull(const std::map<int, Colour>& colours, std::span<uint8_t> set)

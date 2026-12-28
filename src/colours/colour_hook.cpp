@@ -27,6 +27,8 @@
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectile_hook.h"
+#include "colours/projectiles.h"
+#include "online/link_wire.h"
 #include "online/play_online.h"
 
 namespace {
@@ -92,6 +94,9 @@ bool Close(Colour a, Colour b)  // the two kinds of colours aren't rounded the s
 
 std::optional<uint32_t> sf3tsoereborn::colours::OwnPlayer(const uint8_t* base) { return OwnSide(base); }
 
+// What this button does to his projectiles. The colour packs' outfits have nothing.
+Swaps SwapsOn(int fighter, int outfit) { return outfit >= 0 && outfit < kButtons ? LoadSwaps(fighter)[size_t(outfit)] : Swaps{}; }
+
 // (all the full sets, fighter, colour pack or 0, outfit, 64 colours out). The one place where a full set comes from. It's asked
 // when a fighter is picked. Online that's only for our own player, and once more for the message that brings the set to the
 // other PC (0x8220A000, "PlayerColors"). So the player's own colours go in here, and the game itself sends them on.
@@ -102,13 +107,11 @@ REX_HOOK_RAW(sub_821E66B0)
     const int fighter = uint8_t(ctx.r4.u32), pack = uint8_t(ctx.r5.u32), outfit = uint8_t(ctx.r6.u32);
     const uint32_t set = ctx.r7.u32;
     __imp__sub_821E66B0(ctx, base);
-    if (!set || pack != 0 || fighter < 1 || fighter >= kFighters) return;
+    if (!set || fighter < 1 || fighter >= kFighters) return;
     const Changes changes = LoadChanges(fighter);
-    Changes effects = changes;  // with what this button does to his projectiles, as long as they look like themselves
-    if (outfit < kButtons)
-        for (const auto& [row, colours] : OwnLookColours(LoadSwaps(fighter)[size_t(outfit)])) effects[row] = colours;
-    // The game's message has no room for the effects, so they go by our own link. Also when there are none: that ends the old ones.
-    sf3tsoereborn::online::OfferColours(PackEffects(fighter, effects));
+    // The game's message has only the outfit, so the rest goes by our own link. Also when nothing is changed: that ends what was before.
+    sf3tsoereborn::online::OfferColours(PackLook({fighter, changes, pack == 0 ? SwapsOn(fighter, outfit) : Swaps{}}));
+    if (pack != 0) return;
     const auto found = changes.find(outfit);
     if (found == changes.end()) return;
     ApplyFull(found->second, {rex::memory::GuestPtr<uint8_t*>(base, set), kFullSize});
@@ -116,17 +119,22 @@ REX_HOOK_RAW(sub_821E66B0)
                 OwnSide(base) ? ", for the other player too" : "");
 }
 
-// What the effects of this fighter have to be changed to, for a player on this side. `other`: played on the other PC.
-Changes EffectsFor(int fighter, bool other)
+static_assert(kMostSent <= sf3tsoereborn::online::kMostColours);
+
+// How a player's effects and projectiles look. `other`: played on the other PC.
+SentLook LookOf(int fighter, int outfit, bool other)
 {
     if (other) {
         if (!ShowsOther()) return {};
-        const auto theirs = UnpackEffects(sf3tsoereborn::online::FriendColours());
-        return theirs && theirs->fighter == fighter ? theirs->changes : Changes{};
+        const std::string packed = sf3tsoereborn::online::FriendColours();
+        auto theirs = UnpackLook(packed);
+        if (theirs && theirs->fighter == fighter) return std::move(*theirs);
+        REXLOG_WARN("[colours] the other player's effects and projectiles {}; they look as normal", theirs ? "are of another fighter" : packed.empty() ? "didn't arrive" : "couldn't be read");
+        return {};
     }
-    Changes changes = LoadChanges(fighter);
-    std::erase_if(changes, [](const auto& each) { return each.first < kFirstEffect; });
-    return changes;
+    SentLook look{fighter, LoadChanges(fighter), SwapsOn(fighter, outfit)};
+    std::erase_if(look.effects, [](const auto& each) { return each.first < kFirstEffect; });
+    return look;
 }
 
 // The table of two-byte colours in use, and what the game does with it.
@@ -191,7 +199,7 @@ REX_HOOK_RAW(sub_8230A300)
     constexpr uint32_t kFreedAfter = 11;         // of a block: not 0 when the game gives the memory back as soon as it has copied
     std::array<uint8_t, kFighterFileSize> as_it_was;
     bool own_belt = false;
-    int own_fighter = -1;  // to get his projectiles ready
+    std::optional<SentLook> look;  // to get his projectiles ready
     uint8_t* put_back = nullptr;
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
     const uint8_t kind = uint8_t(ctx.r5.u32);
@@ -203,7 +211,7 @@ REX_HOOK_RAW(sub_8230A300)
         const auto own = OwnSide(base);
         Worn worn{fighter, outfit, {}, own && *own != uint32_t(player), false, false};
         g_shared.players[size_t(player)].clear();
-        own_fighter = worn.other ? 0 : fighter;  // the other player's stay as they are
+        look.emplace();
         // Gill (0) is left out for now: his file is laid out differently.
         if (fighter > 0 && fighter < kFighters && file && size >= kFighterFileSize) {
             // Not base + file: on Windows the last part of the game's memory lies a little further on.
@@ -242,7 +250,8 @@ REX_HOOK_RAW(sub_8230A300)
                 }
             }
             // The effects are the same rows for both players, so with the same fighter twice one player's mustn't stay in the file.
-            const Changes effects = EffectsFor(fighter, worn.other);
+            look = LookOf(fighter, outfit, worn.other);
+            const Changes& effects = look->effects;
             if (!effects.empty()) {
                 if (!base[kBlocks + 12 * uint32_t(block) + kFreedAfter]) {
                     std::ranges::copy(colours, as_it_was.begin());
@@ -263,9 +272,11 @@ REX_HOOK_RAW(sub_8230A300)
     if (put_back) std::ranges::copy(as_it_was, put_back);
     if (shared) g_shared.originals.clear();  // they're fresh
     if (shared || kind == kFighterFile) PaintShared(ctx, base);
-    if (own_fighter >= 0) PrepareBelt(base, player, own_belt);
-    if (own_fighter >= 0) PrepareNewThrown(ctx, base, player, base[kFighterOf + player]);
-    if (own_fighter >= 0) PrepareProjectiles(ctx, base, player, own_fighter < kFighters ? own_fighter : 0, base[kOutfitOf + player]);
+    if (!look) return;
+    const int fighter = base[kFighterOf + player];
+    PrepareBelt(base, player, own_belt);
+    PrepareNewThrown(ctx, base, player, fighter);
+    PrepareProjectiles(ctx, base, player, fighter, look->swaps);
 }
 
 // (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.

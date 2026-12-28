@@ -11,6 +11,7 @@
 
 #include "lobby/canvas.h"
 #include "lobby/lobby_overlay.h"
+#include "menu/hd_pictures.h"
 #include "online/play_online.h"
 
 REXCVAR_DEFINE_BOOL(show_game_fps, false, "Video", "Show the game's frames per second in the corner");
@@ -27,6 +28,7 @@ public:
 private:
     void OnDraw(ImGuiIO& io) override
     {
+        DrawHdPictures(io);
         std::string text;
         if (REXCVAR_GET(show_game_fps)) {
             const double now = ImGui::GetTime();
@@ -50,6 +52,26 @@ private:
         canvas.Text(1264, 14, 17, lobby::kWhite, text, 1);
     }
 
+    // The update that starts by itself (LeaveOutOldPictures) says so, as the menus look plainer meanwhile.
+    void DrawHdPictures(ImGuiIO& io)
+    {
+        constexpr double kEndShows = 12;
+        if (!OldPicturesLeftOut()) return;
+        const HdProgress progress = HdPicturesProgress();
+        const bool ended = progress.state != HdProgress::kBusy;  // or it was never started, as the player stopped it before
+        if (!ended) hd_ended_ = -1;
+        else if (hd_ended_ < 0) hd_ended_ = ImGui::GetTime();
+        std::string text;
+        if (progress.state == HdProgress::kBusy)
+            text = "UPDATING YOUR HD PICTURES" + (progress.total > 0 ? "   " + std::to_string(100 * progress.done / progress.total) + "%" : std::string());
+        else if (ImGui::GetTime() - hd_ended_ > kEndShows) return;
+        else if (progress.state == HdProgress::kDone) text = "HD PICTURES READY.  RESTART THE GAME TO SEE THEM";
+        else text = progress.state == HdProgress::kNothing ? "HD PICTURES NEED AN UPDATE:  ESC, EXTRAS" : "HD PICTURES COULDN'T UPDATE:  ESC, EXTRAS";
+        lobby::Canvas canvas(*ImGui::GetBackgroundDrawList(), io.DisplaySize, lobby::MenuFonts());
+        canvas.Text(16, 60, 17, progress.state == HdProgress::kDone ? lobby::kChanged : lobby::kWhite, text);
+    }
+
+    double hd_ended_ = -1;
     std::function<uint64_t()> frames_;
     uint64_t counted_ = 0;
     double since_ = 0, fps_ = 0;

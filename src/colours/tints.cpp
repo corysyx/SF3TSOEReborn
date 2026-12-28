@@ -11,15 +11,19 @@ namespace sf3tsoereborn::colours {
 namespace {
 
 struct Hue { const char* name; double hue; };
-constexpr std::array<Hue, kTintColumns> kHues{{{"RED", 0}, {"ORANGE", .07}, {"GOLD", .115}, {"YELLOW", .155}, {"LIME", .24},
-    {"GREEN", .36}, {"TEAL", .47}, {"CYAN", .52}, {"BLUE", .60}, {"INDIGO", .68}, {"PURPLE", .76}, {"PINK", .90}}};
+constexpr std::array<Hue, kTintColumns> kHues{{{"RED", 0}, {"SCARLET", .035}, {"ORANGE", .07}, {"AMBER", .093}, {"GOLD", .115}, {"SUN", .135},
+    {"YELLOW", .155}, {"CITRUS", .195}, {"LIME", .24}, {"LEAF", .30}, {"GREEN", .36}, {"MINT", .42}, {"TEAL", .47}, {"AQUA", .495}, {"CYAN", .52},
+    {"SKY", .56}, {"BLUE", .60}, {"ROYAL BLUE", .64}, {"INDIGO", .68}, {"VIOLET", .72}, {"PURPLE", .76}, {"MAGENTA", .83}, {"PINK", .90}, {"ROSE", .95}}};
 struct Tone { const char* name; double strength, light; };
-constexpr std::array<Tone, kTintRows - 1> kTones{{{"PASTEL", .42, 1}, {"BRIGHT", .95, 1}, {"DEEP", .92, .68}, {"DARK", .85, .40}}};
+constexpr std::array<Tone, kToneRows> kTones{{{"PALE", .20, 1}, {"PASTEL", .42, 1}, {"SOFT", .68, 1}, {"BRIGHT", .95, 1},
+    {"DEEP", .92, .68}, {"DARK", .85, .40}, {"MIDNIGHT", .90, .24}, {"MUTED", .50, .72}, {"MURKY", .45, .42}}};
 struct Plain { const char* name; double hue, strength, light; };
-constexpr std::array<Plain, kTintColumns> kPlain{{{"WHITE", 0, 0, 1}, {"CREAM", .12, .18, 1}, {"BEIGE", .10, .32, .86},
-    {"TAN", .085, .50, .72}, {"BROWN", .065, .66, .50}, {"CHOCOLATE", .055, .70, .30}, {"SILVER", .60, .06, .78},
-    {"GREY", .60, .05, .55}, {"SLATE", .60, .25, .42}, {"CHARCOAL", .65, .12, .26}, {"BLACK", .70, .15, .13},
-    {"BRONZE", .08, .75, .62}}};
+constexpr std::array<Plain, kTintColumns> kEarth{{{"IVORY", .14, .08, 1}, {"CREAM", .12, .18, 1}, {"PEACH", .06, .28, 1}, {"VANILLA", .125, .30, .96},
+    {"SAND", .11, .34, .90}, {"BEIGE", .10, .32, .82}, {"KHAKI", .13, .42, .72}, {"TAN", .085, .50, .74}, {"HONEY", .10, .70, .80}, {"BRONZE", .08, .75, .62},
+    {"COPPER", .05, .66, .72}, {"CLAY", .035, .55, .62}, {"OLIVE", .16, .65, .46}, {"MOSS", .22, .50, .40}, {"CAMEL", .09, .58, .58}, {"BROWN", .065, .66, .50},
+    {"RUST", .03, .80, .52}, {"CHESTNUT", .025, .66, .42}, {"COFFEE", .07, .55, .36}, {"MAHOGANY", .01, .70, .34}, {"CHOCOLATE", .055, .70, .30},
+    {"WINE", .97, .75, .32}, {"ESPRESSO", .06, .55, .20}, {"DARK OAK", .08, .60, .14}}};
+constexpr double kLightestGrey = 1, kDarkestGrey = .05;
 
 using Parts = std::array<double, 3>;  // red, green, blue, 0 to 1
 
@@ -34,11 +38,21 @@ Parts FromHue(double hue, double strength, double light)
     return parts;
 }
 
+// Half of the last row is white with a hint of a hue, the other half black with one; every second hue.
+struct Hint { bool dark; const Hue& hue; };
+Hint HintIn(int column) { return {column >= kTintColumns / 2, kHues[size_t(column * 2 % kTintColumns)]}; }
+
 Parts Full(int tint)
 {
-    const auto row = size_t(tint / kTintColumns), column = size_t(tint % kTintColumns);
-    if (row < kTones.size()) return FromHue(kHues[column].hue, kTones[row].strength, kTones[row].light);
-    return FromHue(kPlain[column].hue, kPlain[column].strength, kPlain[column].light);
+    const int row = tint / kTintColumns, column = tint % kTintColumns;
+    if (row < kToneRows) return FromHue(kHues[size_t(column)].hue, kTones[size_t(row)].strength, kTones[size_t(row)].light);
+    if (row == kGreyRow) {
+        const double light = kLightestGrey + (kDarkestGrey - kLightestGrey) * column / (kTintColumns - 1);
+        return {light, light, light};
+    }
+    if (row == kEarthRow) return FromHue(kEarth[size_t(column)].hue, kEarth[size_t(column)].strength, kEarth[size_t(column)].light);
+    const Hint hint = HintIn(column);
+    return hint.dark ? FromHue(hint.hue.hue, .55, .15) : FromHue(hint.hue.hue, .10, 1);
 }
 
 Colour ToColour(const Parts& parts)
@@ -51,8 +65,16 @@ Colour ToColour(const Parts& parts)
 
 std::string TintName(int tint)
 {
-    const auto row = size_t(tint / kTintColumns), column = size_t(tint % kTintColumns);
-    return row < kTones.size() ? std::string(kTones[row].name) + " " + kHues[column].name : kPlain[column].name;
+    const int row = tint / kTintColumns, column = tint % kTintColumns;
+    if (row < kToneRows) return std::string(kTones[size_t(row)].name) + " " + kHues[size_t(column)].name;
+    if (row == kEarthRow) return kEarth[size_t(column)].name;
+    if (row == kGreyRow) {
+        if (column == 0) return "WHITE";
+        if (column == kTintColumns - 1) return "BLACK";
+        return std::string(column < 8 ? "LIGHT GREY " : column < 16 ? "GREY " : "DARK GREY ") + std::to_string(column % 8 + (column >= 8));
+    }
+    const Hint hint = HintIn(column);
+    return std::string(hint.hue.name) + (hint.dark ? " BLACK" : " WHITE");
 }
 
 Colour TintSample(int tint) { return ToColour(Full(tint)); }
@@ -84,20 +106,55 @@ std::vector<Colour> TintedPart(std::span<const Colour> shades, int tint, bool gl
     return out;
 }
 
+// For each shade, how much of it is in the light, 0 to 1
+static std::vector<double> InTheLight(std::span<const Colour> shades)
+{
+    int lowest = 31, highest = 0;
+    for (const Colour each : shades) lowest = std::min(lowest, Brightness(each)), highest = std::max(highest, Brightness(each));
+    std::vector<double> lit;
+    for (const Colour each : shades) {
+        const double at = highest > lowest ? double(Brightness(each) - lowest) / (highest - lowest) : 1;
+        lit.push_back(std::clamp((at - 0.55) / 0.2, 0.0, 1.0));
+    }
+    return lit;
+}
+
 std::vector<Colour> TwoTone(std::span<const Colour> shades, int light, int shadow, bool glows)
 {
     auto out = TintedPart(shades, light, glows);
     if (light == shadow) return out;
     const auto dark = TintedPart(shades, shadow, glows);
-    int lowest = 31, highest = 0;
-    for (const Colour each : shades) lowest = std::min(lowest, Brightness(each)), highest = std::max(highest, Brightness(each));
+    const auto lit = InTheLight(shades);
     for (size_t i = 0; i < out.size(); ++i) {
-        const double at = highest > lowest ? double(Brightness(shades[i]) - lowest) / (highest - lowest) : 1;
-        const double lit = std::clamp((at - 0.55) / 0.2, 0.0, 1.0);
-        const auto mix = [lit](uint8_t a, uint8_t b) { return uint8_t(std::lround(a * lit + b * (1 - lit))); };
+        const auto mix = [&](uint8_t a, uint8_t b) { return uint8_t(std::lround(a * lit[i] + b * (1 - lit[i]))); };
         out[i] = {mix(out[i].red, dark[i].red), mix(out[i].green, dark[i].green), mix(out[i].blue, dark[i].blue)};
     }
     return out;
+}
+
+std::optional<std::pair<int, int>> FindTones(std::span<const Colour> shades, std::span<const Colour> now, bool glows)
+{
+    if (shades.empty() || shades.size() != now.size()) return std::nullopt;
+    // Only the tints that fit the shades fully in the light, or fully in the shadows, are worth trying together.
+    const auto lit = InTheLight(shades);
+    std::vector<int> lights, shadows;
+    for (int tint = 0; tint < kTints; ++tint) {
+        const auto dyed = TintedPart(shades, tint, glows);
+        bool all = true, light = true, shadow = true;
+        for (size_t i = 0; i < dyed.size(); ++i) {
+            if (dyed[i] == now[i]) continue;
+            all = false;
+            if (lit[i] == 1) light = false;
+            if (lit[i] == 0) shadow = false;
+        }
+        if (all) return std::pair{tint, tint};
+        if (light) lights.push_back(tint);
+        if (shadow) shadows.push_back(tint);
+    }
+    for (const int light : lights)
+        for (const int shadow : shadows)
+            if (std::ranges::equal(TwoTone(shades, light, shadow, glows), now)) return std::pair{light, shadow};
+    return std::nullopt;
 }
 
 std::array<Colour, kColours> InGi(const std::array<Colour, kColours>& original, const std::array<Colour, kColours>& now, const Gi& gi)

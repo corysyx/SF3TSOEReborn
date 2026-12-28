@@ -1,4 +1,4 @@
-// PlayStation buttons in place of Xbox ones, in the game's menus and ours. Esc, Game, "Button icons". Standard library only.
+// PlayStation buttons in place of Xbox ones, in the game's menus and ours. Esc, Controls, "Button icons". Standard library only.
 #pragma once
 
 #include <cstdint>

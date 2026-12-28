@@ -103,8 +103,8 @@ rows and the pictures.
 - Kept in the fighter's text file as `effect 16` and so on. Older builds don't know all of these and then use none of the file.
 - They're the same rows for both players. When both pick the same fighter, one player's mustn't get to the other, so the hook puts
   the loaded file back as it was after the copy (unless the game has just given that memory back: byte 11 of the block).
-- Online: packet type `kColours` of our link (`PackEffects`, at most 1300 bytes with only the changed colours, twice a second), sent from when a fighter is picked. Older builds
-  drop it. "The other player's colours: off" covers it. **Seen between the two homes on 2026-12-28.**
+- Online: packet type `kColours` of our link (`PackLook`: the effects, and what the projectiles look like with their colours and sizes; in as many packets as it
+  needs, `SplitColours`, four times a second), sent from when a fighter is picked. "The other player's colours: off" covers it. **Seen between the two homes on 2026-12-28.**
 
 **One projectile that looks like another** (`projectiles.h`, `projectile_hook.cpp`): in the menu, Y on a projectile. Kept in `data/colours/projectiles/NN.txt`,
 with its own colours for each pair. **Tested with a stand-in for the game; not yet seen in the game.**
@@ -112,12 +112,11 @@ with its own colours for each pair. **Tested with a stand-in for the game; not y
 - A projectile is an object of type 13 (`0x823AFD00`). `+0x330` is its record, one of 243 at `0x820CCCF0` with 28 bytes each: `+8` is the animation while it flies,
   `+9` to `+12` how it ends, `+13` and `+14` its colour row for each player (by `0x820CE798`).
 - `0x822EF440` draws an object. Only for as long as that takes, the hook gives it another picture (`+0x21A`) and colour row (`+0x23E`), and puts back all that drawing
-  leaves behind. The animation has the hits in it and never changes, so neither does the fight, and the other PC needn't know.
+  leaves behind. The animation has the hits in it and never changes, so neither does the fight.
 - The game has the pictures of the two fighters only. `0x83376200` says which files are there (12 bytes each: there, the squares, the pictures; the
   files are listed at `0x820D7038`, 20 bytes each). A file that isn't there is read by us and lent for the same moment.
 - The colours go in rows 462 to 490 of the table, which `default.bin` leaves black.
-- Online only the player's own fighter gets them, on that player's screen. A projectile that looks like itself but has other colours is still
-  sent to the other player, as before (`OwnLookColours`).
+- Online both players see it, each player's own on his fighter (`LookOf` in the hook). Hit sparks and life bars stay on the player's own screen. **Not yet seen between two homes.**
 - **By button**: `outfit N` in the file starts what belongs to that button. Lines before the first one, from older builds, are for all of them.
 - **Size**: `+0x24E` = 1 and `+0x250`, `+0x252` (63 is the size of the picture) make the game draw an object smaller, around its own point. `FittingSize`
   has the size that fits the projectile it stands in for, from how tall the pictures are and how many dots they have.
@@ -129,6 +128,9 @@ with its own colours for each pair. **Tested with a stand-in for the game; not y
 **Ryu's belt** has the same black (colour 1) as his hair and outlines. `WithOwnBelt` makes his pictures again with colour 42, which they don't use, for the belt: the
 black dots nearer to the belt's lighter ones than to the hair's, and black patches in the middle of the suit. The hook puts that copy where the game looks for his
 pictures (file 3) as long as a Ryu in the fight has a colour for it. Checked on all 939 pictures: nothing else in them changes.
+
+**The chart** (`tints.*`) has 288 colours: 24 hues by 9 tones, 24 steps from white to black, 24 creams to browns, and whites and blacks with a hint of colour. Files keep the
+colours themselves, not their place in the chart, so the chart can change.
 
 **Two tones**: a colour for the light shades and one for the shadows. **Ready-made suits** (`gis.h`) and copying between Ryu, Ken, Sean and Akuma change colours
 2 to 15 and 18 to 31 only, the same clothes on all four; 34 to 47 are the skin.

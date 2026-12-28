@@ -34,6 +34,13 @@ void Settle(uint8_t* base, uint32_t fighter, const Plan& plan);
 // an online fight is wound back.
 int DonorNow(const uint8_t* base, uint32_t fighter);
 
+// Whose animation a fighter is in, or 0 for one of his own. Longer than DonorNow: also while the game holds both for a moment after a hit,
+// and as he gets up from the landing, which it does outside of the move.
+int AnimationOwner(const uint8_t* base, uint32_t fighter);
+// Who an attack belongs to: a fighter's, or something's that he threw. As it lands, the game asks for the attacker's number to look up how
+// the other one flies and how much it hurts. 0: the attacker's own.
+int AttackOwner(const uint8_t* base, uint32_t attacker);
+
 // For as long as the game runs a frame of the other one's move: all that belongs to him (animations, paths, boxes, hits) in place of the
 // fighter's own.
 class Borrowed {

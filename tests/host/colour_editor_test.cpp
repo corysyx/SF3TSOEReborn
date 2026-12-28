@@ -1,6 +1,7 @@
 // The colour menu without the game: parts, moving, sliders, undo, copy and paste, saving; reading a picture; the menu row's file.
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <string>
 
 #include "colours/colour_editor.h"
@@ -30,8 +31,47 @@ static FighterFiles Files()
     return files;
 }
 
+// The chart: each has a name of its own, whites and blacks at the ends of the greys, and what was picked is found again.
+static void Chart()
+{
+    std::set<std::string> names;
+    for (int tint = 0; tint < kTints; ++tint) CHECK(names.insert(TintName(tint)).second);
+    CHECK(TintName(TintAt(kGreyRow, 0)) == "WHITE" && TintName(TintAt(kGreyRow, kTintColumns - 1)) == "BLACK" && TintSample(TintAt(kGreyRow, 0)) == (Colour{31, 31, 31}));
+    for (int column = 0; column < kTintColumns; ++column) {
+        const Colour grey = TintSample(TintAt(kGreyRow, column));
+        CHECK(grey.red == grey.green && grey.green == grey.blue && (column == 0 || grey.red < TintSample(TintAt(kGreyRow, column - 1)).red));
+    }
+    std::vector<Colour> shades;
+    for (int i = 0; i < 14; ++i) shades.push_back({uint8_t(30 - 2 * i), uint8_t(28 - 2 * i), uint8_t(27 - 2 * i)});
+    CHECK(!FindTones(shades, shades, false) && !FindTones({}, {}, false));
+    std::vector<Colour> dark;
+    for (int i = 0; i < 8; ++i) dark.push_back({uint8_t(12 - i), uint8_t(11 - i), uint8_t(12 - i)});
+    for (const auto& part : {shades, dark})
+        for (const bool glows : {false, true})
+            for (int light = 0; light < kTints; light += 7)
+                for (int shadow = 0; shadow < kTints; shadow += 31) {
+                    const auto dyed = TwoTone(part, light, shadow, glows);
+                    const auto found = FindTones(part, dyed, glows);
+                    CHECK(found && TwoTone(part, found->first, found->second, glows) == dyed);  // near black some look the same
+                }
+    auto mixed = TwoTone(shades, TintAt(kBrightRow, 0), TintAt(kBrightRow, 16), false);
+    mixed[0].green = 25;
+    CHECK(!FindTones(shades, mixed, false));
+
+    // The suits
+    std::array<Colour, kColours> plain{};
+    for (int i = 1; i < kColours; ++i) plain[size_t(i)] = shades[size_t(i) % shades.size()];
+    for (const Gi& gi : kGis) {
+        for (const int tint : {gi.top, gi.top_shadow, gi.trousers, gi.trousers_shadow}) CHECK(tint >= 0 && tint < kTints);
+        const auto worn = InGi(plain, plain, gi);
+        CHECK(worn != plain && worn[16] == plain[16] && worn[17] == plain[17] && std::equal(worn.begin() + 32, worn.end(), plain.begin() + 32));
+    }
+    CHECK(TintName(kGis[0].top) == "BRIGHT RED" && TintName(kGis[0].top_shadow) == "DEEP RED" && TintName(kGis[5].top) == "WHITE");
+}
+
 int main()
 {
+    Chart();
     const auto parts = FindParts(Files().looks[0].original);
     CHECK(parts.size() == 4 && parts[0].first == 1 && parts[0].last == 15 && parts[3].last == 63);
     for (int fighter : {2, 11, 12, 14}) {  // by hand: all boxes, each once
@@ -58,13 +98,13 @@ int main()
     CHECK(std::ranges::count(e.Pieces()[3].colours, kBelt) == 0 && e.Pieces()[4].colours[0] == kBlack && e.Pieces()[5].colours[0] == kBelt);
     CHECK(press(P::kRT) == Editor::Wish::kNothing && !e.OnShadow());  // no shadows without a colour
     press(P::kRight);
-    CHECK(e.PieceTones() == (Editor::Tones{12, 12}) && e.Own()[2].red > e.Own()[2].green && e.Own()[20].red > e.Own()[20].green && e.Own()[34] == e.Original()[34]);
+    CHECK(e.PieceTones() == (Editor::Tones{TintAt(kBrightRow, 0), TintAt(kBrightRow, 0)}) && e.Own()[2].red > e.Own()[2].green && e.Own()[20].red > e.Own()[20].green && e.Own()[34] == e.Original()[34]);
     CHECK(e.Own()[16] == e.Original()[16]);
     press(P::kRT);
-    for (int i = 0; i < 8; ++i) press(P::kRight);
-    CHECK(e.OnShadow() && e.PieceTones() == (Editor::Tones{12, 20}) && e.Own()[15].blue > e.Own()[15].red && e.Own()[2].red > e.Own()[2].blue);
+    for (int i = 0; i < 16; ++i) press(P::kRight);
+    CHECK(e.OnShadow() && e.PieceTones() == (Editor::Tones{TintAt(kBrightRow, 0), TintAt(kBrightRow, 16)}) && e.Own()[15].blue > e.Own()[15].red && e.Own()[2].red > e.Own()[2].blue);
     press(P::kRB), press(P::kLB);  // back on it, both tones are found again
-    CHECK(e.PieceTones() == (Editor::Tones{12, 20}) && !e.OnShadow() && e.ChartColumn() == 1);
+    CHECK(e.PieceTones() == (Editor::Tones{TintAt(kBrightRow, 0), TintAt(kBrightRow, 16)}) && !e.OnShadow() && e.ChartColumn() == 1);
     press(P::kLeft);
     CHECK(e.PieceTones() == (Editor::Tones{-1, -1}) && !e.Unsaved());
     // His hair and his belt share their black in the game. Coloured hair leaves the belt black.
@@ -97,8 +137,8 @@ int main()
     // A tint changes the whole part, keeps light and dark in order, and one undo takes all of it back.
     press(P::kA);
     CHECK(e.Tint() == -1 && !e.Unsaved());
-    for (int i = 0; i < 6; ++i) press(P::kRight);  // the first press goes into the chart
-    press(P::kDown);
+    for (int i = 0; i < 11; ++i) press(P::kRight);  // the first press goes into the chart
+    for (int i = 0; i < kBrightRow; ++i) press(P::kDown);
     CHECK(e.SliderText(Editor::kTint) == "BRIGHT GREEN");
     CHECK(e.Own()[2].green > e.Own()[2].red && Brightness(e.Own()[2]) > Brightness(e.Own()[15]) && e.Own()[34] == e.Original()[34]);
     CHECK(e.Unsaved() && e.CanUndo());
@@ -113,9 +153,9 @@ int main()
     press(P::kLeft);
     CHECK(e.Tint() == kTintColumns - 1);
     for (int i = 0; i < kTintRows; ++i) press(P::kDown);
-    CHECK(e.SliderAt() == Editor::kRed && e.SliderText(Editor::kTint) == "BRONZE");
+    CHECK(e.SliderAt() == Editor::kRed && e.SliderText(Editor::kTint) == "PINK BLACK");
     press(P::kUp);
-    CHECK(e.SliderAt() == Editor::kTint && e.SliderText(Editor::kTint) == "BRONZE");
+    CHECK(e.SliderAt() == Editor::kTint && e.SliderText(Editor::kTint) == "PINK BLACK");
     press(P::kLB);
     CHECK(!e.Unsaved());
     // There and back on a slider loses nothing.
@@ -181,12 +221,12 @@ int main()
     }
     std::ranges::sort(names);
     CHECK(std::ranges::adjacent_find(names) == names.end());
-    CHECK(Tinted({31, 0, 0}, 48).red == Tinted({31, 0, 0}, 48).green && TintName(48) == "WHITE");
-    CHECK(Brightness(Tinted({31, 31, 31}, 58)) < 14 && TintName(58) == "BLACK");
+    CHECK(Tinted({31, 0, 0}, TintAt(kGreyRow, 0)).red == Tinted({31, 0, 0}, TintAt(kGreyRow, 0)).green);
+    CHECK(Brightness(Tinted({31, 31, 31}, TintAt(kGreyRow, kTintColumns - 1))) < 14);
 
     // A black part can still be given any colour.
     const Colour black[] = {{0, 0, 0}, {6, 6, 6}, {8, 8, 8}};
-    CHECK(TintedPart(black, 12, false)[0].red > 8 && TintedPart(black, 12, false)[2].red > TintedPart(black, 12, false)[0].red);
+    CHECK(TintedPart(black, TintAt(kBrightRow, 0), false)[0].red > 8 && TintedPart(black, TintAt(kBrightRow, 0), false)[2].red > TintedPart(black, TintAt(kBrightRow, 0), false)[0].red);
 
     // Effects come after the buttons, start on the part that shows, and stay white in the middle.
     Editor h(2);
@@ -205,7 +245,7 @@ int main()
     CHECK(h.Pieces()[0].name == "EVERYTHING");
     h.Press(P::kY, 0);
     CHECK(h.Selected().first <= 40 && h.Selected().last >= 40);
-    CHECK(Tinted({31, 31, 31}, 24, true) == (Colour{31, 31, 31}) && Tinted({31, 31, 31}, 24) != (Colour{31, 31, 31}));
+    CHECK(Tinted({31, 31, 31}, TintAt(kDeepRow, 0), true) == (Colour{31, 31, 31}) && Tinted({31, 31, 31}, TintAt(kDeepRow, 0)) != (Colour{31, 31, 31}));
     h.Press(P::kB, 0);
     h.Loaded(Files());
     CHECK(h.Row() == 0);  // another fighter has other effects

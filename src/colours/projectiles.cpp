@@ -134,13 +134,91 @@ int SizeOf(const std::map<int, int>& sizes, int thrown, int look)
     return found == sizes.end() ? FittingSize(thrown, look) : found->second;
 }
 
-Changes OwnLookColours(const Swaps& swaps)
+namespace {
+
+constexpr char kLookMessage = char(0x83);
+constexpr int kFirstSentSwap = 0x80;  // and the projectile's place in AllThrown; lower ones are rows of effects
+
+// A bit for each colour that's there, and those colours as the game's two bytes
+std::string PackColours(const std::map<int, Colour>& colours)
 {
-    Changes out;
-    for (const auto& [thrown, look] : swaps.looks)
-        if (AllThrown()[size_t(thrown)].looks == look && !IsNew(thrown))  // those have no row in the file
-            if (const auto found = swaps.colours.find(SwapRow(thrown, look)); found != swaps.colours.end()) out[ProjectileLooks()[size_t(look)].row] = found->second;
-    return out;
+    std::string packed(kColours / 8, '\0');
+    for (const auto& [number, colour] : colours) {
+        if (number < 1 || number >= kColours) continue;
+        char& bits = packed[size_t(number / 8)];
+        bits = char(bits | 1 << number % 8);
+        const uint16_t value = ToGame(colour);
+        packed += char(value & 0xFF);
+        packed += char(value >> 8);
+    }
+    return packed;
+}
+
+// Takes them from the front of `packed`
+std::optional<std::map<int, Colour>> TakeColours(std::string_view& packed)
+{
+    constexpr size_t kBits = kColours / 8;
+    if (packed.size() < kBits) return std::nullopt;
+    const std::string_view bits = packed.substr(0, kBits);
+    packed.remove_prefix(kBits);
+    std::map<int, Colour> colours;
+    for (int number = 0; number < kColours; ++number) {
+        if (!(uint8_t(bits[size_t(number / 8)]) >> number % 8 & 1)) continue;
+        if (number == 0 || packed.size() < 2) return std::nullopt;
+        colours[number] = FromGame(uint16_t(uint8_t(packed[0]) | uint8_t(packed[1]) << 8));
+        packed.remove_prefix(2);
+    }
+    return colours;
+}
+
+}  // namespace
+
+// The kind of message and the fighter. Then each projectile: its place, the look, the size, the colours. Then each effect: the row, the
+// colours. If it ever were too long, the last effects would stay behind.
+std::string PackLook(const SentLook& look)
+{
+    std::string packed{kLookMessage, char(look.fighter)};
+    const auto add = [&](const std::string& one) {
+        if (packed.size() + one.size() <= kMostSent) packed += one;
+    };
+    for (const auto& [thrown, which] : look.swaps.looks) {
+        const auto colours = look.swaps.colours.find(SwapRow(thrown, which));
+        add(std::string{char(kFirstSentSwap + thrown), char(which), char(SizeOf(look.swaps.sizes, thrown, which))} +
+            PackColours(colours == look.swaps.colours.end() ? std::map<int, Colour>{} : colours->second));
+    }
+    for (const auto& [row, colours] : look.effects)
+        if (row >= kFirstEffect && IsRow(row) && !colours.empty()) add(char(row) + PackColours(colours));
+    return packed;
+}
+
+std::optional<SentLook> UnpackLook(std::string_view packed)
+{
+    if (packed.size() < 2 || packed.size() > kMostSent || packed[0] != kLookMessage) return std::nullopt;
+    SentLook look{uint8_t(packed[1]), {}, {}};
+    if (look.fighter < 1 || look.fighter >= kFighters) return std::nullopt;
+    packed.remove_prefix(2);
+    const auto take = [&] {
+        const int value = uint8_t(packed.front());
+        packed.remove_prefix(1);
+        return value;
+    };
+    while (!packed.empty()) {
+        const int what = take();
+        if (what < kFirstSentSwap) {
+            auto colours = TakeColours(packed);
+            if (!colours || colours->empty() || what < kFirstEffect || !IsRow(what) || !look.effects.emplace(what, std::move(*colours)).second) return std::nullopt;
+            continue;
+        }
+        if (packed.size() < 2) return std::nullopt;
+        const int thrown = what - kFirstSentSwap, which = take(), size = take();
+        auto colours = TakeColours(packed);
+        if (!colours || thrown >= int(AllThrown().size()) || AllThrown()[size_t(thrown)].fighter != look.fighter || which >= int(ProjectileLooks().size()) ||
+            size < kSmallest || size > kBiggest || !look.swaps.looks.emplace(thrown, which).second)
+            return std::nullopt;
+        look.swaps.sizes[SwapRow(thrown, which)] = size;
+        if (!colours->empty()) look.swaps.colours[SwapRow(thrown, which)] = std::move(*colours);
+    }
+    return look;
 }
 
 static std::string OneToText(const Swaps& swaps)

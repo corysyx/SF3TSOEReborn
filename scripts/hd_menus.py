@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes sharper menu pictures from the player's own game files, with Real-ESRGAN on this PC's graphics card.
 
-The result is a mod in mods/hd-menus that the game loads by itself: Esc, Game, "AI pictures" turns it off. Nothing in assets/ is
+The result is a mod in mods/hd-menus that the game loads by itself: Esc, Extras turns it off. Nothing in assets/ is
 changed, and the pictures must never be shared or committed: they're made from the game's own. See docs/hd-menus.md.
 """
 import argparse
@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import time
+import traceback
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -165,6 +166,12 @@ def stop(text):
     sys.exit(1)
 
 
+def write_log(text):
+    log = ROOT / "logs" / "hd-menus.log"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text(text, encoding="utf-8")
+
+
 def get_packages():
     folder = TOOLS / f"python{sys.version_info.major}{sys.version_info.minor}"
     sys.path.insert(0, str(folder))
@@ -176,9 +183,10 @@ def get_packages():
     print("Getting three Python packages (once)...")
     tell("busy", text="Downloading three Python packages")
     done = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:",
-                           "--target", str(folder), *PACKAGES])
+                           "--target", str(folder), *PACKAGES], stderr=subprocess.PIPE, text=True, errors="replace")
     if done.returncode:
-        stop("The Python packages couldn't be installed. Check the internet connection and try again.")
+        write_log(done.stderr or "")
+        stop("The Python packages couldn't be installed. Check the internet connection and try again, or send Claude logs\\hd-menus.log.")
 
 
 def get_upscaler():
@@ -458,9 +466,7 @@ def upscale(program, folder, gpu):
     done = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
     wanted = {path.name for path in folder.iterdir()}
     if done.returncode or {path.name for path in out.iterdir()} != wanted:
-        log = ROOT / "logs" / "hd-menus.log"
-        log.parent.mkdir(exist_ok=True)
-        log.write_text(done.stderr or "", encoding="utf-8")
+        write_log(done.stderr or "")
         stop("The AI upscaler stopped with a mistake. Update the graphics driver and try again, or send Claude logs\\hd-menus.log.")
     return out
 
@@ -647,13 +653,14 @@ def main():
     listing = MOD.parent / "mods.toml"
     if not listing.exists():
         listing.write_text('[[mods]]\nid = "hd-menus"\nenabled = true\n', encoding="utf-8")
-    print("\nStart the game to see them. For full sharpness: Esc, Game, Drawing size, 4K. Then start the game again.")
+    print("\nStart the game to see them. For full sharpness: Esc, Display, Drawing size, 4K. Then start the game again.")
     tell("done", len(jobs), len(jobs))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, MemoryError) as error:
-        tell("failed", text=f"It stopped with a mistake: {error}".replace("\n", " "))
+    except Exception as error:  # nobody sees the window when the game runs this
+        write_log(traceback.format_exc())
+        tell("failed", text=f"It stopped with a mistake: {error}. More is in logs\\hd-menus.log.".replace("\n", " "))
         raise

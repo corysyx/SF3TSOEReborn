@@ -211,6 +211,29 @@ void DrawGis(Canvas& canvas, const Editor& editor)
     canvas.Button(x, 690, "B", kRed, "BACK");
 }
 
+// All ready-made colours: the hues from light to dark, and a little apart from them the greys, the browns, and the whites and blacks.
+void DrawChart(Canvas& canvas, float x, float y, float right, float bottom, int picked, ImU32 frame)
+{
+    constexpr float kApart = 8, kBetween = 1.5f;
+    const float wide = (right - x) / kTintColumns, high = (bottom - y - kApart) / kTintRows;
+    const auto place = [&](int tint) {
+        const int row = tint / kTintColumns;
+        return ImVec2(x + wide * float(tint % kTintColumns), y + high * float(row) + (row >= kGreyRow ? kApart : 0));
+    };
+    for (int i = 0; i < kTints; ++i) {
+        const ImVec2 at = place(i);
+        const ImU32 colour = Full(TintSample(i));
+        canvas.Box(at.x, at.y, at.x + wide - kBetween, at.y + high - kBetween, colour, colour);
+    }
+    if (picked < 0) return;
+    // Bigger than the others and with a black edge, so that it shows on every colour
+    const ImVec2 at = place(picked);
+    const ImU32 colour = Full(TintSample(picked));
+    canvas.Box(at.x - 6, at.y - 6, at.x + wide + 4.5f, at.y + high + 4.5f, kBlack, kBlack);
+    canvas.Box(at.x - 4, at.y - 4, at.x + wide + 2.5f, at.y + high + 2.5f, frame, frame);
+    canvas.Box(at.x - 1.5f, at.y - 1.5f, at.x + wide, at.y + high, colour, colour);
+}
+
 // The part, its colour, and what that looks like, all on one screen.
 void DrawPieces(Canvas& canvas, const Editor& editor, double seconds)
 {
@@ -234,7 +257,7 @@ void DrawPieces(Canvas& canvas, const Editor& editor, double seconds)
     canvas.Text(490, 144, 18, kDim, "1   WHAT TO COLOUR");
     constexpr int kAcross = 3;
     const int lines = (int(pieces.size()) + kAcross - 1) / kAcross;
-    const float high = std::min(46.0f, 200.0f / float(std::max(lines, 1)));
+    const float high = std::min(46.0f, 194.0f / float(std::max(lines, 1)));
     for (int i = 0; i < int(pieces.size()); ++i) {
         const float x = 490 + 244 * float(i % kAcross), y = 162 + high * float(i / kAcross);
         const bool at = i == editor.PieceAt();
@@ -254,25 +277,22 @@ void DrawPieces(Canvas& canvas, const Editor& editor, double seconds)
 
     const Editor::Tones& tones = editor.PieceTones();
     const auto name = [](int tint) { return tint == -1 ? std::string("ORIGINAL") : tint < 0 ? "YOUR OWN" : TintName(tint); };
-    canvas.Text(490, 396, 18, kDim, editor.OnShadow() ? "2   THE SHADOWS" : "2   ITS COLOUR");
-    canvas.Text(1220, 396, 20, kSelected, tones.light == tones.shadow ? name(tones.light) : name(tones.light) + ",  SHADOWS " + name(tones.shadow), 1);
-    constexpr float kTop = 416, kFirst = 580, kWide = 53.5f, kHigh = 40;
+    // Right under the parts, so that few parts leave more room for the colours
+    constexpr float kLow = 632, kChartLeft = 582, kChartRight = 1220;
+    const float top = std::clamp(162 + high * float(lines) + 48, 336.0f, 404.0f), head = top - 22;
+    canvas.Text(490, head, 18, kDim, editor.OnShadow() ? "2   THE SHADOWS" : "2   ITS COLOUR");
+    canvas.Text(1220, head, 20, kSelected, tones.light == tones.shadow ? name(tones.light) : name(tones.light) + ",  SHADOWS " + name(tones.shadow), 1);
     const bool original = editor.ChartColumn() == 0;
-    canvas.Box(490, kTop, 570, kTop + 5 * kHigh - 4, IM_COL32(44, 44, 52, 255), IM_COL32(24, 24, 30, 255));
-    canvas.Frame(490, kTop, 570, kTop + 5 * kHigh - 4, original ? kSelected : IM_COL32(80, 80, 80, 255));
-    canvas.Text(530, kTop + 2.5f * kHigh - 2, 15, original ? kSelected : kText, editor.OnShadow() ? "THE SAME" : "ORIGINAL", 0.5f);
-    for (int i = 0; i < kTints; ++i) {
-        const float x = kFirst + kWide * float(i % kTintColumns), y = kTop + kHigh * float(i / kTintColumns);
-        if (!original && i % kTintColumns == editor.ChartColumn() - 1 && i / kTintColumns == editor.ChartRow())
-            canvas.Box(x - 3, y - 3, x + kWide - 1, y + kHigh - 1, kSelected, kSelected);
-        const ImU32 colour = Full(TintSample(i));
-        canvas.Box(x + 1, y + 1, x + kWide - 5, y + kHigh - 5, colour, colour);
-    }
+    canvas.Box(490, top, 570, kLow, original ? kBlack : IM_COL32(44, 44, 52, 255), original ? kBlack : IM_COL32(24, 24, 30, 255));
+    canvas.Frame(490, top, 570, kLow, original ? kSelected : IM_COL32(80, 80, 80, 255));
+    canvas.Text(530, (top + kLow) / 2, 15, original ? kSelected : kText, editor.OnShadow() ? "THE SAME" : "ORIGINAL", 0.5f);
+    DrawChart(canvas, kChartLeft, top, kChartRight, kLow, original ? -1 : TintAt(editor.ChartRow(), editor.ChartColumn() - 1), kSelected);
 
     float x = canvas.Button(60, 660, "LB", kGrey, "", kText);
-    x = canvas.Button(x - 14, 660, "RB", kGrey, "WHAT TO COLOUR", kSelected);
-    canvas.Text(x + 4, 660, 20, kText, "ARROWS:  ITS COLOUR");
-    canvas.Button(x + 220, 660, "RT", kGrey, editor.OnShadow() ? "BACK TO ONE COLOUR FOR ALL" : "TWO TONE: THE SHADOWS", kSelected);
+    x = canvas.Button(x - 28, 660, "RB", kGrey, "WHAT TO COLOUR", kSelected);
+    const std::string arrows = "ARROWS   ITS COLOUR";
+    canvas.Text(x, 660, 18, kText, arrows);
+    canvas.Button(x + canvas.Width(arrows, 18) + 26, 660, "RT", kGrey, editor.OnShadow() ? "BACK TO ONE COLOUR FOR ALL" : "TWO TONE: THE SHADOWS", kSelected);
     x = canvas.Button(60, 694, "A", kGreen, "SAVE", editor.Unsaved() ? kSelected : kText);
     x = canvas.Button(x, 694, "B", kRed, "BACK");
     x = canvas.Button(x, 694, "X", kBlue, "ALL ORIGINAL");
@@ -318,16 +338,10 @@ void DrawBoxes(Canvas& canvas, const Editor& editor)
 
 void DrawSliders(Canvas& canvas, const Editor& editor)
 {
-    constexpr float kChart = 190, kWide = 42.5f, kHigh = 30;
     const bool chart = editor.SliderAt() == Editor::kTint;
-    canvas.Text(kLeft, 172, 18, chart ? kSelected : kDim, "TINTS");
+    canvas.Text(kLeft, 172, 18, chart ? kSelected : kDim, "READY-MADE COLOURS");
     canvas.Text(kEnd, 172, 20, chart ? kSelected : kText, editor.SliderText(Editor::kTint), 1);
-    for (int i = 0; i < kTints; ++i) {
-        const float x = kLeft + kWide * float(i % kTintColumns), y = kChart + kHigh * float(i / kTintColumns);
-        if (i == editor.Tint()) canvas.Box(x - 2, y - 2, x + kWide - 2, y + kHigh - 2, chart ? kSelected : kText, chart ? kSelected : kText);
-        const ImU32 colour = Full(TintSample(i));
-        canvas.Box(x + 1, y + 1, x + kWide - 5, y + kHigh - 5, colour, colour);
-    }
+    DrawChart(canvas, kLeft, 190, kEnd, 352, editor.Tint(), chart ? kSelected : kText);
 
     constexpr const char* kNames[] = {"", "RED", "GREEN", "BLUE", "SHADE"};
     constexpr ImU32 kBars[] = {0, IM_COL32(210, 60, 50, 255), IM_COL32(70, 180, 70, 255), IM_COL32(70, 120, 230, 255), kText};
@@ -352,9 +366,7 @@ void DrawSliders(Canvas& canvas, const Editor& editor)
 void DrawEdit(Canvas& canvas, const Editor& editor, double seconds)
 {
     const Look& look = editor.Current();
-    const std::string name = std::string(EntryName(editor.Fighter())) + "   " +
-                             (look.button.empty() ? look.what : look.button + "   " + look.what);
-    canvas.Text(640, 104, 22, kSelected, name, 0.5f);
+    canvas.Text(640, 104, 22, kSelected, Title(editor), 0.5f);
     const bool sliders = editor.On() == Editor::Screen::kSliders;
     constexpr float kTop = 130, kBottom = 560;
     Panel(canvas, 50, kTop, 360, kBottom);
@@ -399,7 +411,7 @@ void DrawLikes(Canvas& canvas, const Editor& editor)
     const auto& choices = editor.Choices();
     for (int i = -1; i < int(choices.size()); ++i) {
         const bool at = i == editor.LikeAt(), now = i == look.like;
-        const float x = 60 + 292 * float((i + 1) % Editor::kLikeColumns), y = 134 + 166 * float((i + 1) / Editor::kLikeColumns), right = x + 280, bottom = y + 154;
+        const float x = 60 + 234.5f * float((i + 1) % Editor::kLikeColumns), y = 134 + 166 * float((i + 1) / Editor::kLikeColumns), right = x + 222, bottom = y + 154;
         Panel(canvas, x, y, right, bottom, at);
         if (at) canvas.Frame(x - 1, y - 1, right + 1, bottom + 1, kSelected), canvas.Frame(x - 2, y - 2, right + 2, bottom + 2, kSelected);
         draw(x + 14, y + 8, right - 14, y + 104, i < 0 ? normal.picture.get() : choices[size_t(i)].picture.get(), i < 0 ? normal.original : choices[size_t(i)].colours);

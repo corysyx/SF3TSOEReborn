@@ -1,6 +1,6 @@
 // Draws one projectile as another. The projectile itself, with its animation, hits and speed, never knows: it only has another
-// picture and other colours while it's being drawn, and its own again right after. So nothing here can change a fight, and
-// online the other PC needn't know.
+// picture and other colours while it's being drawn, and its own again right after. So nothing here can change a fight. Online
+// both PCs draw both players' (PackLook in projectiles.h).
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
@@ -384,11 +384,10 @@ void PrepareBelt(uint8_t* base, int player, bool own)
     REXLOG_INFO("[colours] Ryu's belt has its own colour{}", g_ryu ? "" : ", but there's no memory for it");
 }
 
-void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter, int outfit)
+void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter, const Swaps& swaps)
 {
     Ready& ready = g_ready[size_t(player)];
     ready = {fighter, {}};
-    const Swaps swaps = fighter > 0 && outfit >= 0 && outfit < kButtons ? LoadSwaps(fighter)[size_t(outfit)] : Swaps{};
     int used = 0;
     for (const auto& [thrown, which] : swaps.looks) {
         const ProjectileLook& look = ProjectileLooks()[size_t(which)];

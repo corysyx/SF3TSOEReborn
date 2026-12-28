@@ -98,7 +98,7 @@ public:
     enum class Screen { kPick, kBoxes, kSliders, kLeave, kLikes, kTry, kPieces, kGi };
     enum class Wish { kNothing, kClose, kLoad, kSave, kSaveShow, kSaveLike, kSaveLikeAndTry, kSaveLook, kTry };  // what the caller has to do now
     enum Slider { kTint, kRed, kGreen, kBlue, kShade, kSliders_ };
-    static constexpr int kLikeColumns = 4, kGiColumns = 2;
+    static constexpr int kLikeColumns = 5, kGiColumns = 2;
     static constexpr std::array<const char*, 3> kLeaving{"SAVE", "DISCARD", "KEEP EDITING"};
 
     explicit Editor(int fighter, bool show_other = true) : fighter_(fighter), show_other_(show_other) {}

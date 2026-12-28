@@ -17,7 +17,7 @@ namespace sf3tsoereborn::online {
 
 // Two PCs only play together when this is the same on both. Raise it with every change that could make two builds run a
 // match differently or not understand each other: these packets, the match rules, anything that changes the fight.
-inline constexpr uint32_t kOnlineVersion = 16;
+inline constexpr uint32_t kOnlineVersion = 17;
 // 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block;
 // 7: the extra switches for health, gauges and stun work; 8: custom combo; 9: it stops the fight, its shadows hit; 10: it starts in the air too
 
@@ -33,7 +33,7 @@ struct Packet {
     kPong,
     kBye,  // I'm leaving
     kSessionSeen,  // 4 bytes: the checksum of the last kSession that arrived
-    kColours,      // the sender's own colours for effects, only for show (colours/colour_set.h). Builds without it drop it
+    kColours,      // a part of how the sender's effects and projectiles look, only for show (SplitColours)
   } type;
   std::span<const uint8_t> body;
 };
@@ -48,6 +48,20 @@ std::optional<Packet> ReadPacket(std::span<const uint8_t> bytes, uint64_t token)
 
 // Of a packed session, for kSessionSeen.
 std::array<uint8_t, 4> SessionSum(std::span<const uint8_t> session);
+
+// What the colours need can be longer than one packet. Each part has the sum of the whole, its number, how many there are, and its bytes.
+inline constexpr size_t kMostColours = 5200;
+std::vector<std::vector<uint8_t>> SplitColours(std::string_view whole);  // nothing when it's too long
+// Puts the parts together again, in any order. A part of something newer starts over.
+class ColourParts {
+ public:
+  std::optional<std::string> Add(std::span<const uint8_t> part);  // the whole, with the part that completes it
+  void Clear() { parts_.clear(); }
+
+ private:
+  std::array<uint8_t, 4> sum_{};
+  std::vector<std::string> parts_;  // empty: not here yet
+};
 
 struct Greeting {  // the body of Hello and Welcome
   uint32_t version = kOnlineVersion;

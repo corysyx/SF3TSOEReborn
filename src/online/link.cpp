@@ -22,7 +22,7 @@ using State = LinkStatus::State;
 constexpr milliseconds kKnockEvery{250};
 constexpr milliseconds kPingEvery{500};
 constexpr milliseconds kSessionEvery{1000};
-constexpr milliseconds kColoursEvery{500};    // under 1 KB, so there is no answer to it
+constexpr milliseconds kColoursEvery{250};    // a few KB at most, so there is no answer to it
 constexpr milliseconds kSessionAgain{100};  // until the other side has said it arrived
 constexpr milliseconds kAskAddressEvery{500};     // until the first answer
 constexpr milliseconds kKeepAddressEvery{15000};  // then, so that the router keeps our place
@@ -105,7 +105,8 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   }
   void SetColours(std::string packed) {
     const std::lock_guard lock(mutex_);
-    if (packed == colours_ || packed.size() > kMaxBody) return;
+    if (packed == colours_) return;
+    colour_parts_ = SplitColours(packed);
     colours_ = std::move(packed);
     send_colours_ = Every(kColoursEvery);  // now
   }
@@ -267,6 +268,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     status_.reply_code.clear();
     peer_session_.clear();
     peer_colours_.clear();
+    peer_parts_.Clear();
     session_changed_ = true;
     peer_has_session_ = false;
     heard_ = Clock::now();
@@ -355,7 +357,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         Send(peer_, Type::kSessionSeen, SessionSum(packet.body));
         break;
       case Type::kColours:
-        peer_colours_.assign(packet.body.begin(), packet.body.end());
+        if (auto whole = peer_parts_.Add(packet.body)) peer_colours_ = std::move(*whole);
         break;
       case Type::kSessionSeen:
         if (std::ranges::equal(packet.body, SessionSum(Bytes(session_)))) peer_has_session_ = true;
@@ -445,7 +447,8 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         }
         if (session_.size() <= kMaxBody) Send(peer_, Packet::Type::kSession, Bytes(session_));
       }
-      if (!colours_.empty() && send_colours_.Due(now)) Send(peer_, Packet::Type::kColours, Bytes(colours_));
+      if (!colour_parts_.empty() && send_colours_.Due(now))
+        for (const auto& part : colour_parts_) Send(peer_, Packet::Type::kColours, part);
       return;
     }
 
@@ -486,6 +489,8 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   NetAddress stun_outside_, router_outside_, peer_;
   JoinCode shown_;
   std::string session_, peer_session_, colours_, peer_colours_;
+  std::vector<std::vector<uint8_t>> colour_parts_;
+  ColourParts peer_parts_;
   std::optional<std::string> peer_moves_;
   bool session_changed_ = false, peer_has_session_ = false;
   Clock::time_point heard_{}, joining_since_{};

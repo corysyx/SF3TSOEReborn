@@ -210,9 +210,8 @@ REX_EXTERN(sub_82465A78);
 
 namespace {
 
-// Whose move the game is running a frame of, for a fighter who isn't him.
-struct Doing { uint32_t fighter = 0; int donor = 0; };
-thread_local Doing t_doing;
+// While the game runs a frame of somebody else's move for a fighter, he has the other one's data.
+thread_local uint32_t t_borrows = 0;
 
 bool DidOthersVersion(PPCContext& ctx, uint8_t* base)
 {
@@ -221,9 +220,9 @@ bool DidOthersVersion(PPCContext& ctx, uint8_t* base)
     const int donor = IsFighter(fighter) ? DonorNow(base, fighter) : 0;
     if (!donor) return false;
     const Borrowed his(base, fighter, donor);
-    t_doing = {fighter, donor};
+    t_borrows = fighter;
     (donor == kRyu ? __imp__sub_82462F08 : donor == kKen ? __imp__sub_82467A50 : __imp__sub_824656C0)(ctx, base);
-    t_doing = {};
+    t_borrows = 0;
     return true;
 }
 
@@ -259,23 +258,107 @@ REX_HOOK_RAW(sub_824656C0)
     if (!DidOthersVersion(ctx, base)) __imp__sub_824656C0(ctx, base);
 }
 
-// (object): takes in the step of its animation that it's at
+// (object): goes on in its animation. Besides the moves' own code the game does this as a hit lands and as a fighter gets up from a landing.
+REX_EXTERN(__imp__sub_822F7888);
+// (object): takes in the step that it's at. Two of them: the next step, and one that it jumps to.
 REX_EXTERN(__imp__sub_822FB778);
+REX_EXTERN(__imp__sub_822FBD60);
 // (object): which sound the step makes
 REX_EXTERN(__imp__sub_822FBCF0);
+
+REX_HOOK_RAW(sub_822F7888)
+{
+    using namespace sf3tsoereborn::moves;
+    const uint32_t object = ctx.r3.u32;
+    if (!IsFighter(object) || t_borrows == object) return __imp__sub_822F7888(ctx, base);
+    if (const int owner = AnimationOwner(base, object)) {
+        const Borrowed his(base, object, owner);
+        t_borrows = object;
+        __imp__sub_822F7888(ctx, base);
+        t_borrows = 0;
+    } else if (g_on && InUppercut(base, object)) {
+        const UppercutTables kens(base, object);
+        __imp__sub_822F7888(ctx, base);
+    } else {
+        __imp__sub_822F7888(ctx, base);
+    }
+}
+
+namespace {
+
+void DrawAsHimself(uint8_t* base, uint32_t object)
+{
+    if (!IsFighter(object)) return;
+    if (const int owner = sf3tsoereborn::moves::AnimationOwner(base, object)) sf3tsoereborn::moves::OwnDrawing(base, object, owner);
+}
+
+}  // namespace
 
 REX_HOOK_RAW(sub_822FB778)
 {
     const uint32_t object = ctx.r3.u32;
     __imp__sub_822FB778(ctx, base);
-    if (t_doing.donor && object == t_doing.fighter) sf3tsoereborn::moves::OwnDrawing(base, object, t_doing.donor);
+    DrawAsHimself(base, object);
+}
+
+REX_HOOK_RAW(sub_822FBD60)
+{
+    const uint32_t object = ctx.r3.u32;
+    __imp__sub_822FBD60(ctx, base);
+    DrawAsHimself(base, object);
 }
 
 REX_HOOK_RAW(sub_822FBCF0)
 {
     const uint32_t object = ctx.r3.u32;
     __imp__sub_822FBCF0(ctx, base);
-    if (t_doing.donor && object == t_doing.fighter) ctx.r3.u64 = sf3tsoereborn::moves::OwnVoice(base, object, t_doing.donor, ctx.r3.u32);
+    if (!IsFighter(object)) return;
+    if (const int owner = sf3tsoereborn::moves::AnimationOwner(base, object)) ctx.r3.u64 = sf3tsoereborn::moves::OwnVoice(base, object, owner, ctx.r3.u32);
+}
+
+// (attacker, the one who's hit): how hard it hurts, and what it does to him. Both ask who the attacker is, for his strength and for the way that
+// the other one flies.
+REX_EXTERN(__imp__sub_822C9868);
+REX_EXTERN(__imp__sub_822CA5D0);
+
+namespace {
+
+class InHisName {
+public:
+    InHisName(uint8_t* base, uint32_t attacker) : base_(base)
+    {
+        constexpr uint32_t kThrower = 0x390, kKind = 6;
+        const int owner = sf3tsoereborn::moves::AttackOwner(base, attacker);
+        if (!owner) return;
+        const uint32_t fighter = Half(base, attacker + kKind) == 1 ? attacker : Word(base, attacker + kThrower);
+        if (!IsFighter(fighter)) return;
+        at_ = fighter + kNumber, own_ = Half(base, at_);
+        PutHalf(base, at_, uint32_t(owner));
+    }
+    ~InHisName()
+    {
+        if (at_) PutHalf(base_, at_, own_);
+    }
+    InHisName(const InHisName&) = delete;
+    InHisName& operator=(const InHisName&) = delete;
+
+private:
+    uint8_t* base_;
+    uint32_t at_ = 0, own_ = 0;
+};
+
+}  // namespace
+
+REX_HOOK_RAW(sub_822C9868)
+{
+    const InHisName owner(base, ctx.r3.u32);
+    __imp__sub_822C9868(ctx, base);
+}
+
+REX_HOOK_RAW(sub_822CA5D0)
+{
+    const InHisName owner(base, ctx.r3.u32);
+    __imp__sub_822CA5D0(ctx, base);
 }
 
 // (fighter): whether one of his special moves comes out now. If so it's begun, with the number and the line of the motion's place.
