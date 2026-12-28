@@ -14,8 +14,10 @@ struct Throw {
     int leaves;  // the pose in which the projectile appears
 };
 
-inline Throw ThrowOf(int fighter)
+// `air`: Akuma's from a jump.
+inline Throw ThrowOf(int fighter, bool air = false)
 {
+    if (air) return {{{577, 6}, {578, 1}, {768, 1}, {769, 4}, {770, 2}, {771, 1}, {772, 6}, {770, 4}, {73, 12}, {74, 12}}, 5};
     switch (fighter) {
     case 9: return {{{624, 6}, {625, 6}, {626, 6}, {627, 8}, {628, 6}, {629, 6}, {695, 6}}, 2};
     case 13: return {{{560, 2}, {561, 3}, {562, 3}, {563, 3}, {564, 5}, {565, 2}, {566, 10}, {567, 10}, {570, 5}, {572, 8}, {577, 5}}, 5};

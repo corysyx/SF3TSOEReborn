@@ -338,4 +338,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track B): **Colour Edit is now Colour & Projectile Edit**, on its own branch `combo-edit`, not in `online`, until the user has tried it. A projectile
   can look like another one, with a size that fits; each button is a whole look (colours and projectiles) that can be copied; a new, simpler screen for colours with named parts,
   two tones and ready-made suits; a projectile can be thrown in the menu; Ryu's belt apart from his hair. Combo Edit and Skill Edit, which were on that branch for a
-  short while, are gone. Only drawing changes, see [colours.md](../colours.md); `kOnlineVersion` stays 10. No Track A files touched. **Not yet built on Windows or seen in the game.**
+  short while, are gone. Only drawing changes, see [colours.md](../colours.md); `kOnlineVersion` stays 10. No Track A files touched. The user has it on his PC and likes it.
+- 2026-12-28 (Track B): the menu goes in steps now: fighter, button, what to change, so nothing is coloured by accident. Projectiles are turned the way they fly
+  (Akuma's from the air is drawn flying down). Ryu's belt was skin in looks saved before it had its own colour; those are read as black.

@@ -40,6 +40,10 @@ struct Thrown {
 std::span<const Thrown> AllThrown();
 inline constexpr int kMostThrown = 4;                 // by one fighter
 int ThrownBy(int fighter, std::string_view name);     // its place in AllThrown, or -1
+// Akuma's one from the air is drawn flying down, and all others level. How far its pictures have to be turned so that it's drawn the way
+// that the projectile flies, in degrees; 0 when it is already.
+double TurnFor(int thrown, int look);
+bool FliesDown(int thrown);
 
 // In the menu each pair has its own set of colours, kept in Changes under a row that no file has.
 inline constexpr int kFirstSwap = 600;

@@ -54,6 +54,19 @@ int ThrownBy(int fighter, std::string_view name)
     return found == all.end() ? -1 : int(found - all.begin());
 }
 
+namespace {
+constexpr int kFromTheAir = 4;  // in ProjectileLooks
+}
+
+bool FliesDown(int thrown) { return AllThrown()[size_t(thrown)].looks == kFromTheAir; }
+
+double TurnFor(int thrown, int look)
+{
+    constexpr double kFlies = 42, kDrawn = 36;  // measured: the way it goes, and the pictures
+    if (FliesDown(thrown)) return look == kFromTheAir ? 0 : kFlies;
+    return look == kFromTheAir ? -kDrawn : 0;
+}
+
 int FittingSize(int thrown, int look)
 {
     constexpr int kDiskTall = 21, kDiskDots = 394;  // the one that isn't a look itself

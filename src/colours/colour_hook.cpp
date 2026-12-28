@@ -229,7 +229,11 @@ REX_HOOK_RAW(sub_8230A300)
                 const auto black = worn.colours.find(kBlack);
                 const size_t at = (size_t(outfit) * kColours + kBlack) * 2;
                 worn.colours.try_emplace(kBelt, black != worn.colours.end() ? black->second : FromGame(uint16_t(colours[at] | colours[at + 1] << 8)));
-                if (outfit < kOutfits) Apply({{outfit, {{kBelt, worn.colours.at(kBelt)}}}}, colours);
+                // Both players' Ryus have the same pictures, so all his sets need it, also where only the other one has a belt of his own.
+                for (int row = 0; row < kOutfits; ++row) {
+                    const size_t from = (size_t(row) * kColours + kBlack) * 2;
+                    Apply({{row, {{kBelt, row == outfit ? worn.colours.at(kBelt) : FromGame(uint16_t(colours[from] | colours[from + 1] << 8))}}}}, colours);
+                }
                 for (const int flash : {16, 18, 22, 23, 24, 25}) {  // the same for both players, so it can stay
                     const size_t from = (size_t(flash) * kColours + kBlack) * 2;
                     Apply({{flash, {{kBelt, FromGame(uint16_t(colours[from] | colours[from + 1] << 8))}}}}, colours);

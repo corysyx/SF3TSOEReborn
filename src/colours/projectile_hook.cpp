@@ -23,6 +23,7 @@
 #include <rex/system/xmemory.h>
 
 #include "colours/colour_screen.h"
+#include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectiles.h"
 
@@ -56,7 +57,16 @@ uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)
 void PutHalf(uint8_t* base, uint32_t at, uint32_t value) { base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value); }
 void PutWord(uint8_t* base, uint32_t at, uint32_t value) { PutHalf(base, at, value >> 16), PutHalf(base, at + 2, value); }
 
-struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row, size; };  // `row`: what to draw with; `size` in percent
+// Pictures of our own, turned the way that a projectile flies. The game keeps what it has drawn by the numbers of the picture and of
+// the squares, so ours have numbers that nothing else in a fight uses: Gill's last pictures, and squares after all of his.
+struct Turn { uint32_t pictures = 0, squares = 0; int first = 0; };
+constexpr int kLentFile = 1, kFirstTurned = 1380, kLastTurned = 1547;
+constexpr uint32_t kFirstTurnedSquare = 0x7000;
+std::map<std::pair<int, int>, Turn> g_turned;  // by the look, and which way
+int g_next_turned = kFirstTurned;
+uint32_t g_next_square = kFirstTurnedSquare;
+
+struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row, size; const Turn* turn; };  // `row`: what to draw with; `size` in percent
 struct Ready { int fighter = 0; std::vector<Swapped> swaps; };
 std::array<Ready, 2> g_ready;            // only the game's own thread uses these
 std::map<int, uint32_t> g_pictures;      // files that we've read ourselves, by number: where they are
@@ -102,6 +112,41 @@ bool HavePictures(uint8_t* base, int file)
     return true;
 }
 
+uint32_t Lend(uint8_t* base, const std::vector<uint8_t>& bytes)
+{
+    const uint32_t at = rex::system::kernel_state()->memory()->SystemHeapAlloc(uint32_t(bytes.size()), 0x1000);
+    if (at) std::memcpy(rex::memory::GuestPtr<uint8_t*>(base, at), bytes.data(), bytes.size());
+    return at;
+}
+
+// Made once, when a fighter first needs them. Nothing: he's drawn with the ones that there are.
+const Turn* TurnedPictures(uint8_t* base, int thrown, int which)
+{
+    const double degrees = TurnFor(thrown, which);
+    if (degrees == 0) return nullptr;
+    const std::pair key{which, degrees < 0 ? -1 : 1};
+    if (const auto found = g_turned.find(key); found != g_turned.end()) return &found->second;
+    const ProjectileLook& look = ProjectileLooks()[size_t(which)];
+    char name[32];
+    std::snprintf(name, sizeof(name), "Player/pl%02d.bin", kRoster[size_t(look.fighter)].file);
+    const auto file = ReadGameFile(look.file == kSharedPictures ? "Effect/ef07_A.bin" : name);
+    std::vector<Picture> pictures;
+    for (int i = look.first; i <= look.last; ++i) {
+        const auto picture = ReadPicture(file, size_t(i));
+        if (!picture) return nullptr;
+        pictures.push_back(Turned(*picture, degrees));
+    }
+    if (g_next_turned + int(pictures.size()) - 1 > kLastTurned) return nullptr;
+    const PictureParts parts = MakePictures(pictures, uint32_t(g_next_turned), g_next_square, RowOf(file, size_t(look.first)));
+    const uint32_t at = Lend(base, parts.pictures), squares = at ? Lend(base, parts.squares) : 0;
+    if (!squares) return nullptr;
+    // Where the lists would begin if ours weren't the first in them.
+    const Turn turn{at - 4 * uint32_t(g_next_turned), squares - 4 * g_next_square, g_next_turned};
+    g_next_turned += int(pictures.size());
+    for (const Picture& picture : pictures) g_next_square += uint32_t((picture.width + 31) / 32 * ((picture.height + 31) / 32));  // at most
+    return &g_turned.emplace(key, turn).first->second;
+}
+
 // Puts a set of 64 colours from a file, with the player's changes, into a row of the table.
 void PaintRow(PPCContext& ctx, uint8_t* base, int row, const std::vector<uint8_t>& file, int from, const std::map<int, Colour>* changes)
 {
@@ -131,7 +176,7 @@ std::optional<uint32_t> EndPicture(const uint8_t* base, uint32_t animation, uint
     return picture;
 }
 
-struct Drawing { uint32_t picture; int row, file, size; };
+struct Drawing { uint32_t picture; int row, file, size; const Turn* turn = nullptr; };
 
 std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
 {
@@ -146,7 +191,9 @@ std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
     const uint32_t animation = Half(base, object + kAnimation);
     if (animation == flies) {
         const uint32_t count = uint32_t(look.last - look.first + 1), first = Half(base, kFiles + kFileSize * uint32_t(look.file));
-        return Drawing{first + uint32_t(look.first) + Half(base, kFrames) / 2u % count, swap->row - look.above, look.file, swap->size};
+        const uint32_t now = Half(base, kFrames) / 2u % count;
+        if (swap->turn) return Drawing{Half(base, kFiles + kFileSize * uint32_t(kLentFile)) + uint32_t(swap->turn->first) + now, swap->row - look.above, kLentFile, swap->size, swap->turn};
+        return Drawing{first + uint32_t(look.first) + now, swap->row - look.above, look.file, swap->size};
     }
     if (look.record < 0) return {};
     for (uint32_t i = 9; i <= 12; ++i) {
@@ -192,9 +239,9 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
         const auto changes = swaps.colours.find(SwapRow(thrown, which));
         for (int i = 0; i < kRowsEach; ++i)
             PaintRow(ctx, base, first + i, file, from + i - (shared ? kFirstShared : 0), from + i == look.row && changes != swaps.colours.end() ? &changes->second : nullptr);
-        ready.swaps.push_back({&AllThrown()[size_t(thrown)], &look, first, SizeOf(swaps.sizes, thrown, which)});
-        REXLOG_INFO("[projectiles] player {}: {} looks like {}, {}%", player + 1, AllThrown()[size_t(thrown)].name, look.FullName(),
-                    ready.swaps.back().size);
+        ready.swaps.push_back({&AllThrown()[size_t(thrown)], &look, first, SizeOf(swaps.sizes, thrown, which), TurnedPictures(base, thrown, which)});
+        REXLOG_INFO("[projectiles] player {}: {} looks like {}, {}%{}", player + 1, AllThrown()[size_t(thrown)].name, look.FullName(),
+                    ready.swaps.back().size, ready.swaps.back().turn ? ", turned" : "");
     }
 }
 
@@ -213,8 +260,12 @@ REX_HOOK_RAW(sub_822EF440)
     const uint32_t loaded = kLoaded + kLoadedSize * uint32_t(as->file);
     std::array<uint8_t, kLoadedSize> as_it_was;
     std::copy_n(base + loaded, kLoadedSize, as_it_was.begin());
-    const bool lent = !base[loaded];
-    if (lent) {
+    const bool lent = as->turn || !base[loaded];
+    if (as->turn) {
+        PutWord(base, loaded + 4, as->turn->squares);
+        PutWord(base, loaded + 8, as->turn->pictures);
+        base[loaded] = 1;
+    } else if (lent) {
         const uint32_t at = g_pictures.at(as->file);
         PutWord(base, loaded + 4, at + Word(base, kFiles + kFileSize * uint32_t(as->file) + 12));
         PutWord(base, loaded + 8, at);

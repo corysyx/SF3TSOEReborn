@@ -392,28 +392,24 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         show_other_ = !show_other_;
         return Wish::kSaveShow;
     }
-    if (!on_list_) {
+    const bool buttons_first = fighter_ < kFighters;  // the life bars and such have no buttons
+    if (step_ == Step::kFighter) {
         if (buttons & Presses::kB) return Wish::kClose;
         if (buttons & (Presses::kUp | Presses::kDown)) {
             const int count = kEntries - kFirstFighter;
             fighter_ = kFirstFighter + (fighter_ - kFirstFighter + (buttons & Presses::kDown ? 1 : count - 1)) % count;
             return Wish::kLoad;
         }
-        if (buttons & (Presses::kA | Presses::kRight)) on_list_ = true;
+        if (buttons & (Presses::kA | Presses::kRight)) step_ = buttons_first ? Step::kButton : Step::kThing;
         return Wish::kNothing;
     }
     if (buttons & Presses::kB) {
-        on_list_ = false;
+        step_ = step_ == Step::kThing && buttons_first ? Step::kButton : Step::kFighter;
         PickButton(button_);
         return Wish::kNothing;
     }
-    if ((buttons & (Presses::kLeft | Presses::kRight)) && fighter_ < kFighters) {
-        const int was = look_, at = int(std::ranges::find(order_, look_) - order_.begin());
-        PickButton((button_ + (buttons & Presses::kRight ? 1 : kButtons - 1)) % kButtons);
-        if (files_.looks[size_t(was)].IsEffect() && at < int(order_.size())) look(at);  // the same projectile, with the next button
-        return Wish::kNothing;
-    }
-    if ((buttons & Presses::kBack) && fighter_ < kFighters) {
+    // Whole looks are copied where they are picked, so that it can't happen while colouring.
+    if ((buttons & Presses::kBack) && step_ == Step::kButton) {
         const auto colours = files_.changes.find(button_);
         copy_ = WholeLook{fighter_, colours == files_.changes.end() ? std::map<int, Colour>{} : colours->second, Swapped(), {}};
         for (int i = kTopFirst; i <= kTrousersLast; ++i) {
@@ -423,7 +419,7 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         notice_ = std::string("COPIED THE WHOLE LOOK OF ") + kPicked[size_t(button_)].what;
         return Wish::kNothing;
     }
-    if ((buttons & Presses::kStart) && HasCopy()) {
+    if ((buttons & Presses::kStart) && step_ == Step::kButton && HasCopy()) {
         if (copy_->fighter != fighter_) {
             auto& to = files_.changes[button_];
             const Palette& original = files_.looks[size_t(button_)].original;
@@ -441,6 +437,11 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         PickButton(button_);
         return Wish::kSaveLook;
     }
+    if (step_ == Step::kButton) {
+        if (buttons & (Presses::kUp | Presses::kDown)) PickButton((button_ + (buttons & Presses::kDown ? 1 : kButtons - 1)) % kButtons);
+        if (buttons & Presses::kA) step_ = Step::kThing;
+        return Wish::kNothing;
+    }
     if (buttons & (Presses::kUp | Presses::kDown)) {
         const int count = int(order_.size()), at = int(std::ranges::find(order_, look_) - order_.begin());
         look((at + (buttons & Presses::kDown ? 1 : count - 1)) % count);
@@ -448,16 +449,17 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
     }
     if (buttons & (Presses::kLB | Presses::kRB)) return PressSize(buttons);
     if ((buttons & Presses::kRT) && CanLookLike()) return Wish::kTry;
-    if ((buttons & Presses::kY) && CanLookLike()) {
-        screen_ = Screen::kLikes;
-        like_at_ = Current().like;
-        return Wish::kNothing;
-    }
     if ((buttons & Presses::kY) && CanWearGi()) {
         screen_ = Screen::kGi;
         return PressGi(0);
     }
-    if (buttons & Presses::kA) OpenPieces();
+    // A on a projectile is for which one it is. Its colours are on another button, so that nobody paints one by accident.
+    if (CanLookLike()) {
+        if (buttons & Presses::kA) screen_ = Screen::kLikes, like_at_ = Current().like;
+        else if (buttons & Presses::kY) OpenPieces();
+    } else if (buttons & Presses::kA) {
+        OpenPieces();
+    }
     return Wish::kNothing;
 }
 
@@ -600,6 +602,11 @@ void Editor::Try(TryOut out)
     screen_ = Screen::kTry;
 }
 
+bool Editor::HasOwnLook(int button) const
+{
+    return files_.changes.contains(button) || files_.swaps[size_t(button)] != Swaps{};
+}
+
 // A grid of all projectiles, the fighter's own first.
 Editor::Wish Editor::PressLikes(uint32_t buttons)
 {
@@ -654,8 +661,8 @@ Editor::Wish Editor::Press(uint32_t buttons, uint32_t held)
     if (screen_ == Screen::kGi) return PressGi(buttons);
     if (screen_ == Screen::kTry) {
         if (buttons & Presses::kB) screen_ = Screen::kPick;
-        if (buttons & Presses::kY) screen_ = Screen::kLikes, like_at_ = Current().like;
-        if (buttons & Presses::kA) OpenPieces();
+        if (buttons & Presses::kA) screen_ = Screen::kLikes, like_at_ = Current().like;
+        if (buttons & Presses::kY) OpenPieces();
         return buttons & (Presses::kLB | Presses::kRB) ? PressSize(buttons) : Wish::kNothing;
     }
 

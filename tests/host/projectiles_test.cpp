@@ -41,6 +41,27 @@ int main()
     CHECK(SwapsToText(swaps).starts_with("outfit 3\nHADOKEN = URIEN SPHERE\nsize "));
     CHECK(SwapsFromText(SwapsToText(swaps), 11) == swaps);
     CHECK(SwapsFromText("# hello\r\n\r\nHADOKEN = CHUN-LI KIKOKEN\r\n", 11)->at(6).looks.at(hadoken) == 7);  // from before the buttons had their own
+    // Akuma's from the air is drawn flying down; it's turned level for all others, and theirs down for his.
+    const int air = ThrownBy(14, "AIR HADOKEN");
+    CHECK(TurnFor(hadoken, 4) < 0 && TurnFor(hadoken, 5) == 0 && TurnFor(air, 4) == 0 && TurnFor(air, 0) > 0 && FliesDown(air) && !FliesDown(hadoken));
+    Picture arrow{40, 1, {{0, 0, 39, 7}, {39, 0, 1, 9}}, {}};
+    arrow.left = -40, arrow.top = 0;
+    const Picture steep = Turned(arrow, 90);  // from pointing left to pointing down
+    CHECK(steep.width == 1 && steep.height == 40 && steep.top == 0 && steep.runs.front().colour == 9 && steep.runs.back().colour == 7);
+    CHECK(Turned(steep, -90).width == 40 && Turned(steep, -90).left == -40);
+    // Through the game's own format and back.
+    const std::array both{arrow, Turned(arrow, 30)};
+    PictureParts parts = MakePictures(both, 0, 0, 1);
+    parts.pictures.insert(parts.pictures.end(), parts.squares.begin(), parts.squares.end());
+    for (size_t i = 0; i < both.size(); ++i) {
+        const auto again = ReadPicture(parts.pictures, i);
+        CHECK(again && again->left == both[i].left && again->top == both[i].top && again->runs.size() == both[i].runs.size() && RowOf(parts.pictures, i) == 1);
+    }
+    // Ryu's belt: a shade of skin from an old look goes, a colour that it was given stays, and so does the black that goes with coloured hair.
+    Changes ryu{{0, {{41, {28, 20, 14}}, {kBelt, {24, 16, 10}}, {43, {20, 12, 8}}}}, {1, {{kBelt, {24, 0, 0}}, {52, {28, 0, 0}}, {41, {28, 20, 14}}}},
+                {2, {{41, {28, 20, 14}}, {kBelt, {1, 1, 2}}}}, {19, {{41, {9, 9, 9}}, {kBelt, {9, 9, 9}}}}};
+    NoSkinOnBelt(ryu);
+    CHECK(!ryu.at(0).contains(kBelt) && ryu.at(0).size() == 2 && ryu.at(1).contains(kBelt) && ryu.at(2).contains(kBelt) && ryu.at(19).size() == 2);
     std::string problem;
     const std::string row = std::to_string(SwapRow(hadoken, 9));
     for (const std::string& bad : std::initializer_list<std::string>{"HADOKEN = DAN", "KIKOKEN = SEAN SUPER", "HADOKEN", "colour 19 5 = 1 2 3", "size 19 = 70", "size " + row + " = 20", "outfit 7", "outfit", "outfit 12", "size " + row + " = 7x", "size " + row + " = ", "colour " + row + " 0 = 1 2 3",
@@ -64,39 +85,40 @@ int main()
     Editor editor(11);
     editor.Loaded(files);
     const auto press = [&](uint32_t b) { return editor.Press(b, b); };
-    press(P::kA);
+    press(P::kA), press(P::kA);
     CHECK(editor.OnList() && press(P::kY) == Wish::kNothing && editor.On() == Editor::Screen::kGi);  // his outfit has suits instead
     press(P::kB), press(P::kDown);
     CHECK(editor.Current().thrown == hadoken);
-    press(P::kY);
+    press(P::kA);
     CHECK(editor.On() == Editor::Screen::kLikes && editor.LikeAt() == -1);
     press(P::kRight), press(P::kRight);
     CHECK(editor.LikeAt() == 2);  // without the unread one
     press(P::kB);
     CHECK(editor.On() == Editor::Screen::kPick && editor.Current().like == -1);
-    press(P::kY), press(P::kDown), press(P::kDown), press(P::kRight), press(P::kRight);
+    press(P::kA), press(P::kDown), press(P::kDown), press(P::kRight), press(P::kRight);
     CHECK(editor.LikeAt() == 9);
     CHECK(press(P::kA) == Wish::kSaveLikeAndTry && editor.Current().like == 9 && editor.Row() == SwapRow(hadoken, 9) && editor.Original()[3].red == 9);
     CHECK(!editor.HasOwn() && editor.Swapped().looks.at(hadoken) == 9 && editor.AllSwaps()[1].looks.empty());
-    press(P::kA), press(P::kRight);  // its colours: the first tint
+    press(P::kY), press(P::kRight);  // its colours: the first tint
     CHECK(press(P::kStart) == Wish::kSave && editor.Swapped().colours.contains(SwapRow(hadoken, 9)) && !editor.AllChanges().contains(19));
     editor.Saved(true);
     CHECK(editor.On() == Editor::Screen::kPick && editor.HasOwn());
     // The next button has his normal Hadoken, and back again
-    press(P::kRight);
+    const auto to_button = [&](uint32_t which) { press(P::kB), press(which), press(P::kA), press(P::kDown); };
+    to_button(P::kDown);
     CHECK(editor.Button() == 1 && editor.Current().thrown == hadoken && editor.Current().like == -1);
     // Its colours belong to the button too, and are what the other player is told.
-    press(P::kA), press(P::kRight), press(P::kA);
+    press(P::kY), press(P::kRight), press(P::kA);
     editor.Saved(true);
     CHECK(editor.Swapped().looks.at(hadoken) == 0 && OwnLookColours(editor.Swapped()).contains(19) && OwnLookColours(editor.AllSwaps()[0]).empty());
-    press(P::kLeft);
+    to_button(P::kUp);
     CHECK(editor.Current().like == 9 && editor.HasOwn());
     // Copying takes the projectile along.
-    press(P::kBack), press(P::kRight), press(P::kRight);
+    press(P::kB), press(P::kBack), press(P::kDown), press(P::kDown);
     CHECK(press(P::kStart) == Wish::kSaveLook && editor.AllSwaps()[2] == editor.AllSwaps()[0]);
-    press(P::kLeft), press(P::kLeft);
-    while (editor.Current().thrown != hadoken) press(P::kDown);
-    press(P::kY);
+    press(P::kUp), press(P::kUp), press(P::kA), press(P::kDown);
+    CHECK(editor.Current().thrown == hadoken);
+    press(P::kA);
     for (int i = 0; i < 10 && editor.LikeAt() >= 0; ++i) press(P::kLeft);
     CHECK(press(P::kA) == Wish::kSaveLikeAndTry && editor.Current().like == -1 && editor.Row() == 19 && editor.Original()[3].red == 0);
     // Sizes fit by themselves, never get bigger that way, and stop at both ends.
@@ -104,8 +126,8 @@ int main()
     CHECK(press(P::kLB) == Wish::kNothing && press(P::kRT) == Wish::kTry && editor.On() == Editor::Screen::kPick);
     editor.Try({});  // the pictures couldn't be read
     CHECK(editor.On() == Editor::Screen::kPick);
-    press(P::kY);
-    while (editor.LikeAt() != 6) press(P::kRight);
+    press(P::kA);
+    for (int i = 0; i < 20 && editor.LikeAt() != 6; ++i) press(P::kRight);
     press(P::kA);
     CHECK(editor.Size() == 80 && !editor.HasSize() && press(P::kLB) == Wish::kSaveLike && editor.Size() == 70 && editor.HasSize());
     TryOut out;
@@ -121,7 +143,7 @@ int main()
     press(P::kB);
     CHECK(editor.On() == Editor::Screen::kPick);
     // Round and round never ends on a place that isn't there.
-    press(P::kY);
+    press(P::kA);
     for (int i = 0; i < 40; ++i) {
         press(i % 3 ? P::kDown : i % 2 ? P::kRight : P::kUp);
         CHECK(editor.LikeAt() >= -1 && editor.LikeAt() < int(looks.size()) && editor.LikeAt() != 1);

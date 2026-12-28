@@ -43,13 +43,15 @@ int main()
     Editor e(2);
     e.Loaded(Files());
     const auto press = [&](uint32_t b, uint32_t held = 0) { return e.Press(b, b | held); };
-    // A fighter, then his list: right and left go through the buttons.
+    // A fighter, then a button, then his list. Nothing changes the button there.
     CHECK(!e.HasOwn() && !e.OnList());
     press(P::kA);
-    CHECK(e.OnList() && e.Button() == 0 && e.Order() == (std::vector<int>{0, 7}));
-    press(P::kRight);
+    CHECK(e.PickStep() == Editor::Step::kButton && e.Button() == 0 && !e.HasOwnLook(0) && e.HasOwnLook(1));
+    press(P::kDown);
     CHECK(e.Button() == 1 && e.HasOwn() && e.Own()[5] == (Colour{1, 2, 3}));
-    press(P::kLeft);
+    press(P::kUp), press(P::kA);
+    CHECK(e.OnList() && e.Order() == (std::vector<int>{0, 7}));
+    for (const uint32_t b : {P::kRight, P::kLeft, P::kBack, P::kStart}) CHECK(press(b) == Editor::Wish::kNothing && e.Button() == 0 && !e.HasCopy());
     // The easy screen: a part, and its colour, which shows right away.
     press(P::kA);
     CHECK(e.On() == Editor::Screen::kPieces && e.Pieces().size() == 8 && e.Pieces()[0].name == "WHOLE SUIT");
@@ -72,11 +74,11 @@ int main()
     e.Saved(true);
     CHECK(e.On() == Editor::Screen::kPick && e.OnList() && e.HasOwn());
     // Copied to another button, and put back
-    press(P::kBack);
+    press(P::kB), press(P::kBack);
     CHECK(e.HasCopy());
-    press(P::kRight), press(P::kRight);
+    press(P::kDown), press(P::kDown);
     CHECK(press(P::kStart) == Editor::Wish::kSaveLook && e.AllChanges().at(2) == e.AllChanges().at(0));
-    press(P::kLeft), press(P::kLeft);
+    press(P::kUp), press(P::kUp), press(P::kA);
     press(P::kA), press(P::kX);
     CHECK(!e.HasOwn() || e.Own() == e.Original());
     press(P::kA);
@@ -152,14 +154,15 @@ int main()
     e.Saved(true);
     CHECK(e.On() == Editor::Screen::kPick && e.HasOwn() && !e.Unsaved());
     // The suit goes over to Ken, and nothing else of Ryu's.
-    press(P::kBack), press(P::kB);
-    while (e.Fighter() != 11) CHECK(press(P::kDown) == Editor::Wish::kLoad);
+    press(P::kB), press(P::kBack), press(P::kB);
+    CHECK(e.PickStep() == Editor::Step::kFighter);
+    for (int i = 0; i < 30 && e.Fighter() != 11; ++i) CHECK(press(P::kDown) == Editor::Wish::kLoad);
     e.Loaded(Files());
     press(P::kA);
     CHECK(e.HasCopy() && press(P::kStart) == Editor::Wish::kSaveLook);
     for (const auto& [number, colour] : e.AllChanges().at(0)) CHECK((number >= 2 && number <= 15) || (number >= 18 && number <= 31));
     press(P::kB);
-    while (e.Fighter() != 2) press(P::kUp);
+    for (int i = 0; i < 30 && e.Fighter() != 2; ++i) press(P::kUp);
     e.Loaded(Files());
     CHECK(press(P::kDown) == Editor::Wish::kLoad && e.Fighter() == 3);
     CHECK(press(P::kB) == Editor::Wish::kClose);
@@ -195,6 +198,7 @@ int main()
     files.looks.back().glows = true;
     h.Loaded(files);
     h.Press(P::kA, 0);
+    h.Press(P::kA, 0);
     h.Press(P::kUp, 0);
     CHECK(h.Row() == 20 && h.Current().IsEffect() && h.HasOwn() && h.Own()[5] == (Colour{1, 2, 3}));
     h.Press(P::kA, 0);
@@ -215,6 +219,7 @@ int main()
     shares.looks.push_back({20, "", "HIGH", shares.looks.back().original, high, false, true, {}, -1, true});
     Editor two_effects(2);
     two_effects.Loaded(shares);
+    two_effects.Press(P::kA, 0);
     two_effects.Press(P::kA, 0);
     two_effects.Press(P::kUp, 0);
     two_effects.Press(P::kUp, 0);
@@ -252,6 +257,7 @@ int main()
     // Boxes: from any box, any direction ends on a real box.
     Editor f(3);
     f.Loaded(Files());
+    f.Press(P::kA, 0);
     f.Press(P::kA, 0);
     f.Press(P::kA, 0);
     f.Press(P::kY, 0);

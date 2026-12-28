@@ -121,6 +121,9 @@ with its own colours for each pair. **Tested with a stand-in for the game; not y
 - **By button**: `outfit N` in the file starts what belongs to that button. Lines before the first one, from older builds, are for all of them.
 - **Size**: `+0x24E` = 1 and `+0x250`, `+0x252` (63 is the size of the picture) make the game draw an object smaller, around its own point. `FittingSize`
   has the size that fits the projectile it stands in for, from how tall the pictures are and how many dots they have.
+- **Turned** (`TurnFor`, `Turned`, `MakePictures`): Akuma's from the air (848 to 855) is drawn flying down by about 36 degrees and goes down by 42 (measured with the
+  game's own code). On other projectiles it's turned level, and others are turned down on his. The turned pictures are ours, in the game's format, and lent as file 1 (Gill's),
+  numbers 1380 and on, squares from 0x7000: the game keeps what it has drawn by file and number, so these mustn't be any that a fight uses.
 - **Throw it** (`throws.h`): the poses are from the game's own moves.
 
 **Ryu's belt** has the same black (colour 1) as his hair and outlines. `WithOwnBelt` makes his pictures again with colour 42, which they don't use, for the belt: the

@@ -228,7 +228,7 @@ TryOut LoadTryOut(const std::filesystem::path& game_files, const Editor& editor)
         return one.value_or(Picture{});
     };
     const Bytes own = pictures(fighter), other = pictures(target), sparks = ReadFile(game_files / "Effect" / "ef06.bin");
-    for (const Pose& pose : ThrowOf(fighter).poses) out.poses.push_back(read(own, pose.picture));
+    for (const Pose& pose : ThrowOf(fighter, FliesDown(look.thrown)).poses) out.poses.push_back(read(own, pose.picture));
     out.poses.push_back(read(own, kRoster[size_t(fighter)].pose));
     out.stands = read(other, kRoster[size_t(target)].pose);
     out.hurt = read(other, kHurtPose);
@@ -242,7 +242,8 @@ TryOut LoadTryOut(const std::filesystem::path& game_files, const Editor& editor)
     if (which >= 0) {
         const ProjectileLook& flies = ProjectileLooks()[size_t(which)];
         const Bytes file = flies.file == kSharedPictures ? ReadFile(game_files / "Effect" / "ef07_A.bin") : pictures(flies.file - 1);
-        for (int i = flies.first; i <= flies.last; ++i) out.flies.push_back(read(file, i));
+        const double degrees = TurnFor(look.thrown, which);
+        for (int i = flies.first; i <= flies.last; ++i) out.flies.push_back(degrees == 0 ? read(file, i) : Turned(read(file, i), degrees));
     } else if (look.picture) {
         out.flies.push_back(*look.picture);
         out.flies[0].left = -look.picture->width / 2, out.flies[0].top = -look.picture->height / 2;
@@ -324,7 +325,8 @@ Changes LoadChanges(int fighter)
     const Bytes text = ReadFile(path);
     if (text.empty()) return {};
     std::string problem;
-    const auto changes = FromText({reinterpret_cast<const char*>(text.data()), text.size()}, &problem);
+    auto changes = FromText({reinterpret_cast<const char*>(text.data()), text.size()}, &problem);
+    if (changes && fighter == 2) NoSkinOnBelt(*changes);
     if (!changes) REXLOG_WARN("[colours] {} has a mistake at {}; using the game's own colours", path.filename().string(), problem);
     return changes.value_or(Changes{});
 }

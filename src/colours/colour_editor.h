@@ -114,8 +114,12 @@ public:
     const ButtonSwaps& AllSwaps() const { return files_.swaps; }
     // Between Ryu, Ken, Sean and Akuma only the suit goes over: each keeps his own skin, hair and projectiles.
     bool HasCopy() const;
-    // Picking: a fighter on the left, then what to colour in the list. `Order` is the list from top to bottom, as places in Looks.
-    bool OnList() const { return on_list_; }
+    // Picking goes in steps, and only one thing can change in each: a fighter, the button whose look it is, then what of that look.
+    // `Order` is the list of the last step from top to bottom, as places in Looks.
+    enum class Step { kFighter, kButton, kThing };
+    Step PickStep() const { return step_; }
+    bool OnList() const { return step_ == Step::kThing; }
+    bool HasOwnLook(int button) const;  // anything of the player's on that button
     const std::vector<int>& Order() const { return order_; }
     // kPieces: a part, and its colour in the chart, which has the original colours as its first column.
     const std::vector<Piece>& Pieces() const { return pieces_; }
@@ -201,7 +205,7 @@ private:
     std::array<int, kSliders_> moved_{};  // how far each slider is from where it started
     std::string notice_;
     TryOut try_;
-    bool on_list_ = false;
+    Step step_ = Step::kFighter;
     int button_ = 0;
     struct WholeLook { int fighter; std::map<int, Colour> colours; Swaps swaps; Palette suit; };
     std::optional<WholeLook> copy_;
