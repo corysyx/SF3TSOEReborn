@@ -38,7 +38,6 @@
 #include <rex/system/gpu_plugin.h>
 #include <rex/system/mod_registry.h>
 #include <rex/system/mod_state.h>
-#include <rex/system.h>
 #include <rex/ui/imgui_widgets.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/overlay/settings_overlay.h>
@@ -620,7 +619,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     }
     if (progress.state == HdProgress::kNoPython) {
       ImGui::TextWrapped("This needs Python, which is free. Install it from python.org with \"Add python.exe to PATH\" ticked, then try again.");
-      if (ImGui::Button("Open python.org")) rex::LaunchWebBrowser("https://www.python.org/downloads/");
+      if (ImGui::Button("Open python.org")) menu::OpenPythonPage();
       ImGui::SameLine();
     }
     if (progress.state == HdProgress::kFailed) ImGui::TextWrapped("%s", progress.text.c_str());

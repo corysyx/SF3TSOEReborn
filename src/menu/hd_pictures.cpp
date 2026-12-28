@@ -162,6 +162,19 @@ void StartHdPictures()
 #endif
 }
 
+void OpenPythonPage()
+{
+#if REX_PLATFORM_WIN32
+    std::wstring command = L"explorer.exe \"https://www.python.org/downloads/\"";
+    STARTUPINFOW start{};
+    start.cb = sizeof start;
+    PROCESS_INFORMATION made{};
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &made)) return;
+    CloseHandle(made.hThread);
+    CloseHandle(made.hProcess);
+#endif
+}
+
 void StopHdPictures() { TheWork().stop = true; }
 
 HdProgress HdPicturesProgress()

@@ -354,3 +354,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Both PCs need the new version (`kOnlineVersion` 13).
 - 2026-12-28 (Track A): Esc has a new page, Extras, that makes the HD pictures from inside the game. Arrows and buttons no longer swap (every HD
   picture has a size of its own; players with older ones press Update there). Less glow in the CRT filters HOME TV and CABINET.
+- 2026-12-28 (Track A): `0df1d14` doesn't link on Windows: `rex::LaunchWebBrowser` is in the toolkit's headers but not in its ready-made DLL. Fixed
+  after it. Check new engine functions against `sdk/lib/rexruntime.lib`.

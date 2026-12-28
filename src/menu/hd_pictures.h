@@ -25,4 +25,6 @@ void StartHdPictures();
 void StopHdPictures();  // what's made stays, and the next start goes on from there
 HdProgress HdPicturesProgress();
 
+void OpenPythonPage();  // the engine's LaunchWebBrowser isn't in the ready-made toolkit
+
 }  // namespace sf3tsoereborn::menu
