@@ -25,6 +25,7 @@ endfunction()
 add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rules.cpp)
 add_host_test(custom_combo_test custom_combo_test.cpp ${REPO_SRC}/rules/custom_combo.cpp)
 add_host_test(full_gauge_test full_gauge_test.cpp ${REPO_SRC}/rules/full_gauge.cpp ${REPO_SRC}/rules/gauge_numbers.cpp ${REPO_SRC}/rules/custom_combo.cpp)
+add_host_test(pads_test pads_test.cpp ${REPO_SRC}/menu/pads.cpp)
 add_host_test(plates_test plates_test.cpp ${REPO_SRC}/moves/plates.cpp ${REPO_SRC}/moves/move_list.cpp ${REPO_SRC}/moves/new_moves.cpp
               ${REPO_SRC}/moves/versions.cpp ${REPO_SRC}/colours/redrawn.cpp ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/colour_set.cpp)
 add_host_test(move_edit_test move_edit_test.cpp ${REPO_SRC}/moves/versions.cpp ${REPO_SRC}/moves/move_editor.cpp ${REPO_SRC}/moves/move_list.cpp

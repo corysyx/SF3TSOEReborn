@@ -10,6 +10,8 @@
 #include "menu/hd_pictures.h"
 #include "menu/menu_pad.h"
 #include "menu/menu_pages.h"
+#include "menu/pad_players.h"
+#include "menu/pads.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "online/play_online_menu.h"
@@ -18,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cfloat>
 #include <cmath>
 #include <cstdlib>
@@ -286,6 +289,45 @@ constexpr KeyRow kKeyRows[] = {
     {"keybind_back", "Back", ""},
 };
 
+// The controller's buttons, and what the game does with them to begin with.
+struct ButtonRow {
+  menu::PadButton button;
+  const char* name;
+  const char* move;
+};
+constexpr ButtonRow kButtonRows[] = {
+    {menu::kButtonX, "X", "Low Punch"},
+    {menu::kButtonY, "Y", "Mid Punch"},
+    {menu::kButtonRb, "RB", "Heavy Punch"},
+    {menu::kButtonA, "A", "Low Kick"},
+    {menu::kButtonB, "B", "Mid Kick"},
+    {menu::kButtonRt, "RT", "Heavy Kick"},
+    {menu::kButtonLb, "LB", "All punches"},
+    {menu::kButtonLt, "LT", "All kicks"},
+    {menu::kButtonStart, "Start", ""},
+    {menu::kButtonBack, "Back", ""},
+    {menu::kButtonUp, "Up", "Jump"},
+    {menu::kButtonDown, "Down", "Crouch"},
+    {menu::kButtonLeft, "Left", ""},
+    {menu::kButtonRight, "Right", ""},
+    {menu::kButtonLs, "L-stick click", ""},
+    {menu::kButtonRs, "R-stick click", ""},
+};
+static_assert(std::size(kButtonRows) == menu::kPadButtons);
+
+struct HotkeyRow {
+  const char* cvar;
+  const char* key;  // to begin with
+  const char* what;
+};
+constexpr HotkeyRow kHotkeyRows[] = {
+    {"bind_settings", "Escape", "Open or close this menu"},
+    {"bind_menu_f4", "F4", "The same, second key"},
+    {"bind_debug_overlay", "F3", "Speed and frame times"},
+    {"bind_mod_manager", "F1", "Mods"},
+    {"bind_console", "Backtick", "Log, for finding faults"},
+};
+
 class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::WindowInputListener {
  public:
   CuratedSettingsDialog(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window,
@@ -314,6 +356,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
 #endif
   }
   ~CuratedSettingsDialog() override {
+    if (unsaved_) SavePads();
     ImGuiIO& io = GetIO();
     for (const ImGuiKey key : {ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft,
                                ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight})
@@ -370,7 +413,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
         ImGui::EndTabBar();
       }
       ImGui::Separator();
-      if (ImGui::Button("Close (Esc)")) CloseMenu();
+      const std::string key = rex::cvar::GetFlagByName("bind_settings");
+      if (ImGui::Button((key.empty() ? "Close###close" : "Close (" + (key == "Escape" ? "Esc" : key) + ")###close").c_str())) CloseMenu();
       ImGui::SameLine();
       ImGui::TextDisabled("%s picks, %s closes, %s and %s switch pages", menu::ButtonName("A"), menu::ButtonName("B"), menu::ButtonName("LB"),
                           menu::ButtonName("RB"));
@@ -394,6 +438,14 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (!key.empty()) picking_ = nullptr;
       return;
     }
+    // A key does one thing only: whatever had it gets the one that was here.
+    const std::string before = rex::cvar::GetFlagByName(picking_);
+    const auto give_up = [&](const char* other) {
+      if (other != picking_ && rex::cvar::GetFlagInfo(other) && rex::cvar::GetFlagByName(other) == key)
+        rex::cvar::SetFlagByName(other, before, /*persist=*/true);
+    };
+    for (const KeyRow& row : kKeyRows) give_up(row.cvar);
+    for (const HotkeyRow& row : kHotkeyRows) give_up(row.cvar);
     rex::cvar::SetFlagByName(picking_, key, /*persist=*/true);
     picking_ = nullptr;
     SaveKeys();
@@ -450,13 +502,23 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
 
   menu::PadMoves ReadPad(ImGuiIO& io) {
     // Only while something is open on top, B means "back" there and not "close".
-    busy_ = io.WantTextInput || picking_ || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || ImGui::IsAnyItemActive();
-    rex::input::X_INPUT_STATE state{};
+    ReadPickedButton();
+    busy_ = io.WantTextInput || picking_ || picking_button_ >= 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || ImGui::IsAnyItemActive();
     menu::PadMoves moves;
     // The keyboard can be a controller too, so nothing is read while somebody types.
-    if (input_system_ && !io.WantTextInput && !picking_) {
-      input_system_->GetState(0, &state);
-      moves = pad_.Read(state.gamepad.buttons, state.gamepad.thumb_lx, state.gamepad.thumb_ly);
+    if (input_system_ && !io.WantTextInput && !picking_ && picking_button_ < 0) {
+      // Either player's. A stick that's being calibrated doesn't move the cursor.
+      uint16_t buttons = 0;
+      std::array<int, 2> stick{};
+      for (uint32_t player = 0; player < uint32_t(menu::kPlayers); ++player) {
+        rex::input::X_INPUT_STATE state{};
+        if (input_system_->GetState(player, &state) != 0) continue;
+        buttons |= state.gamepad.buttons;
+        const int now[] = {state.gamepad.thumb_lx, state.gamepad.thumb_ly};
+        for (size_t i = 0; i < 2; ++i)
+          if (!calibration_ && std::abs(now[i]) > std::abs(stick[i])) stick[i] = now[i];
+      }
+      moves = pad_.Read(buttons, static_cast<int16_t>(stick[0]), static_cast<int16_t>(stick[1]));
     }
     io.AddKeyEvent(ImGuiKey_GamepadDpadUp, moves.up);
     io.AddKeyEvent(ImGuiKey_GamepadDpadDown, moves.down);
@@ -757,6 +819,10 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s", move);
     ImGui::TableNextColumn();
+    DrawKeyButton(name);
+  }
+
+  void DrawKeyButton(const char* name) {
     ImGui::PushID(name);
     const bool picking = picking_ == name;
     const std::string key = picking ? "Press a key..." : rex::cvar::GetFlagByName(name);
@@ -764,32 +830,294 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::PopID();
   }
 
-  void DrawControlsTab() {
-    ImGui::SeparatorText("Controller");
-    static constexpr std::pair<const char*, const char*> kIcons[] = {{"xbox", "Xbox"}, {"playstation", "PlayStation"}};
-    DrawChoice("button_icons", "Button icons", kIcons);
-    Note("The buttons that the menus show. Only the pictures change, after a restart.");
-    Note("The game's own controller settings are on its main menu, under Help & Options.");
+  // --- Controls ---
 
-    ImGui::SeparatorText("Keyboard");
-    DrawTick("mnk_mode", "Play with the keyboard");
-    if (ImGui::BeginTable("##keys", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+  static const char* ButtonLabel(int button) {
+    for (const ButtonRow& row : kButtonRows)
+      if (row.button == button) return menu::ButtonName(row.name);
+    return "";
+  }
+
+  // Player 1 and Player 2 next to each other. True: another one was picked.
+  static bool PickPlayer(const char* id, int& player, bool nobody = false) {
+    const int before = player;
+    ImGui::PushID(id);
+    for (int i = 0; i < menu::kPlayers; ++i) {
+      if (i) ImGui::SameLine();
+      if (ImGui::RadioButton(i ? "Player 2" : "Player 1", player == i)) player = i;
+    }
+    if (nobody) {
+      ImGui::SameLine();
+      if (ImGui::RadioButton("Off", player == menu::kNobody)) player = menu::kNobody;
+    }
+    ImGui::PopID();
+    return player != before;
+  }
+
+  void SavePads() { rex::cvar::SaveConfigSubset(user_settings_path_, menu::PadCvars()); }
+  void Change(const menu::PadSetup& setup) {
+    menu::ChangeSetup(player_, setup);
+    SavePads();
+  }
+
+  void DrawPads(const std::vector<menu::Connected>& pads) {
+    if (pads.empty()) {
+      ImGui::TextUnformatted("No controller found. Plug one in or turn it on.");
+      return;
+    }
+    for (const menu::Connected& pad : pads) {
+      ImGui::PushID(pad.place);
+      ImGui::AlignTextToFramePadding();
+      ImGui::Text("%d", pad.place + 1);
+      ImGui::SameLine(Px(30));
+      // A long name mustn't reach the players next to it.
+      const ImVec2 at = ImGui::GetCursorScreenPos();
+      ImGui::PushClipRect(at, ImVec2(at.x + Px(320), at.y + ImGui::GetFrameHeight()), true);
+      ImGui::TextUnformatted(Plain(pad.name.empty() ? "Controller" : pad.name).c_str());
+      ImGui::PopClipRect();
+      ImGui::SameLine(Px(365));
+      int player = pad.player;
+      if (PickPlayer("##of", player, /*nobody=*/true)) {
+        menu::GivePad(pad.place, player);
+        SavePads();
+      }
+      ImGui::PopID();
+    }
+    if (pads.size() == 2 && ImGui::Button("Swap the two")) {
+      menu::GivePad(pads[0].place, pads[1].player);
+      menu::GivePad(pads[1].place, pads[0].player);
+      SavePads();
+    }
+    Note("To play against somebody on this PC, give each of you a controller here. Player 2 joins a local match with Start.");
+  }
+
+  // A stick as it is now: grey the stick itself, yellow what the game gets. The ring is the deadzone.
+  void DrawStick(const char* label, int x, int y, int to_x, int to_y, int deadzone) {
+    ImGui::BeginGroup();
+    ImGui::TextUnformatted(label);
+    const float size = Px(150);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const ImVec2 middle(at.x + size / 2, at.y + size / 2);
+    const float all = size * 0.44f;
+    ImDrawList* const draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(at, ImVec2(at.x + size, at.y + size), IM_COL32(0x1A, 0x1A, 0x1A, 255));
+    draw->AddCircle(middle, all, IM_COL32(0x78, 0x78, 0x78, 255), 48, Px(1.5f));
+    draw->AddLine(ImVec2(middle.x - all, middle.y), ImVec2(middle.x + all, middle.y), IM_COL32(0x3D, 0x3D, 0x3D, 255));
+    draw->AddLine(ImVec2(middle.x, middle.y - all), ImVec2(middle.x, middle.y + all), IM_COL32(0x3D, 0x3D, 0x3D, 255));
+    if (deadzone) draw->AddCircleFilled(middle, all * float(deadzone) / 100, IM_COL32(0x4A, 0x42, 0x00, 255), 48);
+    const auto dot = [&](int across, int up, float radius, ImU32 colour) {
+      draw->AddCircleFilled(ImVec2(middle.x + all * float(across) / 32767, middle.y - all * float(up) / 32767), radius, colour);
+    };
+    dot(x, y, Px(7), IM_COL32(0x96, 0x96, 0x96, 255));
+    dot(to_x, to_y, Px(5), IM_COL32(0xDF, 0xC8, 0x00, 255));
+    ImGui::Dummy(ImVec2(size, size));
+    ImGui::EndGroup();
+  }
+
+  // A setting in percent. The controller moves it a step at a time.
+  bool DrawPercent(const char* label, int& value, int most, const char* none) {
+    ImGui::PushID(label);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(Px(kItemWidth));
+    int now = value;
+    const bool moved = ImGui::SliderInt("##value", &now, 0, most, now ? "%d%%" : none, ImGuiSliderFlags_AlwaysClamp);
+    if (moved) value = now;
+    ImGui::PopID();
+    return moved;
+  }
+
+  void DrawSticks(const menu::PadState& raw) {
+    menu::PadSetup setup = menu::SetupOf(player_);
+    const menu::PadState now = menu::Applied(raw, setup);
+    ImGui::Spacing();
+    DrawStick("Left stick", raw.left_x, raw.left_y, now.left_x, now.left_y, setup.sticks[0].deadzone);
+    ImGui::SameLine(0, Px(40));
+    DrawStick("Right stick", raw.right_x, raw.right_y, now.right_x, now.right_y, setup.sticks[1].deadzone);
+
+    if (calibration_) {
+      calibration_->See(raw);
+      const bool left = calibration_->Seen(0), right = calibration_->Seen(1);
+      ImGui::Text("Roll both sticks all the way round, two or three times.  Left: %s   Right: %s", left ? "OK" : "...", right ? "OK" : "...");
+      if (ImGui::Button("Done") && calibration_->Finish(setup)) Change(setup), calibration_.reset();
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) calibration_.reset();
+      return;
+    }
+
+    bool changed = DrawPercent("Left deadzone", setup.sticks[0].deadzone, menu::kMostDeadzone, "Off");
+    changed |= DrawPercent("Right deadzone", setup.sticks[1].deadzone, menu::kMostDeadzone, "Off");
+    changed |= DrawTrigger(menu::ButtonName("LT"), setup.trigger[0], raw.left_trigger);
+    changed |= DrawTrigger(menu::ButtonName("RT"), setup.trigger[1], raw.right_trigger);
+    if (changed) menu::ChangeSetup(player_, setup), unsaved_ = true;
+    if (unsaved_ && !ImGui::IsAnyItemActive()) unsaved_ = false, SavePads();
+
+    if (ImGui::Button("Re-centre")) {
+      stick_pushed_ = !menu::Recentre(setup, raw);
+      if (!stick_pushed_) Change(setup);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Full calibration...")) {
+      calibration_.emplace(raw);
+      stick_pushed_ = !calibration_->Ready();
+      if (stick_pushed_) calibration_.reset();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset sticks and triggers")) {
+      setup.sticks = {}, setup.trigger = {};
+      stick_pushed_ = false;
+      Change(setup);
+    }
+    Note(stick_pushed_ ? "Let go of both sticks first, then try again."
+                       : "Re-centre is for a stick that drifts, full calibration for a worn one that doesn't reach the edge. A deadzone ignores small movements.");
+  }
+
+  bool DrawTrigger(const char* name, int& percent, uint8_t now) {
+    const bool changed = DrawPercent((std::string(name) + " presses at").c_str(), percent, menu::kMostTrigger, "Normal");
+    ImGui::SameLine();
+    ImGui::ProgressBar(float(now) / 255, ImVec2(-FLT_MIN, ImGui::GetFrameHeight()), "");
+    return changed;
+  }
+
+  void DrawButtons(bool there) {
+    menu::PadSetup setup = menu::SetupOf(player_);
+    if (ImGui::BeginTable("##buttons", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
       ImGui::TableSetupColumn("button", ImGuiTableColumnFlags_WidthFixed, Px(150));
       ImGui::TableSetupColumn("move", ImGuiTableColumnFlags_WidthFixed, Px(200));
-      ImGui::TableSetupColumn("key");
-      for (const KeyRow& row : kKeyRows) DrawKeyRow(row.cvar, menu::ButtonName(row.button), row.move);
+      ImGui::TableSetupColumn("yours");
+      for (const ButtonRow& row : kButtonRows) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(menu::ButtonName(row.name));
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", row.move);
+        ImGui::TableNextColumn();
+        ImGui::PushID(row.name);
+        ImGui::BeginDisabled(!there);
+        const bool picking = picking_button_ == row.button;
+        const std::string text = picking ? "Press a button..." : ButtonLabel(setup.from[size_t(row.button)]);
+        const bool moved = setup.from[size_t(row.button)] != row.button;
+        if (moved) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0xDF, 0xC8, 0x00, 255));
+        if (ImGui::Button((text + "###yours").c_str(), ImVec2(-FLT_MIN, 0))) {
+          picking_button_ = picking ? -1 : row.button;
+          just_picked_ = true;
+        }
+        if (moved) ImGui::PopStyleColor();
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
       ImGui::EndTable();
     }
-    if (ImGui::Button("Reset keyboard")) {
+    Note("Pick a row, then press the button that you want there. The two change places. Left as it is for 6 seconds, nothing changes.");
+    if (ImGui::Button("Reset buttons")) {
+      setup.from = menu::PadSetup{}.from;
+      picking_button_ = -1;
+      Change(setup);
+    }
+  }
+
+  // While a button is being asked for. What was held from before, as the one that picked the row or a trigger that hangs, doesn't count
+  // until it's been let go.
+  void ReadPickedButton() {
+    if (picking_button_ < 0 || !input_system_) return;
+    const uint32_t held = menu::Held(menu::ReadRaw(*input_system_, player_));
+    if (just_picked_) {
+      just_picked_ = false;
+      old_ = held;
+      picking_since_ = ImGui::GetTime();
+    }
+    old_ &= held;
+    const uint32_t pressed = held & ~old_;
+    if (!pressed) {
+      if (ImGui::GetTime() - picking_since_ > 6) picking_button_ = -1, pad_ = {};
+      return;
+    }
+    menu::PadSetup setup = menu::SetupOf(player_);
+    menu::Rebind(setup, picking_button_, std::countr_zero(pressed));
+    Change(setup);
+    picking_button_ = -1;
+    pad_ = {};  // what was pressed does nothing else in here
+  }
+
+  void DrawHotkeys() {
+    if (ImGui::BeginTable("##hotkeys", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+      ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthFixed, Px(360));
+      ImGui::TableSetupColumn("key");
+      for (const HotkeyRow& row : kHotkeyRows) {
+        if (!rex::cvar::GetFlagInfo(row.cvar)) continue;
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(row.what);
+        ImGui::TableNextColumn();
+        DrawKeyButton(row.cvar);
+      }
+      ImGui::EndTable();
+    }
+    if (ImGui::Button("Reset hotkeys")) {
       picking_ = nullptr;
-      for (const KeyRow& row : kKeyRows)
-        for (const auto& d : kGameDefaults)
-          if (std::string_view(d.cvar) == row.cvar) rex::cvar::SetFlagByName(row.cvar, d.value, /*persist=*/true);
+      for (const HotkeyRow& row : kHotkeyRows)
+        if (rex::cvar::GetFlagInfo(row.cvar)) rex::cvar::SetFlagByName(row.cvar, row.key, /*persist=*/true);
       SaveKeys();
     }
+    Note("With a controller, Start and Back together open and close this menu.");
+  }
 
-    ImGui::SeparatorText("This menu");
-    Note("Esc or F4 on the keyboard. Start and Back together on a controller.");
+  void DrawControlsTab() {
+    constexpr ImGuiTreeNodeFlags kOpen = ImGuiTreeNodeFlags_DefaultOpen;
+    if (input_system_ && ImGui::CollapsingHeader("Controllers", kOpen)) {
+      const auto pads = menu::ConnectedPads(*input_system_);
+      DrawPads(pads);
+      const bool there = std::ranges::any_of(pads, [&](const menu::Connected& pad) { return pad.player == player_; });
+      ImGui::SeparatorText("Set up");
+      if (PickPlayer("##set_up", player_)) picking_button_ = -1, calibration_.reset(), stick_pushed_ = false;
+      menu::PadSetup setup = menu::SetupOf(player_);
+      if (ImGui::Checkbox("Vibration", &setup.vibration)) Change(setup);
+      if (!there) Note(player_ ? "Player 2 has no controller. Plug a second one in, or give Player 2 one above." : "Player 1 has no controller.");
+      if (ImGui::TreeNodeEx("Buttons", kOpen)) {
+        DrawButtons(there);
+        ImGui::TreePop();
+      }
+      if (ImGui::TreeNodeEx("Sticks and triggers", kOpen)) {
+        DrawSticks(there ? menu::ReadRaw(*input_system_, player_) : menu::PadState{});
+        ImGui::TreePop();
+      }
+    }
+
+    if (ImGui::CollapsingHeader("Button icons", kOpen)) {
+      static constexpr std::pair<const char*, const char*> kIcons[] = {{"xbox", "Xbox"}, {"playstation", "PlayStation"}};
+      DrawChoice("button_icons", "Button icons", kIcons);
+      Note("The buttons that the menus show. Only the pictures change, after a restart.");
+    }
+
+    if (ImGui::CollapsingHeader("Keyboard", kOpen)) {
+      DrawTick("mnk_mode", "Play with the keyboard");
+      int player = menu::KeyboardPlayer();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("The keyboard is");
+      ImGui::SameLine();
+      if (PickPlayer("##keyboard", player)) menu::GiveKeyboard(player), SavePads();
+      if (ImGui::BeginTable("##keys", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+        ImGui::TableSetupColumn("button", ImGuiTableColumnFlags_WidthFixed, Px(150));
+        ImGui::TableSetupColumn("move", ImGuiTableColumnFlags_WidthFixed, Px(200));
+        ImGui::TableSetupColumn("key");
+        for (const KeyRow& row : kKeyRows) DrawKeyRow(row.cvar, menu::ButtonName(row.button), row.move);
+        ImGui::EndTable();
+      }
+      if (ImGui::Button("Reset keyboard")) {
+        picking_ = nullptr;
+        for (const KeyRow& row : kKeyRows)
+          for (const auto& d : kGameDefaults)
+            if (std::string_view(d.cvar) == row.cvar) rex::cvar::SetFlagByName(row.cvar, d.value, /*persist=*/true);
+        SaveKeys();
+      }
+    }
+
+    if (ImGui::CollapsingHeader("Hotkeys", kOpen)) DrawHotkeys();
+    Note("The game has controller settings of its own too, on its main menu, under Help & Options. They come on top of these.");
   }
 
   void DrawOnlineTab() {
@@ -878,6 +1206,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   void SaveKeys() {
     std::vector<std::string> names;
     for (const KeyRow& row : kKeyRows) names.push_back(row.cvar);
+    for (const HotkeyRow& row : kHotkeyRows)
+      if (rex::cvar::GetFlagInfo(row.cvar)) names.push_back(row.cvar);
     rex::cvar::SaveConfigSubset(user_settings_path_, names);
   }
 
@@ -1344,6 +1674,14 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged
   const char* picking_ = nullptr;  // the keyboard setting that waits for a key
+  // Controls: whose controller is being set up, and the button that waits for one of theirs
+  int player_ = 0;
+  int picking_button_ = -1;
+  bool just_picked_ = false;
+  uint32_t old_ = 0;
+  double picking_since_ = 0;
+  std::optional<menu::Calibration> calibration_;
+  bool stick_pushed_ = false, unsaved_ = false;
   std::unique_ptr<rex::ui::SettingsDialog> dev_settings_overlay_;
 
   rex::system::AutoUpdater auto_updater_;

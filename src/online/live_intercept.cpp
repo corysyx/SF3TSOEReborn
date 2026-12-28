@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -35,6 +36,8 @@
 #include "moves/move_screen.h"
 #include "lobby/lobby_rules.h"
 #include "menu/menu_pad.h"
+#include "menu/menu_pages.h"
+#include "menu/pad_players.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -324,28 +327,83 @@ SF3_ANSWER(NetDll_closesocket, 2, kNone, sf3tsoereborn::online::CloseSocket)
 
 // The controller. While the host's switch menu in the lobby or the colour menu is open, the game sees one that nobody touches.
 // The colour menu is there offline too.
+// Every player's controller goes through what they set up in Esc, Controls, on its way; the keyboard is as its own keys say.
 REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
-  static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetState");
+  using namespace sf3tsoereborn;
+  static PPCFunc* const original = online::OriginalImport("__imp__XamInputGetState");
   const uint32_t user = ctx.r3.u32, state = ctx.r5.u32;
-  if (!original) return sf3tsoereborn::online::Unknown(ctx, base);
-  original(ctx, base);
-  if (!state || ctx.r3.u32 != 0) return;
-  uint8_t* const pad = base + state + 4;  // after the packet number
-  const auto word = [pad](int at) { return uint16_t(pad[at] << 8 | pad[at + 1]); };
-  const bool first_player = (user & 0xFF) == 0 || (user & 0xFF) == 0xFF;
-  const sf3tsoereborn::lobby::Pad now{word(0), pad[2], pad[3], int16_t(word(4)), int16_t(word(6))};
-  // The Esc menu first: while it's open, what's pressed is for it and not for a menu under it.
-  auto& gate = sf3tsoereborn::menu::TheGate();
-  bool taken = first_player ? gate.Take(word(0), pad[2], pad[3]) : gate.Taken();
-  if (taken) {
-    std::fill_n(pad, 12, uint8_t{0});
+  if (!original) return online::Unknown(ctx, base);
+  const int player = (user & 0xFF) == 0xFF ? 0 : int(user & 0xFF);
+  if (!state || player >= menu::kPlayers) {
+    original(ctx, base);
+    if (state && ctx.r3.u32 == 0 && menu::TheGate().Taken()) std::fill_n(base + state + 4, 12, uint8_t{0});
     return;
   }
-  taken = first_player ? sf3tsoereborn::colours::TakePad(now) : sf3tsoereborn::colours::PadTaken();
-  if (!taken) taken = first_player ? sf3tsoereborn::moves::TakePad(now) : sf3tsoereborn::moves::PadTaken();
-  if (!taken)
-    taken = first_player ? sf3tsoereborn::lobby::TakePad(now) : sf3tsoereborn::lobby::PadTaken();
-  if (taken) std::fill_n(pad, 12, uint8_t{0});
+  uint8_t* const pad = base + state + 4;  // after the packet number
+  const auto word = [pad](int at) { return uint16_t(pad[at] << 8 | pad[at + 1]); };
+  const auto read = [&] {
+    return menu::PadState{word(0), pad[2], pad[3], int16_t(word(4)), int16_t(word(6)), int16_t(word(8)), int16_t(word(10))};
+  };
+  const PPCContext before = ctx;
+  {
+    const menu::ReadOnly only(menu::ReadOnly::What::kPads);
+    original(ctx, base);
+  }
+  menu::PadState raw, keys;
+  const bool from_pad = ctx.r3.u32 == 0;
+  uint32_t packet = 0;
+  const auto count = [&] {
+    packet += uint32_t(base[state]) << 24 | uint32_t(base[state + 1]) << 16 | uint32_t(base[state + 2]) << 8 | base[state + 3];
+  };
+  if (from_pad) raw = read(), count();
+  if (menu::KeyboardPlayer() == player) {
+    PPCContext again = before;
+    const menu::ReadOnly only(menu::ReadOnly::What::kKeyboard);
+    original(again, base);
+    if (again.r3.u32 == 0) keys = read(), count(), ctx.r3.u64 = 0;
+  }
+  if (ctx.r3.u32 != 0) return;
+
+  // The Esc menu first: while it's open, what's pressed is for it and not for a menu under it. It goes by the buttons as they are, so
+  // a mix-up can always be put right there.
+  const menu::PadState both = menu::Together(raw, keys);
+  bool taken = menu::TheGate().Take(both.buttons, both.left_trigger, both.right_trigger, player);
+  if (player == 1) {  // Player 1's Start and Back open it by themselves (bind_menu_pad)
+    static std::atomic<bool> held = false;
+    const bool now = (both.buttons & (menu::kStart | menu::kBack)) == (menu::kStart | menu::kBack);
+    if (now && !held.exchange(now)) menu::OpenOrClose();
+    held = now;
+  }
+  menu::PadState out;
+  if (!taken) {
+    out = menu::Together(menu::Applied(raw, menu::SetupOf(player)), keys);
+    const lobby::Pad now{out.buttons, out.left_trigger, out.right_trigger, out.left_x, out.left_y};
+    taken = player == 0 ? colours::TakePad(now) : colours::PadTaken();
+    if (!taken) taken = player == 0 ? moves::TakePad(now) : moves::PadTaken();
+    if (!taken) taken = player == 0 ? lobby::TakePad(now) : lobby::PadTaken();
+    if (taken) out = {};
+  }
+  const auto put = [&](uint32_t at, uint32_t value, int bytes) {
+    for (int i = 0; i < bytes; ++i) base[at + uint32_t(i)] = uint8_t(value >> (8 * (bytes - 1 - i)));
+  };
+  put(state, packet, 4);
+  put(state + 4, out.buttons, 2);
+  pad[2] = out.left_trigger, pad[3] = out.right_trigger;
+  const int16_t sticks[] = {out.left_x, out.left_y, out.right_x, out.right_y};
+  for (uint32_t i = 0; i < 4; ++i) put(state + 8 + 2 * i, uint16_t(sticks[i]), 2);
+}
+REX_HOOK_RAW(__imp__XamInputSetState) {  // (user, 0, the two motors*)
+  using namespace sf3tsoereborn;
+  static PPCFunc* const original = online::OriginalImport("__imp__XamInputSetState");
+  if (!original) return online::Unknown(ctx, base);
+  const int player = (ctx.r3.u32 & 0xFF) == 0xFF ? 0 : int(ctx.r3.u32 & 0xFF);
+  const uint32_t motors = ctx.r5.u32;
+  if (!motors || player >= menu::kPlayers || menu::SetupOf(player).vibration) return original(ctx, base);
+  uint8_t own[4];
+  std::copy_n(base + motors, 4, own);
+  std::fill_n(base + motors, 4, uint8_t{0});
+  original(ctx, base);
+  std::copy_n(own, 4, base + motors);
 }
 REX_HOOK_RAW(__imp__XamInputGetKeystrokeEx) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetKeystrokeEx");

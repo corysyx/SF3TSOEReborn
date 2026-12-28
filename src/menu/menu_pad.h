@@ -14,20 +14,21 @@ inline constexpr uint16_t kLb = 0x0100, kRb = 0x0200, kA = 0x1000, kB = 0x2000;
 class PadGate {
 public:
     void SetOpen(bool open) { open_ = open; }
-    // Every time the game reads the first controller. True: it must see an untouched one.
-    bool Take(uint16_t buttons, uint8_t left_trigger, uint8_t right_trigger)
+    // Every time the game reads the controller of player 0 or 1. True: it must see an untouched one.
+    bool Take(uint16_t buttons, uint8_t left_trigger, uint8_t right_trigger, int player = 0)
     {
         constexpr uint8_t kFree = 30;
-        if (open_ || (buttons & (kStart | kBack)) == (kStart | kBack)) waiting_ = true;
-        if (!waiting_) return false;
-        if (!open_ && !buttons && left_trigger < kFree && right_trigger < kFree) waiting_ = false;
+        std::atomic<bool>& waiting = waiting_[player & 1];
+        if (open_ || (buttons & (kStart | kBack)) == (kStart | kBack)) waiting = true;
+        if (!waiting) return false;
+        if (!open_ && !buttons && left_trigger < kFree && right_trigger < kFree) waiting = false;
         return true;
     }
     bool IsOpen() const { return open_; }
-    bool Taken() const { return open_ || waiting_; }
+    bool Taken() const { return open_ || waiting_[0] || waiting_[1]; }
 
 private:
-    std::atomic<bool> open_ = false, waiting_ = false;
+    std::atomic<bool> open_ = false, waiting_[2] = {false, false};
 };
 PadGate& TheGate();
 

@@ -41,6 +41,7 @@
 #include "menu/button_icons.h"
 #include "menu/dlc_install.h"
 #include "menu/menu_pages.h"
+#include "menu/pad_players.h"
 #include "settings.h"
 #include "video/crt_filter.h"
 #include "video/window_mode.h"
@@ -124,6 +125,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // SDK destroys and recreates the overlay on every close/open, so without
     // this it re-ran on every single open). See PrewarmSettingsDialogCaches.
     sf3tsoereborn::PrewarmSettingsDialogCaches();
+
+    // A second controller is Player 2's.
+    sf3tsoereborn::menu::ConnectPads(static_cast<rex::input::InputSystem*>(runtime()->input_system()));
 
     sf3tsoereborn::menu::ShowPlayStationButtons(rex::cvar::GetFlagByName("button_icons") == "playstation");
 

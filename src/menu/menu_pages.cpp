@@ -35,6 +35,12 @@ void SetMenuOpener(std::function<void()> open)
     g_open = std::move(open);
 }
 
+void OpenOrClose()
+{
+    const std::lock_guard lock(g_mutex);
+    if (g_open) g_open();
+}
+
 std::optional<MenuPage> TakePage()
 {
     const std::lock_guard lock(g_mutex);
