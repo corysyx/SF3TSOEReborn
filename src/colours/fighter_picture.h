@@ -33,10 +33,13 @@ Picture Turned(const Picture& picture, double degrees);
 // instead of the fist, in their own colours: the four use the same numbers for skin and gloves. Their file and his; nothing for another picture.
 inline constexpr int kFirstOpenHand = 581, kLastOpenHand = 582;
 std::optional<Picture> WithOpenHand(std::span<const uint8_t> file, std::span<const uint8_t> akumas, int number);
+// Smaller by a factor, with its middle at that place.
+Picture Shrunk(const Picture& picture, double size, int middle_x, int middle_y);
 // Pictures of our own in the game's format, in two parts as it wants them. The numbers of the first picture and the first square are ours
 // to choose: the parts are for a place in memory that begins that many numbers earlier. `row` is what they add to their row of colours.
 struct PictureParts { std::vector<uint8_t> pictures, squares; };
-PictureParts MakePictures(std::span<const Picture> pictures, uint32_t first_picture, uint32_t first_square, uint32_t row);
+PictureParts MakePictures(std::span<const Picture> pictures, uint32_t first_picture, uint32_t first_square, uint32_t row,
+                          std::span<const Picture> in_front = {}, uint32_t their_row = 0);  // for each picture, one on top of it in another row
 uint32_t RowOf(std::span<const uint8_t> file, size_t number);  // what a picture of the game's adds
 // All of them as one, below each other.
 Picture Stack(std::span<const Picture> pictures);

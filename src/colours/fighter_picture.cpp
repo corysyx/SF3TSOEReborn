@@ -375,45 +375,77 @@ std::optional<Picture> WithOpenHand(File file, File akumas, int number)
     return out;
 }
 
-PictureParts MakePictures(std::span<const Picture> pictures, uint32_t first_picture, uint32_t first_square, uint32_t row)
+Picture Shrunk(const Picture& picture, double size, int middle_x, int middle_y)
+{
+    std::vector<uint8_t> dots(size_t(picture.width) * size_t(picture.height));
+    for (const Picture::Run& run : picture.runs)
+        for (int x = 0; x < run.width; ++x) dots[size_t(run.y) * size_t(picture.width) + size_t(run.x + x)] = run.colour;
+    Picture out;
+    out.width = std::max(1, int(picture.width * size)), out.height = std::max(1, int(picture.height * size));
+    out.left = middle_x - out.width / 2, out.top = middle_y - out.height / 2;
+    const auto dot = [&](int x, int y) {
+        return dots[size_t(y * picture.height / out.height) * size_t(picture.width) + size_t(x * picture.width / out.width)];
+    };
+    for (int y = 0; y < out.height; ++y) {
+        for (int x = 0; x < out.width;) {
+            const uint8_t colour = dot(x, y);
+            const int start = x;
+            while (x < out.width && dot(x, y) == colour) ++x;
+            if (!colour) continue;
+            out.runs.push_back({uint16_t(start), uint16_t(y), uint16_t(x - start), colour});
+            out.dots[colour] += uint32_t(x - start);
+        }
+    }
+    return out;
+}
+
+PictureParts MakePictures(std::span<const Picture> pictures, uint32_t first_picture, uint32_t first_square, uint32_t row, std::span<const Picture> in_front,
+                          uint32_t their_row)
 {
     constexpr int kSide = 32;
     constexpr uint8_t kWhole = 0x93;  // a square of 32 dots, all of it used
     const auto put = [](std::vector<uint8_t>& out, uint32_t value, int bytes) {
         for (int i = 0; i < bytes; ++i) out.push_back(uint8_t(value >> (8 * i)));
     };
-    const auto put_at = [](std::vector<uint8_t>& out, size_t at, uint32_t value) {
-        for (int i = 0; i < 4; ++i) out[at + size_t(i)] = uint8_t(value >> (8 * i));
+    const auto put_at = [](std::vector<uint8_t>& out, size_t at, uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i) out[at + size_t(i)] = uint8_t(value >> (8 * i));
     };
     PictureParts parts;
     std::vector<std::vector<uint8_t>> squares;
     parts.pictures.resize(4 * pictures.size());
     for (size_t n = 0; n < pictures.size(); ++n) {
-        const Picture& picture = pictures[n];
-        const int wide = (picture.width + kSide - 1) / kSide, high = (picture.height + kSide - 1) / kSide;
-        std::vector<std::vector<uint8_t>> own(size_t(wide * high));
-        for (const Picture::Run& run : picture.runs)
-            for (int x = run.x; x < run.x + run.width; ++x) {
-                auto& square = own[size_t(run.y / kSide * wide + x / kSide)];
-                if (square.empty()) square.resize(size_t(kSide * kSide));
-                square[Place(x % kSide, run.y % kSide)] = run.colour;
-            }
-        put_at(parts.pictures, 4 * n, uint32_t(parts.pictures.size()) + 4 * first_picture);
-        put(parts.pictures, uint32_t(std::ranges::count_if(own, [](const auto& square) { return !square.empty(); })), 2);
+        put_at(parts.pictures, 4 * n, uint32_t(parts.pictures.size()) + 4 * first_picture, 4);
+        const size_t count_at = parts.pictures.size();
+        put(parts.pictures, 0, 2);
+        uint32_t count = 0;
         int from_x = 0, from_y = 0;
-        for (int i = 0; i < wide * high; ++i) {
-            if (own[size_t(i)].empty()) continue;
-            const int x = -(picture.left + i % wide * kSide), y = -(picture.top + i / wide * kSide);
-            put(parts.pictures, uint32_t(x - from_x), 2), put(parts.pictures, uint32_t(y - from_y), 2);
-            put(parts.pictures, row, 2), put(parts.pictures, first_square + uint32_t(squares.size()), 2);
-            from_x = x, from_y = y;
-            squares.push_back(std::move(own[size_t(i)]));
-        }
+        const auto add = [&](const Picture& picture, uint32_t its_row) {
+            const int wide = (picture.width + kSide - 1) / kSide, high = (picture.height + kSide - 1) / kSide;
+            std::vector<std::vector<uint8_t>> own(size_t(wide * high));
+            for (const Picture::Run& run : picture.runs)
+                for (int x = run.x; x < run.x + run.width; ++x) {
+                    auto& square = own[size_t(run.y / kSide * wide + x / kSide)];
+                    if (square.empty()) square.resize(size_t(kSide * kSide));
+                    square[Place(x % kSide, run.y % kSide)] = run.colour;
+                }
+            for (int i = 0; i < wide * high; ++i) {
+                if (own[size_t(i)].empty()) continue;
+                const int x = -(picture.left + i % wide * kSide), y = -(picture.top + i / wide * kSide);
+                put(parts.pictures, uint32_t(x - from_x), 2), put(parts.pictures, uint32_t(y - from_y), 2);
+                put(parts.pictures, its_row, 2), put(parts.pictures, first_square + uint32_t(squares.size()), 2);
+                from_x = x, from_y = y;
+                squares.push_back(std::move(own[size_t(i)]));
+                ++count;
+            }
+        };
+        add(pictures[n], row);
+        if (n < in_front.size()) add(in_front[n], their_row);
+        put_at(parts.pictures, count_at, count, 2);
         while (parts.pictures.size() % 4) parts.pictures.push_back(0);
     }
     parts.squares.resize(4 * squares.size());
     for (size_t i = 0; i < squares.size(); ++i) {
-        put_at(parts.squares, 4 * i, uint32_t(parts.squares.size()) + 4 * first_square);
+        put_at(parts.squares, 4 * i, uint32_t(parts.squares.size()) + 4 * first_square, 4);
         parts.squares.push_back(kWhole);
         parts.squares.insert(parts.squares.end(), squares[i].begin(), squares[i].end());  // each dot by itself
     }
