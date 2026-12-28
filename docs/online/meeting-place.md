@@ -31,8 +31,10 @@ open, as with a code. The tick "Go online by itself" (`online_friends`) turns al
 A Cloudflare Worker with one Durable Object; free plan. It stores names, friendships and a hash of each key. Join codes are
 held only while the match is open, are sent only to accepted friends, and are never logged.
 
-Put online by the owner: Cloudflare, Workers & Pages, Create, from GitHub, this repository; name `sf3-online`, branch
-`online`, root directory `server`, deploy command `npx wrangler deploy`. Its address goes into `online_server` in
+Put online by the owner: Cloudflare, Workers & Pages, Create, Connect GitHub, this repository; name `sf3-online`, Advanced
+settings: path `/server`, deploy command `npx wrangler deploy`, preview builds off. The first build takes `main` and fails.
+Then Settings, Builds: production branch `online`, and push a commit to `online` ("Retry build" takes `main` again). End
+that commit's message with `skip-checks: true` instead of `[skip ci]`, which Cloudflare may obey as well. Its address goes into `online_server` in
 `src/online/play_online.cpp`, as `https://sf3-online.<name>.workers.dev`. While that is empty, the menu has codes only.
 
 ## Tests
