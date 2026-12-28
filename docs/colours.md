@@ -82,19 +82,29 @@ The list of players: `*0x83358608`, eight places from `+0x18`. A player: `+4` si
 
 ## Projectiles, effects, hit sparks, life bars
 
-**Built, tested with the game's own functions run as two PCs, not yet seen in the running game.**
+**Built, and used in the running game by both players.** The full set of effects (28 December) is tested with the game's own functions run as two PCs.
 
-**Projectiles and effects** go with the fighter: rows 16 to 21 of the fighter's colour file. `src/colours/effects.h` has the rows with a name
-and a picture for each. They were matched by the shades and by eye.
+**Projectiles and effects** go with the fighter: rows 16 to 25 of the fighter's colour file. `src/colours/effects.h` has the names, the
+rows and the pictures.
 
-- Rows +1 to +6 of each player in the table `0x833771A0` (and again at +9 to +14) are file rows 16 to 21, from `0x8230A300`.
-- A picture's square says in its flags (`& 0x3FFF`) how many rows further on its colours are. The projectiles are `Effect/ef07_*.bin`.
-- Rows 16 and 18 are the whole fighter in orange and in blue, 17 is grey smoke.
-- Kept in the fighter's text file as `effect 16` to `effect 21`. Older builds don't know these and then use none of the file.
+- **Which picture a projectile has comes from the game's own list**, at `0x82C19D60`: 226 offsets, counted from there. An animation is steps of 16
+  bytes; the two bytes at `+6` are the picture. `0x820D7950` has a byte for each picture number that says which file it's in. By fighter: Gill `0x0001`,
+  Alex `0x0620`, Ryu `0x0A20`, Yun `0x0DE0`, Dudley `0x1380`, Necro `0x1800`, Hugo `0x1CE0`, Ibuki `0x20C0`, Elena `0x27E0`, Oro `0x2E00`, Yang `0x33E0`,
+  Ken `0x3940`, Sean `0x3D60`, Urien `0x41A0`, Akuma `0x4760`, Chun-Li `0x4C00`, Makoto `0x5280`, Q `0x59E0`, Twelve `0x6080`, Remy `0x6500`; `ef06` `0x72A0`,
+  `ef07` `0x77B0`. The ten `ef07_*.bin` files are the same.
+- In `ef07`: 8 to 28 the Hadoken of Ryu, Ken and Akuma, 29 to 49 the fire one, 56 to 63 Ryu's super, 64 to 71 his electric one, 79 to 90 Sean's super.
+  The others have theirs in their own file: Akuma 848 to 861 in the air and 862 to 890 the supers, Chun-Li 1581 to 1607, Remy 928 to 935, Urien 1344 to 1431, Oro 1232 to 1487,
+  Ibuki 1636 to 1684 (painted with the hit sparks' colours), Necro 912 to 927.
+- Which move uses which animation isn't read yet; the fighters follow from the files and the order. Colours of pictures that aren't projectiles were matched by eye.
+- Rows +1 to +6 of each player in the table `0x833771A0` (and again at +9 to +14) are file rows 16 to 21, from `0x8230A300`; 22 to 25 go to table rows 502 to 509.
+- A picture's square says in its flags (`& 0x3FFF`) how many rows further on its colours are. From 32 on that's a row of `default.bin`, shared by
+  both players: `effect 32` to `effect 63` in the text files, `PaintShared` in the hook. Player 1's changes go first when both want the same row.
+- Rows 16, 18 and 22 to 25 are the whole fighter in one colour, 17 is grey smoke.
+- Kept in the fighter's text file as `effect 16` and so on. Older builds don't know all of these and then use none of the file.
 - They're the same rows for both players. When both pick the same fighter, one player's mustn't get to the other, so the hook puts
   the loaded file back as it was after the copy (unless the game has just given that memory back: byte 11 of the block).
-- Online: packet type `kColours` of our link (`PackEffects`, at most 758 bytes, twice a second), sent from when a fighter is picked. Older builds drop it, so
-  `kOnlineVersion` stays 7. "Other player's colours: off" covers it.
+- Online: packet type `kColours` of our link (`PackEffects`, at most 1300 bytes with only the changed colours, twice a second), sent from when a fighter is picked. Older builds
+  drop it. "The other player's colours: off" covers it. **Seen between the two homes on 2026-12-28.**
 
 **Hit sparks** have their colours in the program, at `0x820FF1C8` (player 1, orange) and `0x820FF248` (player 2, green), 64 each, big
 end first. `0x8230A170` puts them in rows 7 and 15 of the table for player 1, 23 and 31 for player 2. **Hooked.** Colours 1 to 8 are a hit, 16 to 23 a

@@ -33,7 +33,7 @@ void DrawFighter(Canvas& canvas, float x, float y, float right, float bottom, co
 {
     const Picture* const picture = look.picture.get();
     if (!picture) return canvas.Text((x + right) / 2, (y + bottom) / 2, 20, kDim, "NO PICTURE", 0.5f);
-    const float size = std::min({3.0f, (right - x - 16) / float(picture->width), (bottom - y - 24) / float(picture->height)});
+    const float size = std::min({look.stands ? 3.0f : 5.0f, (right - x - 16) / float(picture->width), (bottom - y - 24) / float(picture->height)});
     const float left = (x + right - size * float(picture->width)) / 2, high = size * float(picture->height);
     const float top = look.stands ? bottom - 12 - high : (y + bottom - high) / 2;
     std::array<ImU32, kColours> colours;
@@ -73,35 +73,33 @@ void DrawPick(Canvas& canvas, const Editor& editor)
 
     const bool fighter = editor.Fighter() < kHitSparks;
     canvas.Text(830, 147, 20, kDim, fighter ? "BUTTONS" : EntryName(editor.Fighter()));
-    constexpr float kLine = 26;
-    float line = 176;
+    constexpr float kLine = 22.5f;
+    float line = 172;
     bool effects = false;
     for (int i = 0; i < int(editor.Looks().size()); ++i, line += kLine) {
         const Look& each = editor.Looks()[size_t(i)];
-        if (each.IsEffect() && !effects) {
+        if (fighter && each.IsEffect() && !effects) {
             effects = true;
-            canvas.Text(830, line + 11, 20, kDim, "PROJECTILES AND EFFECTS");
-            line += 40;
+            canvas.Text(830, line + 6, 20, kDim, "PROJECTILES AND EFFECTS");
+            line += 30;
         }
-        const bool own = editor.AllChanges().contains(each.row);
+        const bool own = editor.HasOwn(each);
         const ImU32 colour = i == editor.LookAt() ? kSelected : kText;
-        canvas.Text(830, line, 20, colour, each.button.empty() ? each.what : each.button);
-        if (!each.button.empty()) canvas.Text(930, line, 20, colour, each.what);
-        canvas.Text(1190, line, 18, own ? kChanged : kDim, own ? "YOURS" : "ORIGINAL", 1);
+        canvas.Text(830, line, 19, colour, each.button.empty() ? each.what : each.button);
+        if (!each.button.empty()) canvas.Text(930, line, 19, colour, each.what);
+        canvas.Text(1190, line, 17, own ? kChanged : kDim, own ? "YOURS" : "ORIGINAL", 1);
     }
 
     float x = canvas.Button(90, 676, "A", kGreen, "EDIT");
-    canvas.Button(x, 676, "B", kRed, "MAIN MENU");
+    x = canvas.Button(x, 676, "B", kRed, "MAIN MENU");
 
     if (!fighter) {
-        canvas.Text(830, 280, 18, kDim, editor.Fighter() == kLifeBars ? "Only on your screen. They change the next time you start the game."
+        canvas.Text(830, 430, 18, kDim, editor.Fighter() == kLifeBars ? "Only on your screen. They change the next time you start the game."
                                                                         : "Only on your screen. They change in the next fight.", 0, 360);
         return;
     }
-    canvas.Text(830, 566, 20, kText, "OTHER PLAYER'S COLOURS");
-    canvas.Text(1190, 566, 20, editor.ShowsOther() ? kSelected : kDim, editor.ShowsOther() ? "ON" : "OFF", 1);
-    canvas.Text(830, 590, 18, kDim, "Online, you see the colours they made, and they see yours.", 0, 360);
-    canvas.Button(830, 644, "X", kBlue, editor.ShowsOther() ? "TURN OFF" : "TURN ON");
+    canvas.Button(x, 676, "X", kBlue, editor.ShowsOther() ? "THE OTHER PLAYER'S COLOURS ONLINE:  ON" : "THE OTHER PLAYER'S COLOURS ONLINE:  OFF",
+                  editor.ShowsOther() ? kText : kChanged);
 }
 
 constexpr float kLeft = 716, kEnd = 1224;  // the right half of the screen
@@ -121,8 +119,11 @@ void DrawBoxes(Canvas& canvas, const Editor& editor)
     const Part selected = editor.Selected();
     const Palette& shown = editor.Comparing() ? editor.Original() : editor.Own();
     uint32_t dots = 0;
+    int next = 0;
     for (int i = 1; i < kColours; ++i) {
-        const float x = kLeft + kStep * float(i % 16), y = kTop + kStep * float(i / 16);
+        if (!editor.Current().Has(i)) continue;
+        const int place = editor.Current().only_shown ? next++ : i;  // without gaps when only some are shown
+        const float x = kLeft + kStep * float(place % 16), y = kTop + kStep * float(place / 16);
         if (i >= selected.first && i <= selected.last) {
             canvas.Box(x - 2, y - 2, x + kSize + 2, y + kSize + 2, kSelected, kSelected);
             if (editor.Drawing()) dots += editor.Drawing()->dots[size_t(i)];

@@ -19,7 +19,7 @@ static FighterFiles Files()
 {
     FighterFiles files;
     for (const int row : {0, 1, 2, 3, 4, 5, 6, 20}) {
-        Look look{row, "", "", {}, nullptr, true};
+        Look look{row, "", "", {}, nullptr, true, false, {}, -1, false};
         for (int i = 1; i < kColours; ++i) look.original[size_t(i)] = {uint8_t(31 - i % 16), uint8_t(31 - i % 16), uint8_t(31 - i % 16)};
         files.looks.push_back(std::move(look));
     }
@@ -142,12 +142,40 @@ int main()
     h.Press(P::kB, 0);
     h.Loaded(Files());
     CHECK(h.Row() == 0);  // another fighter has other effects
+    // Two effects in one row: each has its own colours of it, and a change also goes to the other row that it has.
+    FighterFiles shares = Files();
+    auto low = std::make_shared<Picture>(), high = std::make_shared<Picture>();
+    for (size_t i = 3; i <= 9; ++i) low->dots[i] = 1;
+    high->dots[40] = high->dots[41] = 1;
+    shares.changes.clear();
+    shares.looks.back() = {20, "", "LOW", shares.looks.back().original, low, false, true, {}, 21, true};
+    shares.looks.push_back({20, "", "HIGH", shares.looks.back().original, high, false, true, {}, -1, true});
+    Editor two_effects(2);
+    two_effects.Loaded(shares);
+    two_effects.Press(P::kLeft, 0);
+    two_effects.Press(P::kLeft, 0);
+    CHECK(two_effects.Current().what == "LOW" && two_effects.Parts().size() == 1 && two_effects.Parts()[0].first == 3 && two_effects.Parts()[0].last == 9);
+    two_effects.Press(P::kA, 0);
+    two_effects.Press(P::kRT, 0);
+    for (int i = 0; i < 50; ++i) two_effects.Press(P::kRight, 0), CHECK(two_effects.Box() >= 3 && two_effects.Box() <= 9);
+    two_effects.Press(P::kRT, 0);
+    two_effects.Press(P::kA, 0);
+    two_effects.Press(P::kRight, 0);
+    CHECK(two_effects.Press(P::kStart, 0) == Editor::Wish::kSave);
+    CHECK(two_effects.AllChanges().at(20) == two_effects.AllChanges().at(21) && !two_effects.AllChanges().at(20).contains(40));
+    CHECK(two_effects.HasOwn(two_effects.Looks()[7]) && !two_effects.HasOwn(two_effects.Looks()[8]));
     for (int fighter = kFirstFighter; fighter < kFighters; ++fighter) {
-        std::vector<int> rows;
-        for (const Effect& effect : EffectsOf(fighter)) rows.push_back(effect.row);
-        CHECK(rows.size() >= 2 && rows.size() <= 6 && std::ranges::all_of(rows, [](int row) { return row >= kFirstEffect && row < kEndEffects; }));
-        std::ranges::sort(rows);
-        CHECK(std::ranges::adjacent_find(rows) == rows.end());
+        std::vector<std::string> names;
+        Changes all;
+        for (const Effect& effect : EffectsOf(fighter)) {
+            CHECK((effect.row >= kFirstEffect && effect.row < kEndEffects) || (effect.row >= kFirstShared && effect.row < kEndShared));
+            names.push_back(effect.name);
+            all[effect.row][1] = {1, 2, 3};
+        }
+        CHECK(names.size() >= 6 && names.size() <= 12);  // what the screen has room for
+        std::ranges::sort(names);
+        CHECK(std::ranges::adjacent_find(names) == names.end());
+        CHECK(FromText(ToText(all)) == all);
     }
 
     // The switch for the other player's colours

@@ -16,7 +16,9 @@ namespace sf3tsoereborn::colours {
 
 inline constexpr int kFighters = 20;   // the game's numbers: 0 Gill, 1 Alex, 2 Ryu, ...
 inline constexpr int kOutfits = 13;    // 0 to 6: X, Y, RB, A, B, RT, X+B+RB. 7 to 12: the colour packs' X, Y, RB, A, B, RT
-inline constexpr int kFirstEffect = 16, kEndEffects = 22;  // rows of the same file: effects, the same for all outfits
+inline constexpr int kFirstEffect = 16, kEndEffects = 26;  // rows of the same file: effects, the same for all outfits
+// Rows of the game's table of colours in use, from assets/Colors/default.bin: effects that both players share.
+inline constexpr int kFirstShared = 32, kEndShared = 64;
 inline constexpr int kColours = 64;    // in one outfit; 0 is see-through
 
 struct Colour {  // each 0 to 31, all the game can show
@@ -51,7 +53,8 @@ std::optional<Changes> FromText(std::string_view text, std::string* problem = nu
 // Puts the changes into a fighter's colour file, as the game has it in memory. A file too short for an outfit is left alone.
 void Apply(const Changes& changes, std::span<uint8_t> file);
 
-// The effects of one fighter as a message for the other player online, and back. Rows without changes aren't in it.
+// The effects of one fighter as a message for the other player online, and back. Rows without changes aren't in it, and neither
+// is what no longer fits: projectiles go first, flashes last.
 // What arrives comes from another PC: anything that isn't exactly right gives nothing.
 struct EffectColours {
     int fighter = 0;

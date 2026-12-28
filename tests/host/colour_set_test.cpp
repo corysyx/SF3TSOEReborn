@@ -20,7 +20,7 @@ int main()
     std::string problem;
     CHECK(!FromText("outfit 0\n2 = 31 28\n", &problem) && problem == "line 2");
     for (const char* bad : {"2 = 1 2 3", "outfit 13", "outfit -1", "outfit", "outfit 0\n0 = 1 2 3", "outfit 0\n64 = 1 2 3",
-                            "outfit 0\n2 = 32 0 0", "outfit 0\n2 = 1 2 3 4", "outfit 0\n2 = 1 2 x", "outfit 0\nhello", "outfit 16", "effect 0", "effect 15", "effect 22"})
+                            "outfit 0\n2 = 32 0 0", "outfit 0\n2 = 1 2 3 4", "outfit 0\n2 = 1 2 x", "outfit 0\nhello", "outfit 16", "effect 0", "effect 15", "effect 26", "effect 31", "effect 64"})
         CHECK(!FromText(bad));
 
     const Changes effects = {{2, {{9, {9, 9, 9}}}}, {16, {{1, {1, 2, 3}}}}, {21, {{63, {0, 0, 0}}}}};
@@ -30,12 +30,28 @@ int main()
     CHECK(whole[16 * 128 + 2] == 0x43 && whole[21 * 128 + 126] == 0 && whole[21 * 128 + 127] == 0x80);
     // As a message: only effects, and nothing from a damaged one that isn't a real colour of a real row
     const std::string packed = PackEffects(11, effects);
-    CHECK(packed.size() == 2 + 2 * 126);
+    CHECK(packed.size() == 2 + 2 * (9 + 2));
     CHECK(UnpackEffects(packed) == (EffectColours{11, {{16, {{1, {1, 2, 3}}}}, {21, {{63, {0, 0, 0}}}}}}));
     CHECK(UnpackEffects(PackEffects(3, {})) == (EffectColours{3, {}}));
-    for (size_t size = 0; size < packed.size(); ++size) CHECK(!UnpackEffects(std::string_view(packed).substr(0, size)));
-    CHECK(!UnpackEffects(packed + "x") && !UnpackEffects(PackEffects(0, effects)) && !UnpackEffects(PackEffects(20, effects)));
-    CHECK(!UnpackEffects(std::string("\x02\x40", 2)));
+    CHECK(!UnpackEffects("") && !UnpackEffects(packed + "x") && !UnpackEffects(packed + packed.substr(2)));
+    for (size_t size = 0; size < packed.size(); ++size) CHECK(size == 2 || size == 2 + 11 || !UnpackEffects(std::string_view(packed).substr(0, size)));
+    CHECK(!UnpackEffects(PackEffects(0, effects)) && !UnpackEffects(PackEffects(20, effects)));
+    // Everything changed doesn't fit in one packet: the flashes stay behind, and what's there is whole.
+    Changes most;
+    for (int row = 16; row < 26; ++row)
+        for (int number = 1; number < kColours; ++number) most[row][number] = {uint8_t(row), uint8_t(number / 2), 1};
+    most[52] = most[20];
+    const auto fits = UnpackEffects(PackEffects(13, most));
+    CHECK(PackEffects(13, most).size() <= 1400 && fits && fits->changes.contains(19) && fits->changes.contains(21) && fits->changes.contains(52));
+    if (fits) for (const auto& [row, colours] : fits->changes) CHECK(colours == most[row]);
+    uint32_t seed = 7;
+    for (int i = 0; i < 50000; ++i) {  // damaged ones: only real rows and colours may come out
+        std::string broken = packed;
+        for (int k = 0; k < 3; ++k) seed = seed * 1103515245 + 12345, broken[(seed >> 8) % broken.size()] = char(seed >> 20);
+        if (const auto out = UnpackEffects(broken))
+            for (const auto& [row, colours] : out->changes)
+                for (const auto& [number, colour] : colours) CHECK(row >= 16 && row < 64 && number >= 1 && number < 64);
+    }
 
     std::vector<uint8_t> file(0xE00, 0x55);
     Apply(changes, file);

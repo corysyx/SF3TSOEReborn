@@ -320,3 +320,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   new packet, `kColours`. It's only for show and older builds drop it, so `kOnlineVersion` stays 7. The fight isn't changed.
   - Checked: 16 host tests; the game's own functions as two PCs, also with the same fighter twice; the menu drawn from the player's files.
   - To check in the game: Ken's Hadoken and fire, both screens online, sparks in the next fight, bars after a restart.
+- 2026-12-28 (Track B): **all projectiles and effects are in Colour Edit**, asked for by the user after Akuma's air Hadoken was missing. The right pictures come
+  from the game's own list of projectiles, see [colours.md](../colours.md). Several were wrong before: the normal Hadoken, Sean's super, Chun-Li's and Remy's. The colours' packet
+  has a new form; the fight isn't changed and `kOnlineVersion` stays 8, but both players need setup to see each other's effects.
+  - Checked: 17 host tests; the game's own functions as two PCs; every fighter's menu drawn from the player's files. **Not yet seen in the game.**

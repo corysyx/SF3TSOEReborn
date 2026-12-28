@@ -31,7 +31,10 @@ struct Look {
     bool stands = true;                      // on the ground; otherwise it's drawn in the middle
     bool glows = false;                      // tints leave it white in the middle
     std::vector<Part> parts;                 // empty: found from the colours
+    int also = -1;                           // another row that gets the same changes
+    bool only_shown = false;                 // only the colours that are in the picture; others in this row belong to something else
     bool IsEffect() const { return row >= kFirstEffect; }
+    bool Has(int colour) const { return colour > 0 && (!only_shown || !picture || picture->dots[size_t(colour)] > 0); }
 };
 
 // What the menu needs of a fighter, from the player's own files.
@@ -82,7 +85,8 @@ public:
     const Palette& Own() const { return own_; }
     const std::shared_ptr<const Picture>& Drawing() const { return Current().picture; }
     const Changes& AllChanges() const { return files_.changes; }  // what to save after kSave
-    bool HasOwn() const { return files_.changes.contains(Row()); }
+    bool HasOwn() const { return HasOwn(Current()); }
+    bool HasOwn(const Look& look) const;
     bool Unsaved() const { return own_ != saved_; }
     bool Comparing() const { return comparing_; }
     bool WholePart() const { return whole_part_; }
