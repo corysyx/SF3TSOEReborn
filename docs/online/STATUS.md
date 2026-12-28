@@ -401,3 +401,4 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track B): **moves of the others and two air Hadokens for Akuma**, on `new-moves`, not in `online` until the user has tried them. `kOnlineVersion` is **22** there. Add a move in Move Edit
   has Dive Flip (Ryu, Ken, Sean), Tornado (Ryu, Ken, Akuma), Ryuubikyaku and Dragon Smash (Ken) and Tatsumaki (Sean). New hooks `0x822F75D8` and `0x823B3020`; the drawing goes through
   `src/colours/projectile_hook.cpp` and the new `src/colours/redrawn.*`. Tried in the emulator and with the host tests, see the end of [new-moves.md](../new-moves.md). **Not seen in the real game yet.**
+- 2026-12-28 (Track B): **handed over to Track A**, as Dujean asked: what is left of the new moves, in his order, is in [new-moves-next.md](../new-moves-next.md).
