@@ -3,6 +3,7 @@
 #include "moves/new_moves.h"
 
 #include <cstdio>
+#include <array>
 #include <vector>
 
 #include "colours/projectiles.h"
@@ -15,8 +16,8 @@ int main()
 #define CHECK(x) check(x, __LINE__)
     std::vector<uint8_t> memory(0x1540000, 0);  // from 0x82000000 on
     uint8_t* const base = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(memory.data()) - 0x82000000u);
-    CHECK(!moves::SetNewMoves(base, true) && memory == std::vector<uint8_t>(memory.size(), 0));
-    CHECK(moves::NewCommand(moves::kSean) == 33 && moves::NewCommand(moves::kRyu) == 47 && moves::NewCommand(moves::kKen) == 47 && !moves::NewCommand(moves::kAkuma));
+    CHECK(!moves::SetNewMoves(base, std::array{moves::kSean, moves::kRyu}) && memory == std::vector<uint8_t>(memory.size(), 0));
+    CHECK(moves::NewCommand(moves::kSean) == 34 && moves::NewCommand(moves::kSean, 1) == 33 && !moves::NewCommand(moves::kRyu, 1) && moves::NewCommand(moves::kRyu) == 47 && moves::NewCommand(moves::kKen) == 47 && !moves::NewCommand(moves::kAkuma));
     // Colours in other shades: the lightest stays the lightest, and all of them are from the other set.
     const std::map<int, colours::Colour> pink{{1, {31, 31, 31}}, {2, {25, 0, 20}}, {3, {10, 0, 10}}}, blue{{1, {31, 31, 31}}, {2, {12, 20, 28}}, {3, {5, 6, 18}}};
     const auto out = colours::InShadesOf(pink, blue);

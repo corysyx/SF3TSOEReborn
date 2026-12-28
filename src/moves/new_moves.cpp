@@ -17,15 +17,19 @@ constexpr uint32_t kLoadedPlace = 0x82104F7C; // this byte
 constexpr uint32_t kDataSize = 100, kAttacks = 6 * 4, kLandings = 7 * 4, kPathsAt = 11 * 4;
 
 constexpr int kFirstMove = 28, kFirstAirMove = 46;  // among the commands
-constexpr int kSeansPlace = 33, kAirPlace = 47;     // the first that they have free: after the moves that ask for more, such as the tackle
-constexpr int kHadoken = 29, kAkumasAir = 46;       // Ken's and Akuma's
+constexpr int kUppercutPlace = 33, kSeansPlace = 34, kAirPlace = 47;  // the first that they have free: after the moves that ask for more, such
+                                                                     // as the tackle. Sean's Shoryuken goes before his Hadoken, as Ken's.
+constexpr int kHadoken = 29, kShoryuken = 28, kAkumasAir = 46;  // Ken's, Ken's and Akuma's
 constexpr int kTackle = 28;                         // Sean's
 constexpr uint32_t kOwnTackle = 0x82108154, kTackleSize = 52, kOurTackleSize = 60;
 constexpr uint32_t kAirNumber = 25;                 // of the move, as Akuma's
 constexpr uint32_t kCommandSize = 52, kLineSize = 6;  // a line: path, animation, and one that's for other moves
 
 // Between the game's last variable and the end of its page. Always the same address, so both PCs in an online fight agree.
-constexpr uint32_t kRoom = 0x8350EC40, kRoomEnd = 0x83510000, kRoomEach = 0x600;
+constexpr uint32_t kRoom = 0x8350EC40, kRoomEnd = 0x83510000;
+// Only two of the three can be in a fight. Sean's is twice as big; Ryu's goes where the other one isn't.
+constexpr uint32_t kRoomEach = 0x600, kSeansRoom = 2 * kRoomEach;
+static_assert(kRoom + kSeansRoom + kRoomEach <= kRoomEnd);
 
 uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
 uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
@@ -46,10 +50,15 @@ constexpr Fighter kFighters[] = {
     {kKen, 0x3940, 68, kAirPlace, 3, 1, kFirstAirMove},
 };
 constexpr uint32_t kKensPictures = 0x3940, kAkumasPictures = 0x4760;
+constexpr uint32_t kKensShoryuken = 28, kKensLanding = 22;  // among the attacks, and the landings
 constexpr uint32_t kKensHadoken = 24, kAkumasAirHadoken = 68, kAkumasLanding = 55;  // among the attacks: light, medium, heavy and, for Ken, EX
 
 constexpr uint32_t kNewAnimations = 6;  // four strengths, and for the air two landings: standing, crouching
-uint32_t RoomOf(const Fighter& fighter) { return kRoom + kRoomEach * uint32_t(&fighter - kFighters); }
+constexpr uint32_t kUppercuts = kNewAnimations;  // Sean has six more, the same way, after his Hadoken's four and two that are nothing
+bool g_ryu_and_ken = false;                      // in the same fight
+uint32_t RoomOf(const Fighter& fighter) { return fighter.number == kSean || (fighter.number == kRyu && g_ryu_and_ken) ? kRoom : kRoom + kSeansRoom; }
+uint32_t SizeOf(const Fighter& fighter) { return fighter.number == kSean ? kSeansRoom : kRoomEach; }
+uint32_t AllAnimations(const Fighter& fighter) { return fighter.animations + kNewAnimations + (fighter.number == kSean ? kNewAnimations : 0); }
 uint32_t Attacks(const uint8_t* base, int fighter) { return Word(base, kFighterData + kDataSize * uint32_t(fighter) + kAttacks); }
 uint32_t Attack(const uint8_t* base, int fighter, uint32_t number)
 {
@@ -150,11 +159,31 @@ void LandingSteps(Writer& out, uint32_t standing)
         for (uint32_t n = 0; n < kShortStep / 2; ++n) out.Half(n < 4 ? step[n] : 0);
 }
 
-struct Made { uint32_t attacks, command, lines, tackle; };
+// Ken's, with Sean's pictures and voice and none of the fire. The boxes stay Ken's: see UppercutTables.
+void UppercutStep(Writer& out, uint32_t from, uint32_t light)
+{
+    constexpr uint32_t kScriptList = 8, kFlash = 0x1E, kSeansFlash = 0x1F, kFlames = 2;
+    const uint8_t* base = out.base;
+    const uint32_t kind = Half(base, from);
+    for (uint32_t n = 0; n < kShortStep / 2; ++n) {
+        uint32_t value = Half(base, from + 2 * n);
+        if (kind == kGoTo && n == 2) value += light - kKensShoryuken;
+        if (kind == kGoTo && n == 3) value += kLandingSteps - 1;
+        if (kind == kAlso && n == 2 && value == kFlash && Half(base, from + 2) == kScriptList) value = kSeansFlash;
+        if (kind >= kFirstPicture) {
+            if (n == kPicture) value += 0x3D60 - kKensPictures;
+            if (n == kSound && value == 0x18A0) value = 0x1EE0;  // as he strikes in the Shoryu Cannon
+            if (n == kFlames) value = 0;
+        }
+        out.Half(value);
+    }
+}
+
+struct Made { uint32_t attacks, command, lines, tackle, uppercut; };
 Made Places(const Fighter& f)
 {
-    const uint32_t attacks = RoomOf(f), command = attacks + 4 * (f.animations + kNewAnimations), tackle = command + kCommandSize, lines = tackle + (f.number == kSean ? kOurTackleSize : 0);
-    return {attacks, command, lines, tackle};
+    const uint32_t attacks = RoomOf(f), command = attacks + 4 * AllAnimations(f), tackle = command + kCommandSize, uppercut = tackle + kOurTackleSize;
+    return {attacks, command, f.number == kSean ? uppercut + kCommandSize : tackle, tackle, uppercut};
 }
 
 bool Known(const uint8_t* base)
@@ -169,7 +198,7 @@ bool Known(const uint8_t* base)
             if (now != kNoCommand && (now < kRoom || now >= kRoomEnd)) return false;
         }
     const uint32_t tackle = Word(base, Word(base, kCommands + 4 * uint32_t(kSean)) + 4 * uint32_t(kTackle));
-    if (tackle != kOwnTackle && tackle != Places(kFighters[0]).tackle) return false;
+    if (tackle != kOwnTackle && (tackle < kRoom || tackle >= kRoomEnd)) return false;
     return true;
 }
 
@@ -178,7 +207,7 @@ bool Make(uint8_t* base, const Fighter& f)
 {
     const bool sean = f.number == kSean;
     const Made at = Places(f);
-    const uint32_t end = RoomOf(f) + kRoomEach, own = Attacks(base, f.number);
+    const uint32_t end = RoomOf(f) + SizeOf(f), own = Attacks(base, f.number);
     // His own animations stay where they are; the list says how far away each is.
     for (uint32_t i = 0; i < f.animations; ++i) PutWord(base, at.attacks + 4 * i, Word(base, own + 4 * i) + own - at.attacks);
 
@@ -199,12 +228,19 @@ bool Make(uint8_t* base, const Fighter& f)
         command.Copy(kOwnTackle, kUpToBack);
         for (const uint32_t half : {1u, kFrames, 0u, kDownBack}) command.Half(half);
         command.Copy(kOwnTackle + kUpToBack, kTackleSize - kUpToBack);
+        command.Copy(Word(base, Word(base, kCommands + 4 * uint32_t(kKen)) + 4 * uint32_t(kShoryuken)), kCommandSize);
     }
 
     const uint32_t lines_end = at.lines + kLineSize * 4 * uint32_t(f.place - f.first + 1);
     Writer lines{base, at.lines, lines_end};
     lines.Copy(OwnLines(f), kLineSize * 4 * uint32_t(f.moves));
-    const uint32_t akumas = Word(base, kSteps + 16 * kAkuma + 12);
+    const uint32_t akumas = Word(base, kSteps + 16 * kAkuma + 12), uppercut = f.animations + kUppercuts;
+    for (uint32_t strength = 0; sean && strength < 4; ++strength) {
+        const uint32_t kens = Word(base, kSteps + 16 * kKen + 4) + kLineSize * strength;  // his first, with his paths
+        lines.Half(Half(base, kens));
+        lines.Half(uppercut + strength);
+        lines.Half(Half(base, kens + 4));
+    }
     for (uint32_t strength = 0; strength < 4; ++strength) {
         lines.Half(sean ? 0 : Half(base, akumas + kLineSize * strength));
         lines.Half(f.animations + strength);
@@ -240,35 +276,64 @@ bool Make(uint8_t* base, const Fighter& f)
             if (!out.fits || Half(base, step) >> 8 == 0xFA) break;
         }
     }
+    for (uint32_t strength = 0; sean && strength < 4; ++strength) {
+        const uint32_t source = Attack(base, kKen, kKensShoryuken + strength);
+        out.Copy(source - 8, 8);
+        PutWord(base, at.attacks + 4 * (uppercut + strength), out.at - at.attacks);
+        LandingSteps(out, uppercut + 4);
+        for (uint32_t step = source + kShortStep;; step += kShortStep) {
+            UppercutStep(out, step, uppercut);
+            const uint32_t kind = Half(base, step);
+            if (!out.fits || kind == kGoTo || kind == 1) break;
+        }
+    }
+    for (uint32_t i = 0; sean && i < 2; ++i) {
+        const uint32_t list = Word(base, kFighterData + kDataSize * kKen + kLandings), source = list + (Word(base, list + 4 * (kKensLanding + i)) & ~3u);
+        out.Copy(source - 8, 8);
+        PutWord(base, at.attacks + 4 * (uppercut + 4 + i), out.at - at.attacks);
+        for (uint32_t step = source;; step += kShortStep) {
+            UppercutStep(out, step, uppercut);
+            if (!out.fits || Half(base, step) >> 8 == 0xFA) break;
+        }
+    }
+    // The two places that are nothing: his Hadoken again, so that every number leads somewhere.
+    for (uint32_t i = 4; sean && i < kNewAnimations; ++i) PutWord(base, at.attacks + 4 * (f.animations + i), Word(base, at.attacks + 4 * f.animations));
     return command.fits && lines.fits && out.fits;
 }
 
 }  // namespace
 
-bool SetNewMoves(uint8_t* base, bool on, bool sean)
+bool SetNewMoves(uint8_t* base, std::span<const int> fighters, bool tackle)
 {
     if (!Known(base)) return false;
-    if (on)
-        for (const Fighter& f : kFighters)
-            if (!Make(base, f)) return false;
+    const auto there = [&](int number) { return std::ranges::find(fighters, number) != fighters.end(); };
+    if (there(kSean) && there(kRyu) && there(kKen)) return false;
+    g_ryu_and_ken = there(kRyu) && there(kKen);
+    for (const Fighter& f : kFighters)
+        if (there(f.number) && !Make(base, f)) return false;
     for (const Fighter& f : kFighters) {
+        const bool on = there(f.number);
         const Made made = Places(f);
         const uint32_t commands = Word(base, kCommands + 4 * uint32_t(f.number));
-        for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(f.place)), on ? made.command : kNoCommand);
+        for (const uint32_t set : {0u, 56u}) {
+            PutWord(base, commands + 4 * (set + uint32_t(f.place)), on ? made.command : kNoCommand);
+            if (f.number != kSean) continue;
+            PutWord(base, commands + 4 * (set + uint32_t(kUppercutPlace)), on ? made.uppercut : kNoCommand);
+            PutWord(base, commands + 4 * (set + uint32_t(kTackle)), on && tackle ? made.tackle : kOwnTackle);
+        }
         PutWord(base, kSteps + 16 * uint32_t(f.number) + 4 * uint32_t(f.group), on ? made.lines : OwnLines(f));
-        if (f.number == kSean)
-            for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(kTackle)), on && sean ? made.tackle : kOwnTackle);
     }
-    KeepAnimations(base, on);
+    KeepAnimations(base, fighters);
     return true;
 }
 
-void KeepAnimations(uint8_t* base, bool on)
+void KeepAnimations(uint8_t* base, std::span<const int> fighters)
 {
     for (const Fighter& f : kFighters) {
+        const bool on = std::ranges::find(fighters, f.number) != fighters.end();
         const uint32_t loaded = kLoadedData + kDataSize * base[kLoadedPlace + uint32_t(f.number)] + kAttacks;
         const uint32_t now = Word(base, loaded), own = Attacks(base, f.number), ours = Places(f).attacks;
-        if (now == (on ? own : ours)) PutWord(base, loaded, on ? ours : own);
+        if (now == own || (now >= kRoom && now < kRoomEnd)) PutWord(base, loaded, on ? ours : own);
     }
 }
 
@@ -294,11 +359,35 @@ const Fireball* FireballOf(int fighter, int record, bool effect)
     return found == std::end(kFireballs) ? nullptr : found;
 }
 
-int NewCommand(int fighter)
+int NewCommand(int fighter, int which)
 {
+    if (which == 1) return fighter == kSean ? kUppercutPlace : 0;
     for (const Fighter& f : kFighters)
         if (f.number == fighter) return f.place;
     return 0;
+}
+
+int ReplacedCommand(int fighter) { return fighter == kSean ? 29 : 0; }  // the Dragon Smash
+
+bool InUppercut(const uint8_t* base, uint32_t fighter)
+{
+    constexpr uint32_t kNumber = 0x39C, kState = 0x26, kAttacking = 4, kLine = 0x3C8;
+    if (Half(base, fighter + kNumber) != kSean || Half(base, fighter + kState) != kAttacking) return false;
+    const uint32_t first = Places(kFighters[0]).lines + 4 * kLineSize * uint32_t(kUppercutPlace - kFirstMove), line = Word(base, fighter + kLine);
+    return line >= first && line < first + 4 * kLineSize;
+}
+
+UppercutTables::UppercutTables(uint8_t* base, uint32_t fighter) : base_(base), fighter_(fighter)
+{
+    for (size_t i = 0; i < kTables.size(); ++i) {
+        own_[i] = Word(base, fighter + kTables[i].at);
+        PutWord(base, fighter + kTables[i].at, Word(base, kFighterData + kDataSize * kKen + 4 * kTables[i].number));
+    }
+}
+
+UppercutTables::~UppercutTables()
+{
+    for (size_t i = 0; i < kTables.size(); ++i) PutWord(base_, fighter_ + kTables[i].at, own_[i]);
 }
 
 uint32_t CommandAt(const uint8_t* base, int fighter, int place) { return Word(base, Word(base, kCommands + 4 * uint32_t(fighter)) + 4 * uint32_t(place)); }

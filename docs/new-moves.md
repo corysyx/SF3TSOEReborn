@@ -10,7 +10,7 @@ Asked for by the user (Track B), on its own branch `new-moves` until he has trie
 | Ryu | lightning instead of fire in his EX Hadoken, and in the Shinku Hadoken | as before |
 
 Switch **New Moves** in the match rules (on unless it's turned off). Arcade, versus, training and online; never in the trials.
-`kOnlineVersion` is 11 because of it: both PCs need the same moves.
+`kOnlineVersion` is 13 because of it: both PCs need the same moves.
 
 Sean's is Ken's in every frame, hit and bit of gauge: the same animation with Sean's drawings, voice and boxes, and the same projectile
 (records 40 to 43). The air one is Akuma's: his timing, path, projectile (114 to 116) and landing, with Ryu's and Ken's own drawings.
@@ -21,7 +21,7 @@ Its fireball is Akuma's in blue.
 Nothing in the game's code changes. `src/moves/new_moves.cpp` makes longer copies of three of a fighter's lists in memory that the game
 never uses (0x8350EC40 to 0x83510000, the same address on every PC) and points the game at them, or back at its own when it's off:
 
-- commands (`0x82E3E598`): 56 for each fighter. Sean's place 33 and Ryu's and Ken's 47 are free. The game only makes ready as many as
+- commands (`0x82E3E598`): 56 for each fighter. Sean's places from 33 and Ryu's and Ken's 47 are free. The game only makes ready as many as
   it thinks a fighter has (`sub_8233E450`), so before `sub_8233AA40` reads a fighter's inputs, `sub_8233A768` is run for the new one if
   it's found turned off;
 - Sean's tackle (place 28) is back, down, forward, with or without the diagonals, and came out for any Hadoken within a sixth of a second of
@@ -49,6 +49,16 @@ is followed by a change to that one fireball (`FireballOf`). The number of hits 
 The game's own code in an emulator, frame by frame: Sean's four against Ken's, the air ones of Ryu and Ken against Akuma's (states, timing,
 path, projectile, gauge, landing), and their old moves with and without the new ones. Not checked there: hits, which are the game's own
 from the projectile on, and the computer as an opponent, which never uses the new moves.
+
+## Sean's Shoryuken
+
+Ken's in every frame, height, box and hit, without the fire, on the motion of the Dragon Smash, which is off while it's chosen (`ReplacedCommand`). Sean's file has every drawing of it at the same numbers as Ken's.
+
+- Command place 33 is Ken's (28); his Hadoken is at 34, as the lower place wins. Move number 17, line 5 of his list.
+- The animation is copied to our room with Sean's pictures and voice. The third half of a step counts through the flames that Ken's heavy and EX ones have, so it's 0.
+- Paths, boxes and hits are lists of the fighter's own, so for each frame of the move (`sub_82463350`) he borrows Ken's (`UppercutTables`), and `sub_82469AD8` runs it. His hits don't burn (`sub_822FBF78`).
+- The room is for the two fighters who are there: Sean's part is twice as big, and Ryu's goes where the other one isn't.
+- Checked in the emulator against Ken's: the same but for one dot of rounding.
 
 ## Choosing them (`src/moves/plates.*`, `plates_hook.cpp`)
 

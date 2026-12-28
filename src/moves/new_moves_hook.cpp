@@ -7,6 +7,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -33,6 +34,7 @@ namespace {
 std::atomic<bool> g_allowed = false;  // by the fight's switches
 std::mutex g_mutex;
 std::array<int, 2> g_fighters{-1, -1};
+std::vector<int> g_with;  // whose moves are in the lists
 
 // The fight's settings can be made before the fighters are there, so this is asked again each time that a fighter is set up. It only
 // does something when something is different.
@@ -50,10 +52,14 @@ void Choose(uint8_t* base)
     }
     const bool on = wanted[0] || wanted[1];
     if (on == g_on && fighters == g_fighters && wanted[0] == g_chosen[0] && wanted[1] == g_chosen[1]) return;
-    const bool sean = ((wanted[0] & moves::kFirstMove) && fighters[0] == moves::kSean) || ((wanted[1] & moves::kFirstMove) && fighters[1] == moves::kSean);
-    const bool done = moves::SetNewMoves(base, on, sean);
+    const bool tackle = ((wanted[0] & moves::kFirstMove) && fighters[0] == moves::kSean) || ((wanted[1] & moves::kFirstMove) && fighters[1] == moves::kSean);
+    std::vector<int> with;
+    for (size_t i = 0; i < 2; ++i)
+        if (wanted[i]) with.push_back(fighters[i]);
+    const bool done = moves::SetNewMoves(base, with, tackle);
     if (!done && on) REXLOG_WARN("[moves] the game's lists aren't as expected, so there are no new moves");
     g_on = done && on;
+    g_with = done ? with : std::vector<int>{};
     g_fighters = fighters;
     for (size_t i = 0; i < 2; ++i) g_chosen[i] = wanted[i];
     REXLOG_INFO("[moves] new moves: fighter {} has {}, fighter {} has {}", fighters[0], wanted[0], fighters[1], wanted[1]);
@@ -86,7 +92,7 @@ REX_EXTERN(__imp__sub_8232F210);
 REX_HOOK_RAW(sub_8232F210)
 {
     if (IsFighter(ctx.r3.u32)) Choose(base);
-    if (g_on) sf3tsoereborn::moves::KeepAnimations(base, true);
+    if (g_on) sf3tsoereborn::moves::KeepAnimations(base, g_with);
     __imp__sub_8232F210(ctx, base);
 }
 
@@ -99,8 +105,13 @@ REX_HOOK_RAW(sub_8233AA40)
 {
     constexpr uint32_t kReader = 0x834366F8, kReading = 0x83437C2C, kReadingPlayer = 0x83437362, kState = 0x16;
     const uint32_t fighter = g_on ? Word(base, kReader) : 0;
-    if (IsFighter(fighter) && sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, sf3tsoereborn::moves::kFirstMove)) {
-        const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number);
+    for (int which = 0; IsFighter(fighter) && which < 2; ++which) {
+        if (!sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, which ? sf3tsoereborn::moves::kSecondMove : sf3tsoereborn::moves::kFirstMove)) continue;
+        const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number, which);
+        if (const int replaced = which ? sf3tsoereborn::moves::ReplacedCommand(number) : 0) {
+            const uint32_t off = Word(base, fighter + kInput) + kState + 2 * uint32_t(replaced);
+            base[off] = base[off + 1] = 0xFF;
+        }
         const uint32_t state = Word(base, fighter + kInput) + kState + 2 * uint32_t(place);  // two bytes for each command
         if (place && base[state] == 0xFF && base[state + 1] == 0xFF) {
             base[state] = base[state + 1] = 0;
@@ -145,6 +156,8 @@ REX_HOOK_RAW(sub_822FBF78)
     if (const int hit = int16_t(Half(base, object + kHit)); fireball && fireball->hit && hit) PutHalf(base, object + kHit, uint32_t(hit < 0 ? -fireball->hit : fireball->hit));
     __imp__sub_822FBF78(ctx, base);
     if (fireball && Half(base, object + kHit)) PutHalf(base, object + kHurts, fireball->hurts);
+    // Ken's hits, without his fire.
+    if (g_on && IsFighter(object) && sf3tsoereborn::moves::InUppercut(base, object)) PutHalf(base, object + kHurts, sf3tsoereborn::moves::kPlain);
 }
 
 REX_HOOK_RAW(sub_823AFD00)
@@ -186,6 +199,18 @@ REX_HOOK_RAW(sub_82462F08)
 REX_HOOK_RAW(sub_82467A50)
 {
     if (!DidAirHadoken(ctx, base)) __imp__sub_82467A50(ctx, base);
+}
+
+// One frame of one of Sean's special moves, and the game's code for a Shoryuken.
+REX_EXTERN(__imp__sub_82463350);
+REX_EXTERN(sub_82469AD8);
+
+REX_HOOK_RAW(sub_82463350)
+{
+    const uint32_t fighter = ctx.r3.u32;
+    if (!g_on || !IsFighter(fighter) || !sf3tsoereborn::moves::InUppercut(base, fighter)) return __imp__sub_82463350(ctx, base);
+    const sf3tsoereborn::moves::UppercutTables kens(base, fighter);
+    sub_82469AD8(ctx, base);
 }
 
 #endif
