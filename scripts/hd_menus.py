@@ -117,7 +117,8 @@ PEOPLE = {"commandList_I8D", "replaybrowser_I5C", "Thumbnail_atlas", "Thumbnail_
 # Lettered buttons so small that the AI made up its own letters. The game's own stay.
 KEPT = {"controlConfig_I14", "controlConfig_I16", "controlConfig_I18", "controlConfig_I1A", "controlConfig_I25", "controlConfig_I29", "ingame_IA1"}
 TINY = 64  # Up to this size, seams show too: these take the AI's whole picture as well.
-VERSION = 2  # of the ways. Pictures from an older one that would look different now are made again: outdated()
+VERSION = 3  # 2: some small ones are made another way, and those from before are made again: outdated(). 3: all_different()
+ROOM = 5_000_000_000  # bytes for all of it
 
 # What there is: (name, zip in assets/zip, start of the names in it, way, times larger)
 #   painted    large paintings of characters: the AI's picture, with the eyes held close to the original (EYES)
@@ -142,8 +143,25 @@ LEFT_ALONE = "left-as-they-are.txt"
 SMALLEST = 17  # The console keeps smaller pictures in another way, and nothing's to be won with them.
 
 
+PROGRESS = None  # a file for the game's own menu, which starts this with --progress: src/menu/hd_pictures.cpp
+
+
+def tell(state, done=0, total=0, text=""):
+    """state: busy, done or failed. A whole new file each time, so that it's never read half."""
+    if PROGRESS:
+        fresh = PROGRESS.with_suffix(".part")
+        fresh.write_text(f"{state}\n{done}\n{total}\n{text}\n", encoding="utf-8")
+        for _ in range(20):
+            try:
+                fresh.replace(PROGRESS)
+                return
+            except PermissionError:  # it's being read just now
+                time.sleep(0.05)
+
+
 def stop(text):
     print("\n" + text)
+    tell("failed", text=text)
     sys.exit(1)
 
 
@@ -156,6 +174,7 @@ def get_packages():
     except ImportError:
         pass
     print("Getting three Python packages (once)...")
+    tell("busy", text="Downloading three Python packages")
     done = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:",
                            "--target", str(folder), *PACKAGES])
     if done.returncode:
@@ -171,6 +190,7 @@ def get_upscaler():
     if (folder / "complete").exists():
         return program
     print("Getting the AI upscaler, Real-ESRGAN (about 45 MB, once)...")
+    tell("busy", text="Downloading the AI upscaler (45 MB)")
     try:
         with urllib.request.urlopen(URL + name, timeout=60) as answer:
             data = answer.read()
@@ -445,6 +465,38 @@ def upscale(program, folder, gpu):
     return out
 
 
+def all_different(textures):
+    """Gives each picture a size that no other one has, a few dots larger where needed.
+
+    The engine remembers a picture by its place in the game's memory and its size, and not by what's on it. The game uses a place again for
+    the next picture, such as an arrow after a button. If the new one had the same size, the engine took the old one from its memory, so
+    arrows and buttons swapped now and then. Of the same place and another size, it's a new one. On screen a few dots don't show."""
+    import numpy as np
+    from PIL import Image
+    sizes = {}
+    for path in sorted(textures.glob("*.dds")):
+        with path.open("rb") as file:
+            sizes[path] = struct.unpack_from("<II", file.read(20), 12)[::-1]
+    taken, alike = set(), []
+    for path, size in sizes.items():
+        if size in taken:
+            alike.append(path)
+        taken.add(size)
+    steps = sorted(((x, y) for x in range(40) for y in range(40)), key=lambda s: (s[0] + s[1], abs(s[0] - s[1])))
+    for number, path in enumerate(alike):
+        if number % 20 == 0:
+            tell("busy", number, len(alike), "Getting the pictures ready")
+        width, height = sizes[path]
+        fresh = next((size for x, y in steps if (size := (width + x, height + y)) not in taken), None)
+        if fresh is None:
+            continue
+        taken.add(fresh)
+        rgba = np.frombuffer(path.read_bytes(), np.uint8, offset=128).reshape(height, width, 4)
+        write_dds(path, np.asarray(Image.fromarray(rgba, "RGBA").resize(fresh, Image.Resampling.BICUBIC)))
+    if alike:
+        print(f"{len(alike)} pictures got a size of their own.")
+
+
 def look_through(dumps, only):
     """All pictures, each once: many menus carry the same ones."""
     jobs, seen = [], set()
@@ -549,7 +601,11 @@ def main():
     parser.add_argument("--again", action="store_true", help="make them all again")
     parser.add_argument("--only", nargs="*", help="only these, by name")
     parser.add_argument("--gpu", type=int, help="number of the graphics card, if it takes the wrong one")
+    parser.add_argument("--progress", type=Path, help="a file to write to how far it is")
     args = parser.parse_args()
+    global PROGRESS
+    PROGRESS = args.progress
+    tell("busy", text="Starting")
     get_packages()
     program = get_upscaler()
     dumps = read_dumps()
@@ -559,31 +615,45 @@ def main():
     textures = MOD / "textures"
     textures.mkdir(exist_ok=True)
     print("Looking through the game's pictures...")
+    tell("busy", text="Looking through the game's pictures")
     jobs = look_through(dumps, args.only)
     if args.again:
         (MOD / LEFT_ALONE).unlink(missing_ok=True)
     left = set((MOD / LEFT_ALONE).read_text(encoding="utf-8").split()) if (MOD / LEFT_ALONE).exists() else set()
     stamp = MOD / "version.txt"
-    if not stamp.exists() or stamp.read_text(encoding="utf-8").strip() != str(VERSION):
+    before = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else ""
+    if before != str(VERSION) and before != "2":
         for job in filter(outdated, jobs):
             for mark in job[4]:
                 (textures / f"{mark}.dds").unlink(missing_ok=True)
         if not args.only:
-            stamp.write_text(f"{VERSION}\n", encoding="utf-8")
+            stamp.write_text("2\n", encoding="utf-8")
     todo = [job for job in jobs if args.again or not all(mark in left or (textures / f"{mark}.dds").exists() for mark in job[4])]
     print(f"{len(jobs)} pictures, {len(todo)} still to make." + (" You can close this and go on later." if todo else ""), flush=True)
+    if len(todo) > 100 and shutil.disk_usage(MOD).free < ROOM:
+        stop("There isn't enough room on this disk. The pictures need about 5 GB.")
+    tell("busy", 0, len(todo), "Making the pictures")
     portraits = big_portraits() if any(job[1] in REDRAWN for job in todo) else {}
     done, begun = 0, time.monotonic()
     for batch in batches(todo):
         make(batch, program, args, textures, portraits)
         done += len(batch)
+        tell("busy", done, len(todo), f"Making the pictures: {batch[0][0]}")
         print(f"  {done} of {len(todo)}  ({batch[0][0]}, {(time.monotonic() - begun) / 60:.0f} minutes so far)", flush=True)
+    all_different(textures)
+    if not args.only:
+        stamp.write_text(f"{VERSION}\n", encoding="utf-8")
     # The engine reads the list of mods from this file only. It adds what's new in the folder by itself.
     listing = MOD.parent / "mods.toml"
     if not listing.exists():
         listing.write_text('[[mods]]\nid = "hd-menus"\nenabled = true\n', encoding="utf-8")
     print("\nStart the game to see them. For full sharpness: Esc, Game, Drawing size, 4K. Then start the game again.")
+    tell("done", len(jobs), len(jobs))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, MemoryError) as error:
+        tell("failed", text=f"It stopped with a mistake: {error}".replace("\n", " "))
+        raise

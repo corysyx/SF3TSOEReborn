@@ -43,8 +43,8 @@ Tube Type(int type)
     if (type == 1) return Make(0.235, 0.42, 0.60, 2, 0.55, 1.0, 0.10, 0.0, 0.0, 0.0);    // arcade monitor
     if (type == 2) return Make(0.21, 0.38, 0.80, 1, 0.55, 1.0, 0.05, 0.0, 0.0, 0.0);    // Trinitron, a studio monitor
     if (type == 3) return Make(0.235, 0.42, 0.60, 3, 0.60, 1.0, 0.08, 0.0, 0.0, 0.0);    // dot mask
-    if (type == 4) return Make(0.32, 0.50, 0.15, 2, 0.45, 1.34, 0.18, 0.55, 1.0, 0.25); // TV at home
-    if (type == 5) return Make(0.235, 0.42, 0.60, 2, 0.55, 1.0, 0.14, 1.0, 0.0, 0.45);   // arcade cabinet with its round glass
+    if (type == 4) return Make(0.27, 0.45, 0.32, 2, 0.45, 1.34, 0.045, 0.55, 0.75, 0.25); // TV at home
+    if (type == 5) return Make(0.22, 0.40, 0.65, 2, 0.55, 1.0, 0.035, 1.0, 0.0, 0.45);   // arcade cabinet with its round glass
     return Make(0.22, 0.40, 1.0, 0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);                      // scan lines only
 }
 

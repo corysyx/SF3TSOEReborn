@@ -352,3 +352,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `0x82462F08`, `0x82467A50`.
 - 2026-12-28 (Track A): `combo-edit` and `new-moves` are merged into `online`, asked for by both users. From here on both tracks go on from `online`.
   Both PCs need the new version (`kOnlineVersion` 13).
+- 2026-12-28 (Track A): Esc has a new page, Extras, that makes the HD pictures from inside the game. Arrows and buttons no longer swap (every HD
+  picture has a size of its own; players with older ones press Update there). Less glow in the CRT filters HOME TV and CABINET.
