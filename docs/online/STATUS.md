@@ -327,10 +327,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): Settings and the lobby have **the same dip switch menu and one saved set**, extra switches too, which now also count
   in Versus and training. See "One menu, one set" in [dip-switches.md](dip-switches.md). **Not yet in the game**: check that the menu opens
   over the game's own screen, that B closes both, and that a change is there again after a restart.
-- 2026-12-28 (Track B): **Skill Edit, a second row on the main menu, is on its own branch `combo-edit`, not in `online`**, as the user wants to
-  try it first. It replaces Combo Edit, which was there for a short while. See [skills.md](../skills.md). Not online or in replays; `kOnlineVersion`
-  stays as it is. It touches Track A's files a little: `XamInputGetState` asks Skill Edit after Colour Edit, and `lobby_rules.cpp` asks
-  `skills::OnScreenMessage`. **Not yet built on Windows or seen in the game.**
 - 2026-12-28 (Track A): **sharp menus**, see [hd-menus.md](../hd-menus.md): Esc, Game, "Drawing size" (720p, 1440p or 4K) and `HD-Menus.bat`,
   which makes AI upscaled main menu characters from the player's own files. Only for show; `kOnlineVersion` stays 10. Checked: the script
   from start to end, and its names against the toolkit's code. **Not yet in the game**: faults in the picture at 4K, and whether the
@@ -339,3 +335,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   needs a new build: `src/menu/clean_pictures.cpp` makes the engine recognise them. **PlayStation button icons**: Esc, Controls, "Button icons"
   (`src/menu/button_icons.cpp`); new menus should draw buttons with `Canvas::Button`. Both tested with the real menu files, not yet seen in the
   running game.
+- 2026-12-28 (Track B): **Colour Edit is now Colour & Projectile Edit: a projectile can look like another one.** On its own branch `combo-edit`, not in
+  `online`, until the user has tried it. Combo Edit and Skill Edit, which were on that branch for a short while, are gone. Only drawing changes, see "One projectile that
+  looks like another" in [colours.md](../colours.md); `kOnlineVersion` stays 10. No Track A files touched. **Not yet built on Windows or seen in the game.**

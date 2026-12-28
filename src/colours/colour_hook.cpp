@@ -25,6 +25,7 @@
 #include "colours/colour_screen.h"
 #include "colours/colour_set.h"
 #include "colours/fighters.h"
+#include "colours/projectile_hook.h"
 #include "online/play_online.h"
 
 namespace {
@@ -182,6 +183,7 @@ REX_HOOK_RAW(sub_8230A300)
     const auto read = [base](uint32_t at) { return Read(base, at); };
     constexpr uint32_t kFreedAfter = 11;         // of a block: not 0 when the game gives the memory back as soon as it has copied
     std::array<uint8_t, kFighterFileSize> as_it_was;
+    int own_fighter = -1;  // to get his projectiles ready
     uint8_t* put_back = nullptr;
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
     const uint8_t kind = uint8_t(ctx.r5.u32);
@@ -193,6 +195,7 @@ REX_HOOK_RAW(sub_8230A300)
         const auto own = OwnSide(base);
         Worn worn{fighter, outfit, {}, own && *own != uint32_t(player), false, false};
         g_shared.players[size_t(player)].clear();
+        own_fighter = worn.other ? 0 : fighter;  // the other player's stay as they are
         // Gill (0) is left out for now: his file is laid out differently.
         if (fighter > 0 && fighter < kFighters && file && size >= kFighterFileSize) {
             // Not base + file: on Windows the last part of the game's memory lies a little further on.
@@ -236,6 +239,7 @@ REX_HOOK_RAW(sub_8230A300)
     if (put_back) std::ranges::copy(as_it_was, put_back);
     if (shared) g_shared.originals.clear();  // they're fresh
     if (shared || kind == kFighterFile) PaintShared(ctx, base);
+    if (own_fighter >= 0) PrepareProjectiles(ctx, base, player, own_fighter < kFighters ? own_fighter : 0);
 }
 
 // (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.

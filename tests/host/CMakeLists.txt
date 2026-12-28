@@ -51,12 +51,11 @@ add_host_test(graphics_card_test graphics_card_test.cpp)
 add_host_test(colour_set_test colour_set_test.cpp ${REPO_SRC}/colours/colour_set.cpp)
 add_host_test(colour_editor_test colour_editor_test.cpp ${REPO_SRC}/colours/colour_editor.cpp
               ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/life_bars.cpp
-              ${REPO_SRC}/colours/menu_row.cpp ${REPO_SRC}/colours/tints.cpp
+              ${REPO_SRC}/colours/menu_row.cpp ${REPO_SRC}/colours/projectiles.cpp ${REPO_SRC}/colours/tints.cpp
               ${REPO_SRC}/lobby/game_font.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)
 
-# Skill Edit (Track B)
-add_host_test(skill_test skill_test.cpp ${REPO_SRC}/skills/skill_editor.cpp ${REPO_SRC}/skills/skill_fight.cpp
-              ${REPO_SRC}/skills/skill_set.cpp)
+add_host_test(projectiles_test projectiles_test.cpp ${REPO_SRC}/colours/colour_editor.cpp ${REPO_SRC}/colours/colour_set.cpp
+              ${REPO_SRC}/colours/projectiles.cpp ${REPO_SRC}/colours/tints.cpp)
 
 # The host's switch menu in the lobby (Track A)
 add_host_test(switch_menu_test switch_menu_test.cpp ${REPO_SRC}/lobby/switch_menu.cpp ${REPO_SRC}/rules/match_rules.cpp)

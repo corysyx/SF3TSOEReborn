@@ -9,6 +9,7 @@
 
 #include "colours/colour_editor.h"
 #include "colours/fighters.h"
+#include "colours/projectiles.h"
 #include "colours/tints.h"
 #include "lobby/canvas.h"
 
@@ -70,6 +71,7 @@ void DrawPick(Canvas& canvas, const Editor& editor)
     canvas.Triangle(426, 581, 410, 592, 426, 603, kWhite);
     canvas.Triangle(774, 581, 790, 592, 774, 603, kWhite);
     canvas.Text(600, 620, 18, editor.HasOwn() ? kChanged : kDim, editor.HasOwn() ? "YOUR COLOURS" : "ORIGINAL COLOURS", 0.5f);
+    if (look.like >= 0) canvas.Text(600, 542, 20, kChanged, "LOOKS LIKE  " + ProjectileLooks()[size_t(look.like)].FullName(), 0.5f);
 
     const bool fighter = editor.Fighter() < kHitSparks;
     canvas.Text(830, 147, 20, kDim, fighter ? "BUTTONS" : EntryName(editor.Fighter()));
@@ -83,14 +85,15 @@ void DrawPick(Canvas& canvas, const Editor& editor)
             canvas.Text(830, line + 6, 20, kDim, "PROJECTILES AND EFFECTS");
             line += 30;
         }
-        const bool own = editor.HasOwn(each);
+        const bool own = editor.HasOwn(each) || each.like >= 0;
         const ImU32 colour = i == editor.LookAt() ? kSelected : kText;
         canvas.Text(830, line, 19, colour, each.button.empty() ? each.what : each.button);
         if (!each.button.empty()) canvas.Text(930, line, 19, colour, each.what);
         canvas.Text(1190, line, 17, own ? kChanged : kDim, own ? "YOURS" : "ORIGINAL", 1);
     }
 
-    float x = canvas.Button(90, 676, "A", kGreen, "EDIT");
+    float x = canvas.Button(90, 676, "A", kGreen, editor.CanLookLike() ? "COLOURS" : "EDIT");
+    if (editor.CanLookLike()) x = canvas.Button(x, 676, "Y", kYellow, "CHANGE THE PROJECTILE");
     x = canvas.Button(x, 676, "B", kRed, "MAIN MENU");
 
     if (!fighter) {
@@ -206,6 +209,34 @@ void DrawEdit(Canvas& canvas, const Editor& editor, double seconds)
     if (!sliders) canvas.Button(x, 682, "RT", kGrey, editor.WholePart() ? "ONE COLOUR AT A TIME" : "WHOLE PART");
 }
 
+void DrawLikes(Canvas& canvas, const Editor& editor)
+{
+    const Look& look = editor.Current();
+    const Look& normal = look.normal ? *look.normal : look;
+    canvas.Text(640, 104, 22, kSelected, std::string(EntryName(editor.Fighter())) + "   " + look.what, 0.5f);
+    const auto looks = ProjectileLooks();
+    const auto draw = [&](float x, float y, float right, float bottom, const Picture* picture, const Palette& colours) {
+        if (!picture) return;
+        const float size = std::min({3.0f, (right - x) / float(picture->width), (bottom - y) / float(picture->height)});
+        const float left = (x + right - size * float(picture->width)) / 2, top = (y + bottom - size * float(picture->height)) / 2;
+        for (const Picture::Run& run : picture->runs) canvas.Dots(left, top, size, run.x, run.y, run.width, Full(colours[run.colour]));
+    };
+    const auto& choices = editor.Choices();
+    for (int i = -1; i < int(choices.size()); ++i) {
+        const bool at = i == editor.LikeAt(), now = i == look.like;
+        const float x = 60 + 292 * float((i + 1) % Editor::kLikeColumns), y = 134 + 166 * float((i + 1) / Editor::kLikeColumns), right = x + 280, bottom = y + 154;
+        Panel(canvas, x, y, right, bottom, at);
+        if (at) canvas.Frame(x - 1, y - 1, right + 1, bottom + 1, kSelected), canvas.Frame(x - 2, y - 2, right + 2, bottom + 2, kSelected);
+        draw(x + 14, y + 8, right - 14, y + 104, i < 0 ? normal.picture.get() : choices[size_t(i)].picture.get(), i < 0 ? normal.original : choices[size_t(i)].colours);
+        const std::string name = i < 0 ? "ORIGINAL" : looks[size_t(i)].FullName();
+        canvas.Text((x + right) / 2, y + 124, 21, at ? kSelected : kText, name, 0.5f);
+        if (now) canvas.Text((x + right) / 2, y + 143, 15, kChanged, "NOW", 0.5f);
+    }
+    canvas.Text(60, 646, 18, kDim, "Only how it looks. Speed, hits and damage stay the same. It changes in the next fight.");
+    const float x = canvas.Button(60, 684, "A", kGreen, "USE THIS ONE");
+    canvas.Button(x, 684, "B", kRed, "BACK");
+}
+
 void DrawLeave(Canvas& canvas, const Editor& editor)
 {
     canvas.Box(-2000, -2000, 3280, 2720, IM_COL32(0, 0, 0, 170), IM_COL32(0, 0, 0, 170));
@@ -226,7 +257,8 @@ void Draw(ImDrawList& list, const ImVec2& window, const Editor& editor, const Fo
     if (window.x < 1 || window.y < 1) return;
     Canvas canvas(list, window, fonts);
     canvas.Box(-3000, -3000, 4280, 3720, IM_COL32(26, 26, 32, 255), IM_COL32(4, 4, 6, 255));
-    canvas.Text(640, 62, 38, kText, "COLOUR EDIT", 0.5f);
+    canvas.Text(640, 62, 38, kText, "COLOUR & PROJECTILE EDIT", 0.5f);
+    if (editor.On() == Editor::Screen::kLikes) return DrawLikes(canvas, editor);
     if (editor.On() == Editor::Screen::kPick) return DrawPick(canvas, editor);
     DrawEdit(canvas, editor, seconds);
     if (editor.On() == Editor::Screen::kLeave) DrawLeave(canvas, editor);

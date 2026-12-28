@@ -57,7 +57,7 @@ File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 i
 
 | File | What |
 |---|---|
-| `menu_row.cpp` | Makes a copy of the player's `screens.zip` with a COLOUR EDIT row in `mainMenu.gfx`, each time the game starts |
+| `menu_row.cpp` | Makes a copy of the player's `screens.zip` with a COLOUR & PROJECTILE row in `mainMenu.gfx`, each time the game starts |
 | `colour_screen.cpp` | Shows the game that copy (`data/colour_edit`), opens on the row's message (`0x822734A8`), takes the controller, saves |
 | `colour_editor.cpp` | What each press does |
 | `colour_editor_draw.cpp` | The drawing, with the lobby menu's canvas, now in `src/lobby/canvas.h` |
@@ -105,6 +105,18 @@ rows and the pictures.
   the loaded file back as it was after the copy (unless the game has just given that memory back: byte 11 of the block).
 - Online: packet type `kColours` of our link (`PackEffects`, at most 1300 bytes with only the changed colours, twice a second), sent from when a fighter is picked. Older builds
   drop it. "The other player's colours: off" covers it. **Seen between the two homes on 2026-12-28.**
+
+**One projectile that looks like another** (`projectiles.h`, `projectile_hook.cpp`): in the menu, Y on a projectile. Kept in `data/colours/projectiles/NN.txt`,
+with its own colours for each pair. **Tested with a stand-in for the game; not yet seen in the game.**
+
+- A projectile is an object of type 13 (`0x823AFD00`). `+0x330` is its record, one of 243 at `0x820CCCF0` with 28 bytes each: `+8` is the animation while it flies,
+  `+9` to `+12` how it ends, `+13` and `+14` its colour row for each player (by `0x820CE798`).
+- `0x822EF440` draws an object. Only for as long as that takes, the hook gives it another picture (`+0x21A`) and colour row (`+0x23E`), and puts back all that drawing
+  leaves behind. The animation has the hits in it and never changes, so neither does the fight, and the other PC needn't know.
+- The game has the pictures of the two fighters only. `0x83376200` says which files are there (12 bytes each: there, the squares, the pictures; the
+  files are listed at `0x820D7038`, 20 bytes each). A file that isn't there is read by us and lent for the same moment.
+- The colours go in rows 462 to 490 of the table, which `default.bin` leaves black.
+- Online only the player's own fighter gets them, on that player's screen.
 
 **Hit sparks** have their colours in the program, at `0x820FF1C8` (player 1, orange) and `0x820FF248` (player 2, green), 64 each, big
 end first. `0x8230A170` puts them in rows 7 and 15 of the table for player 1, 23 and 31 for player 2. **Hooked.** Colours 1 to 8 are a hit, 16 to 23 a

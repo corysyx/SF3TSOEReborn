@@ -1,5 +1,6 @@
 #include "colours/colour_screen.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -70,6 +71,13 @@ std::filesystem::path ChangesPath(int fighter)
 
 constexpr const char* kBarsZip = "hirez.wad.zip";
 constexpr const char* kStartZip = "startscreen.wad.zip";
+
+std::filesystem::path SwapsPath(int fighter)
+{
+    char name[16];
+    std::snprintf(name, sizeof(name), "%02d.txt", fighter);
+    return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "projectiles" / name;
+}
 
 std::filesystem::path ShowPath() { return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "hide-other-player.txt"; }
 
@@ -158,15 +166,35 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
         else REXLOG_WARN("[colours] no picture for {}", effect.name);
     }
     files.changes = LoadChanges(fighter);
+
+    // Projectiles that can look like another one
+    const auto all = AllThrown();
+    if (std::ranges::none_of(all, [&](const Thrown& each) { return each.fighter == fighter; })) return files;
+    std::map<int, Bytes> pictures;
+    for (const ProjectileLook& look : ProjectileLooks()) {
+        const auto [file, fresh] = pictures.try_emplace(look.file);
+        std::snprintf(name, sizeof(name), "pl%02d.bin", kRoster[size_t(look.fighter)].file);
+        if (fresh) file->second = ReadFile(look.file == kSharedPictures ? game_files / "Effect" / "ef07_A.bin" : game_files / "Player" / name);
+        std::snprintf(name, sizeof(name), "pl%02dpl.bin", kRoster[size_t(look.fighter)].file);
+        auto picture = ReadPicture(file->second, size_t(look.show));
+        files.choices.push_back({look.row >= kFirstShared ? Row(shared, look.row - kFirstShared) : Row(ReadFile(game_files / "Colors" / name), look.row),
+                                 picture ? std::make_shared<const Picture>(std::move(*picture)) : nullptr});
+    }
+    const Swaps swaps = LoadSwaps(fighter);
+    for (Look& look : files.looks) {
+        if (!look.IsEffect()) continue;
+        look.thrown = ThrownBy(fighter, look.what);
+        if (const auto found = swaps.looks.find(look.thrown); look.thrown >= 0 && found != swaps.looks.end()) MakeLike(look, found->second, files.choices);
+    }
+    files.changes.insert(swaps.colours.begin(), swaps.colours.end());
     return files;
 }
 
 // First to a file next to it, so that a crash or a full disk can't cost the player the colours he had.
-bool SaveChanges(int fighter, const Changes& changes)
+bool SaveText(const std::filesystem::path& path, int fighter, const std::string& text)
 {
-    const auto path = ChangesPath(fighter);
     std::error_code error;
-    if (changes.empty()) {
+    if (text.empty()) {
         std::filesystem::remove(path, error);
         return !error;
     }
@@ -175,13 +203,16 @@ bool SaveChanges(int fighter, const Changes& changes)
     fresh += ".new";
     {
         std::ofstream out(fresh, std::ios::binary);
-        out << "# " << EntryName(fighter) << ", made with Colour Edit on the main menu\n" << ToText(changes);
+        out << "# " << EntryName(fighter) << ", made with Colour Edit on the main menu\n" << text;
         out.close();
         if (!out) return false;
     }
     std::filesystem::rename(fresh, path, error);
     return !error;
 }
+
+bool SaveChanges(int fighter, const Changes& changes) { return SaveText(ChangesPath(fighter), fighter, ToText(changes)); }
+bool SaveSwaps(int fighter, const Swaps& swaps) { return SaveText(SwapsPath(fighter), fighter, SwapsToText(swaps)); }
 
 class Overlay final : public rex::ui::ImGuiDialog {
 public:
@@ -199,6 +230,23 @@ private:
 };
 
 }  // namespace
+
+Swaps LoadSwaps(int fighter)
+{
+    const Bytes text = ReadFile(SwapsPath(fighter));
+    if (text.empty()) return {};
+    std::string problem;
+    const auto swaps = SwapsFromText({reinterpret_cast<const char*>(text.data()), text.size()}, fighter, &problem);
+    if (!swaps) REXLOG_WARN("[projectiles] {} has a mistake at {}; the projectiles stay as they are", SwapsPath(fighter).filename().string(), problem);
+    return swaps.value_or(Swaps{});
+}
+
+std::filesystem::path GameFiles()
+{
+    State& state = TheState();
+    const std::lock_guard lock(state.mutex);
+    return state.game_files;
+}
 
 Changes LoadChanges(int fighter)
 {
@@ -243,9 +291,26 @@ bool TakePad(const lobby::Pad& pad)
             if (const auto found = own.find(row); found != own.end()) all[row] = found->second;
             else all.erase(row);
         }
-        const bool saved = SaveChanges(editor.Fighter(), all);
+        bool saved;
+        if (const int row = editor.Row(); row >= kFirstSwap) {
+            Swaps swaps = LoadSwaps(editor.Fighter());
+            if (all.contains(row)) swaps.colours[row] = all[row];
+            else swaps.colours.erase(row);
+            saved = SaveSwaps(editor.Fighter(), swaps);
+        } else {
+            saved = SaveChanges(editor.Fighter(), all);
+        }
         REXLOG_INFO("[colours] fighter {}, colours {}: {}", editor.Fighter(), editor.Row(), saved ? "saved" : "NOT saved");
         editor.Saved(saved);
+        break;
+    }
+    case Editor::Wish::kSaveLike: {
+        Swaps swaps = LoadSwaps(editor.Fighter());
+        const Look& look = editor.Current();
+        if (look.like >= 0) swaps.looks[look.thrown] = look.like;
+        else swaps.looks.erase(look.thrown);
+        const bool saved = SaveSwaps(editor.Fighter(), swaps);
+        REXLOG_INFO("[projectiles] fighter {}, {}: {}", editor.Fighter(), look.what, saved ? "saved" : "NOT saved");
         break;
     }
     case Editor::Wish::kSaveShow: {

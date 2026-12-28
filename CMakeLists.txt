@@ -88,6 +88,8 @@ set(SF3TSOEREBORN_SOURCES
     src/colours/fighter_picture.cpp
     src/colours/life_bars.cpp
     src/colours/menu_row.cpp
+    src/colours/projectile_hook.cpp
+    src/colours/projectiles.cpp
     src/colours/tints.cpp
     src/lobby/game_font.cpp
     src/lobby/lobby_overlay.cpp
@@ -101,11 +103,6 @@ set(SF3TSOEREBORN_SOURCES
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/rules/custom_combo.cpp
-    src/skills/skill_editor.cpp
-    src/skills/skill_editor_draw.cpp
-    src/skills/skill_fight.cpp
-    src/skills/skill_screen.cpp
-    src/skills/skill_set.cpp
     src/xbox_live.cpp
     src/online/join_code.cpp
     src/online/link.cpp

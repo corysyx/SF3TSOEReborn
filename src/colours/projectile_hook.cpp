@@ -1,0 +1,211 @@
+// Draws one projectile as another. The projectile itself, with its animation, hits and speed, never knows: it only has another
+// picture and other colours while it's being drawn, and its own again right after. So nothing here can change a fight, and
+// online the other PC needn't know.
+
+#ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
+
+#include "colours/projectile_hook.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
+
+#include "colours/colour_screen.h"
+#include "colours/fighters.h"
+#include "colours/projectiles.h"
+
+REX_EXTERN(sub_8230B1B0);  // a two-byte colour with the game's brightness setting
+REX_EXTERN(sub_8230B5A0);  // (row, count) sends rows of the table to the graphics card
+REX_EXTERN(__imp__sub_822EF440);
+
+namespace sf3tsoereborn::colours {
+namespace {
+
+// Of any object of the fight
+constexpr uint32_t kDrawn = 0x01, kType = 0x08, kGroupRow = 0x20A, kAnimation = 0x208, kStep = 0x204, kStepSize = 0x20C, kPicture = 0x21A,
+                   kOwnRow = 0x23A, kRow = 0x23E, kFlashRow = 0x346, kOtherRow = 0x348;
+constexpr int kProjectile = 13;                                                     // kType
+constexpr uint32_t kRecord = 0x330, kPlayer = 0x396, kFighter = 0x398;              // of a projectile
+
+constexpr uint32_t kRecords = 0x820CCCF0, kRecordSize = 0x1C, kRecordCount = 243;   // +8: the animation while it flies, +9 to +12: how it ends
+constexpr uint32_t kAnimations = 0x82C19D60, kAnimationCount = 226;                 // offsets from here
+constexpr uint32_t kFiles = 0x820D7038, kFileSize = 0x14;                           // of pictures: +0 the first number, +8 bytes, +12 where the squares start
+constexpr uint32_t kLoaded = 0x83376200, kLoadedSize = 12;                          // +0 there, +4 the squares, +8 the pictures
+constexpr uint32_t kFrames = 0x83436222;                                            // counts frames
+constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80;
+
+// default.bin has 29 rows of plain black from 462 on that nothing uses. Three for each projectile that looks like another one.
+constexpr int kFreeRows = 462, kRowsEach = 3, kFreeForPlayer = 14;
+static_assert(kRowsEach * kMostThrown <= kFreeForPlayer);
+
+uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
+uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
+void PutHalf(uint8_t* base, uint32_t at, uint32_t value) { base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value); }
+void PutWord(uint8_t* base, uint32_t at, uint32_t value) { PutHalf(base, at, value >> 16), PutHalf(base, at + 2, value); }
+
+struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row; };  // `row`: what to draw with
+struct Ready { int fighter = 0; std::vector<Swapped> swaps; };
+std::array<Ready, 2> g_ready;            // only the game's own thread uses these
+std::map<int, uint32_t> g_pictures;      // files that we've read ourselves, by number: where they are
+
+std::vector<uint8_t> ReadGameFile(const std::string& name)
+{
+    std::ifstream in(GameFiles() / name, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// The game only has the pictures of the two fighters. Those of another one are lent to it while it draws.
+bool HavePictures(uint8_t* base, int file)
+{
+    if (g_pictures.contains(file)) return true;
+    char name[32];
+    std::snprintf(name, sizeof(name), "Player/pl%02d.bin", file == kSharedPictures ? 0 : kRoster[size_t(file - 1)].file);
+    const auto bytes = ReadGameFile(file == kSharedPictures ? "Effect/ef07_A.bin" : name);
+    const uint32_t size = Word(base, kFiles + kFileSize * uint32_t(file) + 8);
+    if (bytes.empty() || bytes.size() < size) return false;
+    const uint32_t at = rex::system::kernel_state()->memory()->SystemHeapAlloc(uint32_t(bytes.size()), 0x1000);
+    if (!at) return false;
+    std::memcpy(rex::memory::GuestPtr<uint8_t*>(base, at), bytes.data(), bytes.size());
+    g_pictures[file] = at;
+    return true;
+}
+
+// Puts a set of 64 colours from a file, with the player's changes, into a row of the table.
+void PaintRow(PPCContext& ctx, uint8_t* base, int row, const std::vector<uint8_t>& file, int from, const std::map<int, Colour>* changes)
+{
+    const uint32_t to = kTable + uint32_t(row) * kRowSize;
+    for (size_t i = 0; i < size_t(kColours); ++i) {
+        const size_t at = 2 * (size_t(from) * kColours + i);
+        uint16_t value = at + 2 <= file.size() ? uint16_t(file[at] | file[at + 1] << 8) : uint16_t(0);
+        if (changes)
+            if (const auto found = changes->find(int(i)); found != changes->end()) value = ToGame(found->second);
+        ctx.r3.u64 = value;
+        sub_8230B1B0(ctx, base);
+        PutHalf(base, to + 2 * uint32_t(i), ctx.r3.u32);
+    }
+    ctx.r3.u64 = uint32_t(row);
+    ctx.r4.u64 = 1;
+    sub_8230B5A0(ctx, base);
+}
+
+// The picture for step `n` of how another projectile ends.
+std::optional<uint32_t> EndPicture(const uint8_t* base, uint32_t animation, uint32_t n)
+{
+    if (animation >= kAnimationCount) return {};
+    const uint32_t at = kAnimations + (Word(base, kAnimations + 4 * animation) & ~3u), size = 4 * uint32_t(Half(base, at - 8));
+    if (size < 8 || size > 32) return {};
+    std::optional<uint32_t> picture;
+    for (uint32_t i = 0; i <= n && i < 32 && base[at + size * i]; ++i) picture = Half(base, at + size * i + 6);  // 0 first: not a picture
+    return picture;
+}
+
+struct Drawing { uint32_t picture; int row; int file; };
+
+std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
+{
+    const Ready& ready = g_ready[Half(base, object + kPlayer) & 1];
+    if (ready.swaps.empty() || Half(base, object + kFighter) != ready.fighter || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
+    const uint32_t record = Word(base, object + kRecord);
+    if (record < kRecords || record >= kRecords + kRecordCount * kRecordSize) return {};
+    const uint8_t flies = base[record + 8];
+    const auto swap = std::ranges::find_if(ready.swaps, [&](const Swapped& each) { return std::ranges::find(each.thrown->animations, flies) != each.thrown->animations.end(); });
+    if (swap == ready.swaps.end()) return {};
+    const ProjectileLook& look = *swap->look;
+    const uint32_t animation = Half(base, object + kAnimation);
+    if (animation == flies) {
+        const uint32_t count = uint32_t(look.last - look.first + 1), first = Half(base, kFiles + kFileSize * uint32_t(look.file));
+        return Drawing{first + uint32_t(look.first) + Half(base, kFrames) / 2u % count, swap->row - look.above, look.file};
+    }
+    if (look.record < 0) return {};
+    for (uint32_t i = 9; i <= 12; ++i) {
+        if (base[record + i] != animation) continue;
+        const uint32_t size = Half(base, object + kStepSize), step = size ? uint32_t(std::max<int>(int16_t(Half(base, object + kStep)), 0)) / size : 0;
+        if (const auto picture = EndPicture(base, base[kRecords + kRecordSize * uint32_t(look.record) + i], step))
+            return Drawing{*picture, swap->row - look.above, look.file};
+    }
+    return {};
+}
+
+}  // namespace
+
+void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter)
+{
+    Ready& ready = g_ready[size_t(player)];
+    ready = {fighter, {}};
+    const Swaps swaps = fighter > 0 ? LoadSwaps(fighter) : Swaps{};
+    for (const auto& [thrown, which] : swaps.looks) {
+        const ProjectileLook& look = ProjectileLooks()[size_t(which)];
+        if (int(ready.swaps.size()) == kMostThrown) break;
+        if (!HavePictures(base, look.file)) {
+            REXLOG_WARN("[projectiles] no pictures for {}", look.FullName());
+            continue;
+        }
+        const int first = kFreeRows + kFreeForPlayer * player + kRowsEach * int(ready.swaps.size());
+        const bool shared = look.row >= kFirstShared;
+        char name[32];
+        std::snprintf(name, sizeof(name), "Colors/pl%02dpl.bin", kRoster[size_t(look.fighter)].file);
+        const auto file = ReadGameFile(shared ? "Colors/default.bin" : name);
+        const int from = shared ? look.row : 19;  // 19 to 21 are a fighter's projectiles
+        const auto changes = swaps.colours.find(SwapRow(thrown, which));
+        for (int i = 0; i < kRowsEach; ++i)
+            PaintRow(ctx, base, first + i, file, from + i - (shared ? kFirstShared : 0), from + i == look.row && changes != swaps.colours.end() ? &changes->second : nullptr);
+        ready.swaps.push_back({&AllThrown()[size_t(thrown)], &look, first});
+        REXLOG_INFO("[projectiles] player {}: {} looks like {}", player + 1, AllThrown()[size_t(thrown)].name, look.FullName());
+    }
+}
+
+}  // namespace sf3tsoereborn::colours
+
+// Draws an object of the fight: 2 when it did.
+REX_HOOK_RAW(sub_822EF440)
+{
+    using namespace sf3tsoereborn::colours;
+    const uint32_t object = ctx.r3.u32;
+    const auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
+    if (!as) return __imp__sub_822EF440(ctx, base);
+
+    // The pictures, for as long as this takes
+    const uint32_t loaded = kLoaded + kLoadedSize * uint32_t(as->file);
+    std::array<uint8_t, kLoadedSize> as_it_was;
+    std::copy_n(base + loaded, kLoadedSize, as_it_was.begin());
+    const bool lent = !base[loaded];
+    if (lent) {
+        const uint32_t at = g_pictures.at(as->file);
+        PutWord(base, loaded + 4, at + Word(base, kFiles + kFileSize * uint32_t(as->file) + 12));
+        PutWord(base, loaded + 8, at);
+        base[loaded] = 1;
+    }
+    const uint16_t picture = Half(base, object + kPicture), row = Half(base, object + kRow), flash = Half(base, object + kFlashRow),
+                   other = Half(base, object + kOtherRow), own_row = Half(base, object + kOwnRow);
+    constexpr uint16_t kRowBits = 0x1FF;
+    const uint16_t ours = uint16_t((row & ~kRowBits) | as->row);
+    PutHalf(base, object + kPicture, as->picture);
+    PutHalf(base, object + kRow, ours);
+    PutHalf(base, object + kFlashRow, 0);
+    PutHalf(base, object + kOtherRow, 0);
+    __imp__sub_822EF440(ctx, base);
+    // All as if the game had drawn its own, also what drawing leaves behind.
+    PutHalf(base, object + kPicture, picture);
+    PutHalf(base, object + kRow, row);
+    PutHalf(base, object + kFlashRow, flash);
+    PutHalf(base, object + kOtherRow, other);
+    const uint16_t leaves = flash ? flash : other ? other : row;
+    const bool drawn = Half(base, object + kOwnRow) == as->row && Half(base, object + kGroupRow) == as->row;
+    PutHalf(base, object + kGroupRow, drawn ? leaves & kRowBits : leaves);
+    PutHalf(base, object + kOwnRow, drawn ? leaves & kRowBits : own_row);
+    if (lent) std::ranges::copy(as_it_was, base + loaded);
+}
+
+#endif

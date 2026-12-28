@@ -44,6 +44,21 @@ std::vector<Part> FindParts(const Palette& palette, int fighter)
     return parts;
 }
 
+void MakeLike(Look& look, int like, const std::vector<LikeChoice>& choices)
+{
+    const auto normal = look.normal ? look.normal : std::make_shared<const Look>(look);
+    look = *normal;
+    look.normal = normal;
+    look.like = like >= 0 && like < int(choices.size()) && choices[size_t(like)].picture ? like : -1;
+    if (look.like < 0) return;
+    look.original = choices[size_t(like)].colours;
+    look.picture = choices[size_t(like)].picture;
+    look.row = SwapRow(look.thrown, like);
+    look.parts.clear();
+    look.also = -1;
+    look.only_shown = true;
+}
+
 uint32_t Presses::Read(const lobby::Pad& pad, Time now)
 {
     constexpr int kStick = 16000;
@@ -211,6 +226,11 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         show_other_ = !show_other_;
         return Wish::kSaveShow;
     }
+    if ((buttons & Presses::kY) && CanLookLike()) {
+        screen_ = Screen::kLikes;
+        like_at_ = Current().like;
+        return Wish::kNothing;
+    }
     if ((buttons & Presses::kA) && !parts_.empty()) {
         screen_ = Screen::kBoxes;
         box_ = parts_.size() > 1 && parts_[0].first == parts_[0].last ? parts_[1].first : parts_[0].first;
@@ -325,6 +345,29 @@ void Editor::PressSliders(uint32_t buttons)
     ApplySliders();
 }
 
+// A grid of all projectiles, the fighter's own first.
+Editor::Wish Editor::PressLikes(uint32_t buttons)
+{
+    const int count = int(files_.choices.size()) + 1, rows = (count + kLikeColumns - 1) / kLikeColumns;
+    int at = like_at_ + 1;
+    const auto there = [&](int place) { return place < count && (place == 0 || files_.choices[size_t(place - 1)].picture); };
+    if (buttons & (Presses::kLeft | Presses::kRight)) {
+        do at = (at + (buttons & Presses::kRight ? 1 : count - 1)) % count;
+        while (!there(at));
+    } else if (buttons & (Presses::kUp | Presses::kDown)) {
+        const int places = rows * kLikeColumns;
+        do at = (at + (buttons & Presses::kDown ? kLikeColumns : places - kLikeColumns)) % places;
+        while (!there(at));
+    }
+    like_at_ = at - 1;
+    if (buttons & Presses::kB) screen_ = Screen::kPick;
+    if (!(buttons & Presses::kA)) return Wish::kNothing;
+    MakeLike(files_.looks[size_t(look_)], like_at_, files_.choices);
+    TakeLook();
+    screen_ = Screen::kPick;
+    return Wish::kSaveLike;
+}
+
 Editor::Wish Editor::PressLeave(uint32_t buttons)
 {
     const int count = int(kLeaving.size());
@@ -348,6 +391,7 @@ Editor::Wish Editor::Press(uint32_t buttons, uint32_t held)
     comparing_ = (screen_ == Screen::kBoxes || screen_ == Screen::kSliders) && (held & Presses::kRB);
     if (screen_ == Screen::kPick) return PressPick(buttons);
     if (screen_ == Screen::kLeave) return PressLeave(buttons);
+    if (screen_ == Screen::kLikes) return PressLikes(buttons);
 
     // These work on the boxes and on the sliders.
     const Part part = Selected();

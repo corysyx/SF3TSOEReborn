@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "colours/colour_set.h"
+#include "colours/projectiles.h"
 #include "lobby/switch_menu.h"
 
 namespace rex { class Runtime; }
@@ -22,6 +23,9 @@ namespace sf3tsoereborn::colours {
 
 // data/colours/NN.txt of a fighter, by the game's number. Nothing when there's none, or when it has a mistake.
 Changes LoadChanges(int fighter);  // also kHitSparks (0 and 1: the players) and kLifeBars (0)
+// data/colours/projectiles/NN.txt: what a fighter's projectiles look like. Nothing when there's none, or when it has a mistake.
+Swaps LoadSwaps(int fighter);
+std::filesystem::path GameFiles();  // the folder with the player's game
 // The hit sparks' colours for players 1 and 2, as the game has them inside (colour_hook.cpp).
 std::array<std::array<Colour, kColours>, 2> BuiltInSparks();
 // Online: show the colours that the other player made. The player's choice, in the colour menu.
