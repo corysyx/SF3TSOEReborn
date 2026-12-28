@@ -165,9 +165,12 @@ REX_HOOK_RAW(sub_8228C6B0)
     if (!online || Changed(*online).empty() || !menu) return __imp__sub_8228C6B0(ctx, base);
 
     const auto words = [base](uint32_t number) { return SwitchText(base, number); };
+    const auto wide = [](std::string_view text) { return std::u16string(text.begin(), text.end()); };
     const std::u16string line = ToLobbyLine(
-        *online, kMost, [&](size_t i) { return words(read(kNames + 4 * uint32_t(i))); },
+        *online, kMost,
+        [&](size_t i) { return i < kGameSwitches ? words(read(kNames + 4 * uint32_t(i))) : wide(Switches()[i].name); },
         [&](size_t i, uint8_t value) {
+            if (i >= kGameSwitches) return wide(ValueWords(Switches()[i], value));
             const uint32_t kind = read(kKinds + 4 * uint32_t(i));
             return kind == 0 ? words(kOff + value) : std::u16string(1, char16_t(u'0' + value + kind));
         });
@@ -204,15 +207,29 @@ REX_HOOK_RAW(sub_822D4188)
 
     using namespace sf3tsoereborn::rules;
     const uint32_t set = ctx.r3.u32;
-    RuleBytes own;
-    std::memcpy(own.data(), base + set, own.size());
+    RuleBytes own = DefaultRules();
+    std::memcpy(own.data(), base + set, kGameBytes);
     const auto online = set == kOnlineSet && base[kMode] == kOnline ? OnlineRules() : std::nullopt;
     const std::string changed = ToText(online ? *online : own);
     REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}", base[kMode], set,
                 changed.empty() ? "none" : changed);
-    if (online) std::memcpy(base + set, online->data(), online->size());
+    if (online) std::memcpy(base + set, online->data(), kGameBytes);
     __imp__sub_822D4188(ctx, base);
-    if (online) std::memcpy(base + set, own.data(), own.size());
+    if (online) std::memcpy(base + set, own.data(), kGameBytes);
+}
+
+// The other settings of a fight: rounds, timer, health and gauges, 0x208 bytes at r3. An online match sets mode 2 first
+// (0x821F6180), then makes them from the ruleset picked in Create Match, and this copies them to where the fight reads them.
+// The extra switches go in just before.
+REX_EXTERN(__imp__sub_82306690);
+
+REX_HOOK_RAW(sub_82306690)
+{
+    if (base[kMode] == kOnline) {
+        if (const auto online = sf3tsoereborn::rules::OnlineRules())
+            sf3tsoereborn::rules::ApplyExtras(*online, {base + ctx.r3.u32, 0x208});
+    }
+    __imp__sub_82306690(ctx, base);
 }
 
 #endif

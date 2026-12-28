@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <mutex>
 
 #include <rex/hook.h>
@@ -21,7 +22,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-constexpr uint32_t kLobbyScreen = 0x82F0F4C8;  // the lobby screen, or 0 while it isn't shown
 constexpr uint32_t kMatch = 0x83358554;        // the online match; its +8 asks for the lobby screen to be brought up to date
 constexpr uint32_t kConnections = 0x8335E62C;  // a list; its first entry is this PC, with its place at +0x38
 constexpr uint32_t kPlayers = 8;
@@ -85,15 +85,23 @@ Words ReadWords(const uint8_t* base)
     const auto plain = [](const std::u16string& text) { return std::ranges::all_of(text, [](char16_t c) { return c < 0x100; }); };
     const std::u16string on = rules::SwitchText(base, kOn), off = rules::SwitchText(base, kOff);
     const bool readable = plain(on) && plain(off) && !on.empty() && !off.empty();
-    if (readable) words.on = Utf8(on), words.off = Utf8(off);
-    const auto all = rules::Switches();
-    for (uint32_t i = 0; i < all.size(); ++i) {
+    const std::string on_word = readable ? Utf8(on) : "ON", off_word = readable ? Utf8(off) : "OFF";
+    for (uint32_t i = 0; i < rules::kGameSwitches; ++i) {
+        const rules::Switch& s = rules::Switches()[i];
         const std::u16string name = rules::SwitchText(base, Read(base, kNames + 4 * i));
         const std::u16string description = rules::SwitchText(base, Read(base, kDescriptions + 4 * i));
-        words.names.push_back(readable && plain(name) && !name.empty() ? Utf8(name) : all[i].name);
+        words.names.push_back(readable && plain(name) && !name.empty() ? Utf8(name) : s.name);
         words.descriptions.push_back(readable && plain(description) ? Utf8(description) : std::string());
         const uint32_t kind = Read(base, kKinds + 4 * i);  // 0: off, on. 1: 1 to 4. 2: 2 or 3
-        words.first_number[i] = kind ? int(kind) : -1;
+        auto& values = words.values.emplace_back();
+        for (uint32_t value = 0; value <= s.max; ++value)
+            values.push_back(kind ? std::to_string(kind + value) : value ? on_word : off_word);
+    }
+    for (const rules::Switch& s : rules::Switches().subspan(rules::kGameSwitches)) {
+        words.names.push_back(s.name);
+        words.descriptions.push_back(s.description);
+        auto& values = words.values.emplace_back();
+        for (int value = 0; value <= s.max; ++value) values.push_back(rules::ValueWords(s, uint8_t(value)));
     }
     return words;
 }
@@ -120,6 +128,18 @@ void OnReady(uint32_t place, bool ready)
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
     if (place < kPlayers) state.ready[place] = ready;
+}
+
+void OnScreenMessage(std::string_view message)
+{
+    // The lobby asks for its contents as it opens. Every screen says so before it loads, and the lobby itself when a fight
+    // starts. After a fight that is the match summary first, and then the lobby again.
+    const bool opens = message == "GetLobby";
+    if (!opens && message != "EnterScreen" && message != "LobbyStartGame") return;
+    State& state = TheState();
+    const std::lock_guard lock(state.mutex);
+    if (state.in_lobby != opens) REXLOG_INFO("[online] the lobby screen is {}", opens ? "open" : "closed");
+    state.in_lobby = opens;
 }
 
 void OnFrame(uint8_t* base)
@@ -162,8 +182,6 @@ void OnFrame(uint8_t* base)
     const uint32_t own = first && first != list ? Read(base, first + 0x38) : kPlayers;
 
     const std::lock_guard lock(state.mutex);
-    state.in_lobby = Read(base, kLobbyScreen) != 0;
-    if (!state.in_lobby) state.ready = {};
     state.hosting = hosted.has_value();
     state.can_open = state.in_lobby && state.hosting && own < kPlayers && !state.ready[own];
     if (!state.menu) {
@@ -219,6 +237,18 @@ bool PadTaken()
 
 }  // namespace sf3tsoereborn::lobby
 
+// Everything the menus tell the game comes through here: (menus, name, ...).
+REX_EXTERN(__imp__sub_822734A8);
+
+REX_HOOK_RAW(sub_822734A8)
+{
+    if (ctx.r4.u32) {
+        const auto* name = reinterpret_cast<const char*>(base + ctx.r4.u32);
+        sf3tsoereborn::lobby::OnScreenMessage({name, strnlen(name, 64)});
+    }
+    __imp__sub_822734A8(ctx, base);
+}
+
 // What the lobby screen is told about each player: (place, ready), and (place, number in the queue or 0).
 REX_EXTERN(__imp__sub_82264070);
 REX_EXTERN(__imp__sub_82264210);
@@ -241,6 +271,7 @@ namespace sf3tsoereborn::lobby {
 View CurrentView() { return {}; }
 void OnFrame(uint8_t*) {}
 void OnReady(uint32_t, bool) {}
+void OnScreenMessage(std::string_view) {}
 bool TakePad(const Pad&) { return false; }
 bool PadTaken() { return false; }
 }  // namespace sf3tsoereborn::lobby

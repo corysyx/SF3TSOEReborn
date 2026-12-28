@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "lobby/switch_menu.h"
 
@@ -28,6 +29,8 @@ View CurrentView();
 
 // Called by the game's thread every frame.
 void OnFrame(uint8_t* base);
+// The menus told the game something, by name.
+void OnScreenMessage(std::string_view message);
 // The lobby screen shows this player as ready, or not.
 void OnReady(uint32_t place, bool ready);
 // Every time the game reads the controller. True: the game must see an untouched one.

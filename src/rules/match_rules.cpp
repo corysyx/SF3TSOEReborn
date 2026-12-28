@@ -1,5 +1,6 @@
 #include "rules/match_rules.h"
 
+#include <algorithm>
 #include <charconv>
 #include <iterator>
 
@@ -57,8 +58,23 @@ constexpr Switch kSwitches[] = {
     {64, "Super Art to Super Art cancel", 0, 1},
     {65, "Air combo skill", 1, 3},
     {66, "Missed moves build gauge", 1, 1},
+
+    // Ours. The first two follow the ruleset picked in Create Match until they're changed.
+    {kRoundTime, "Round Timer", 0, 4, "RULESET|30|60|99|NO LIMIT",
+     "Seconds in a round. RULESET keeps what was picked when the match was created."},
+    {kRounds, "Rounds to Win", 0, 4, "RULESET|1|2|3|4",
+     "Rounds a player needs to win. RULESET keeps what was picked when the match was created."},
+    {kHealth, "Health", 3, 6, "-3|-2|-1|NORMAL|+1|+2|+3", "How much both fighters can take. The life bars stay the same size."},
+    {kGaugeSpeed, "S.A. Gauge Speed", 2, 3, "NO GAIN|SLOW|NORMAL|FAST", "How quickly the Super Arts Gauge fills."},
+    {kGaugeLength, "S.A. Gauge Length", 2, 4, "SHORTEST|SHORT|NORMAL|LONG|LONGEST",
+     "How long the Super Arts Gauge is. A shorter one fills sooner."},
+    {kStocks, "S.A. Stocks", 1, 4, "-1|NORMAL|+1|+2|+3", "How many Super Arts can be stored, compared with normal."},
+    {kStunPower, "Stun Damage", 2, 3, "OFF|LOW|NORMAL|HIGH", "How much each hit adds to the Stun Gauge. OFF means nobody gets stunned."},
+    {kStunLength, "Stun Gauge Length", 2, 4, "SHORTEST|SHORT|NORMAL|LONG|LONGEST",
+     "How much it takes to be stunned. Longer is harder to stun."},
+    {kStunRecovery, "Stun Gauge Recovery", 2, 3, "OFF|SLOW|NORMAL|FAST", "How quickly the Stun Gauge goes down again."},
 };
-static_assert(std::size(kSwitches) == 48);
+static_assert(std::size(kSwitches) == kGameSwitches + 9);
 
 constexpr RuleBytes MakeDefaultRules()
 {
@@ -83,6 +99,36 @@ std::span<const Switch> Switches()
 const RuleBytes& DefaultRules()
 {
     return kDefaultRules;
+}
+
+std::string ValueWords(const Switch& s, uint8_t value)
+{
+    std::string_view words = s.values ? s.values : "";
+    for (; value; --value) {
+        const size_t end = words.find('|');
+        if (end == words.npos) return {};
+        words.remove_prefix(end + 1);
+    }
+    return std::string(words.substr(0, words.find('|')));
+}
+
+void ApplyExtras(const RuleBytes& r, std::span<uint8_t> settings)
+{
+    // Where 0x82306690's settings keep each one; from +0x54 on they're what 0x822D3F30 turns into the fight's own values.
+    constexpr size_t kSize = 0x208, kTime = 0x19, kNeeded = 0x1A, kMore = 0x54;
+    if (settings.size() != kSize) return;
+    const auto changed = [&](Extra extra) { return r[extra] != kDefaultRules[extra]; };
+    const auto both = [&](size_t at, uint8_t value) { settings[at] = settings[at + 1] = value; };  // the two players
+    constexpr uint8_t kTimes[] = {0, 30, 60, 99, 0xFF};
+    if (changed(kRoundTime)) settings[kTime] = kTimes[r[kRoundTime]];
+    if (changed(kRounds)) both(kNeeded, uint8_t(r[kRounds] - 1));
+    if (changed(kHealth)) both(kMore + 1, r[kHealth]);                        // 0x82104040: -450 to +450
+    if (changed(kStocks)) both(kMore + 10, uint8_t(r[kStocks] + 1));          // 0x82104004: -2 to +8
+    if (changed(kGaugeLength)) both(kMore + 12, uint8_t(r[kGaugeLength] * 4));  // 0x8210401C: -8 to +8
+    if (changed(kGaugeSpeed)) settings[kMore + 14] = r[kGaugeSpeed];          // 0x82103FD0: 0, 24, 32, 44 of 32
+    if (changed(kStunLength)) both(kMore + 16, r[kStunLength]);               // 0x82103FE8: -16 to +16
+    if (changed(kStunPower)) settings[kMore + 18] = r[kStunPower];            // 0x82103FD8: 0, 24, 32, 44 of 32
+    if (changed(kStunRecovery)) settings[kMore + 19] = r[kStunRecovery];      // 0x82103FE0: 0, 20, 32, 44 of 32
 }
 
 bool IsValid(const RuleBytes& r)

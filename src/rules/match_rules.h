@@ -15,19 +15,34 @@
 
 namespace sf3tsoereborn::rules {
 
-using RuleBytes = std::array<uint8_t, 72>;
+// The game's own 72 bytes, then one for each of our extra switches. Only the first part ever goes into the game's rule sets.
+inline constexpr size_t kGameBytes = 72;
+using RuleBytes = std::array<uint8_t, kGameBytes + 9>;
 
 struct Switch {
     uint8_t byte;      // position in RuleBytes
     const char* name;  // English name, for the menu and for messages
     uint8_t def;       // arcade default
     uint8_t max;       // highest allowed value; the lowest is always 0
+    // The extra ones only; the game has its own words for the others.
+    const char* values = nullptr;  // in words, with "|" between them
+    const char* description = nullptr;
 };
 
-// The 48 known switches, in byte order.
+// The game's 48 switches, then our extra ones; in byte order.
 std::span<const Switch> Switches();
+inline constexpr size_t kGameSwitches = 48;
+std::string ValueWords(const Switch& s, uint8_t value);  // of an extra switch
 
-// Arcade default rules: all 72 bytes exactly as the game holds them.
+// Settings the game has for a fight but no switch for. What each is called, and its place in RuleBytes.
+enum Extra : uint8_t {
+    kRoundTime = kGameBytes, kRounds, kHealth, kGaugeSpeed, kGaugeLength, kStocks, kStunPower, kStunLength, kStunRecovery
+};
+// Puts the extra switches into the 0x208 bytes of settings a fight starts with (0x82306690 takes them). Those at their
+// default leave the settings alone. For when they're not the game's own size, it does nothing.
+void ApplyExtras(const RuleBytes& r, std::span<uint8_t> settings);
+
+// Arcade default rules: the first 72 bytes exactly as the game holds them.
 const RuleBytes& DefaultRules();
 
 // True when every switch is within 0 to max and every other byte is the default.

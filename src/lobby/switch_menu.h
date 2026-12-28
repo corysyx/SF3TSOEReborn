@@ -2,7 +2,6 @@
 // Standard library only; drawing is in switch_menu_draw.cpp, and lobby_rules.cpp ties it to the game.
 #pragma once
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -44,26 +43,22 @@ public:
 
     const rules::RuleBytes& Rules() const { return rules_; }
     bool Changed() const { return rules_ != start_; }
-    size_t Page() const { return at_ / kRows; }
-    size_t Row() const { return at_ % kRows; }
-    size_t Selected() const { return at_; }  // a place in rules::Switches()
+    size_t Page() const { return page_; }
+    size_t Row() const { return row_; }
+    size_t Selected() const { return At(page_, row_); }
+    static size_t At(size_t page, size_t row);  // a place in rules::Switches()
     static size_t Pages();
     static size_t RowsOn(size_t page);
 
 private:
     rules::RuleBytes start_, rules_;
-    size_t at_ = 0;
+    size_t page_ = 0, row_ = 0;
 };
 
 // The game's words, in the player's language, as UTF-8.
 struct Words {
     std::vector<std::string> names, descriptions;  // one for each of rules::Switches()
-    std::string on = "ON", off = "OFF";
-    std::array<int, 48> first_number{};  // -1: says on or off; else the number shown for value 0
-    std::string Value(size_t index, uint8_t value) const
-    {
-        return first_number[index] < 0 ? (value ? on : off) : std::to_string(first_number[index] + value);
-    }
+    std::vector<std::vector<std::string>> values;  // the same, then one for each value
 };
 
 }  // namespace sf3tsoereborn::lobby

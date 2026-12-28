@@ -252,3 +252,17 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   switches in the menu and in the lobby (RT). The lobby menu itself hasn't been tried there yet.
   - Corey's PC needs setup again to get the colours, and both need the same build to play (`kOnlineVersion` 4).
   - Colours are read from `data/colours/NN.txt` on each PC and aren't sent to the friend, so without that file he sees the original.
+- 2026-12-28 (Track A): **the lobby's RT menu works between the two homes** (user; the host's log, 23:44 to 23:53, c645141 or later).
+  Three changes reached the friend's PC in 42 to 62 ms, and the three fights used them. The lobby ping works too: 28 ms from the
+  link at once, then 56 ms measured by the game 5 seconds later, so the game's own ping does arrive.
+- 2026-12-28 (Track A): **fixed: the RT button showed on the match summary** (the user saw it). `0x82F0F4C8` is there as long as the
+  menus are, not only in the lobby. Now the messages from the menus are watched (`0x822734A8`): `GetLobby` as the lobby opens,
+  `EnterScreen` before any screen loads, `LobbyStartGame` when a fight starts. The log says when the lobby opens and closes.
+- 2026-12-28 (Track A): **nine extra switches, on page 6 of the lobby menu**, asked for by the user: round timer, rounds to win, health,
+  S.A. gauge speed and length, S.A. stocks, stun damage, stun gauge length and recovery. See [dip-switches.md](dip-switches.md).
+  **Not yet built into or run in the game.** `kOnlineVersion` is 5: both players need setup again.
+  - `RuleBytes` is now 81 bytes: the game's 72 (`kGameBytes`), then ours. Only the first 72 may go into the game's rule sets.
+  - They're in the lobby menu only, not in the game's own Dip Switches screen, and aren't saved.
+  - Checked: 13 host tests; the two-program rehearsal, extra switches included; compile check with the Windows words `small`,
+    `near`, `far` and `interface` defined.
+  - To check in the game, one at a time: each does what it says, and both screens agree at the end of the fight.
