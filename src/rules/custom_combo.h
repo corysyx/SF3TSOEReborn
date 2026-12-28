@@ -16,11 +16,12 @@ inline constexpr uint32_t kFighters = 0x82F073C0, kFighterSize = 0x474;  // two 
 int ComboFrames(uint8_t value);
 
 // A fighter's record starts at `fighter`; `frames` is how long a combo lasts in this fight.
+bool InAir(const uint8_t* base, uint32_t fighter);
 int ComboLeft(const uint8_t* base, uint32_t fighter);
 void ResetCombo(uint8_t* base, uint32_t fighter);
 // Before each frame of the fighter.
 void StepCombo(uint8_t* base, uint32_t fighter, int frames);
-// The game asks whether both mediums make an overhead now. kStarted: a combo starts, and the caller has the game stop the fight for it.
+// The game asks whether both mediums make an overhead now, or, in the air, what a jumping fighter does. kStarted: a combo starts, and the caller has the game stop the fight for it.
 // kSwallowed: one just did, by the same press. Neither makes an overhead.
 enum class Press { kNothing, kSwallowed, kStarted };
 Press PressCombo(uint8_t* base, uint32_t fighter, int frames);

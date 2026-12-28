@@ -88,6 +88,7 @@ It starts like a Super Art, with the three things their move scripts start with:
 (`0x823A5300`, fighter and place), and everybody else stands still (`0x822F91A8`, script command 61: own frames, the other's frames).
 The flash wants its fighter to attack, so for that call alone the fighter says so. It also asks for a stock (gauge `+0x14`), which is
 taken back, and tells the gauge on screen. The time doesn't run while a fighter is frozen (`+0x3F8`, 2 then 1).
+In the air it's asked for at the taunt check `0x8235A000`, and only starts from a jump, not from an attack.
 
 - The switches `0x822D4188` makes are two words for each player: `0x833C3E58` and `0x833C3F58`. **A set bit is a switch that's off.**
   Each fighter gets a copy at the start of a round, at `+0x394` and `+0x398`, and the fight reads that copy. So one fighter can have
@@ -103,7 +104,8 @@ taken back, and tells the gauge on screen. The time doesn't run while a fighter 
   screen, which looks at `+0x13` when `0x8343514C` (+ player) has news: 4 = a Super Art. A combo makes the gauge one with a timer.
 - Shadows: `+0x400` = 2 starts style `+0x402` of the table at `0x820F7FB8` (20 bytes each). We use `0x10`, Seiei Enbu's: two, 10 and
   20 frames behind, that do the fighter's moves again and hit. They come from the last 48 frames kept for each fighter at `0x8342FF80`
-  (place, picture, attack), so they work for everybody. `0x01`, Genei Jin's, is only to look at. Both last while the gauge is in use.
+  (place, picture, attack), so they work for everybody. `0x01`, Genei Jin's, is only to look at. Ours are given its blue (`+0x3C` 11, `+0x246` 4) as
+  they start, at `0x8233ED90`. Both last while the gauge is in use.
 - Effects are numbered from `0x820F2568` (their frame) and, for scripts, from `0x820F2900` (what makes them). The scripts are in
   `assets/Player/PS2_Chdat.ppx`: zlib after each `pCMP`.
 - Checked by running the game's own `0x82342010` and `0x822C5C78` (gauge), `0x82341828` and `0x823A4E20` (start), `0x8233E998` and `0x82393618` (shadows) and `0x822C9250` (a move touches) with it. **Not yet in the real game.**

@@ -311,9 +311,12 @@ REX_EXTERN(__imp__sub_823410B0);
 REX_EXTERN(__imp__sub_823598B8);
 REX_EXTERN(__imp__sub_82342010);
 REX_EXTERN(__imp__sub_823A4E20);
+REX_EXTERN(__imp__sub_8235A000);
+REX_EXTERN(__imp__sub_8233ED90);
 REX_EXTERN(sub_82391D08);  // (frames): the background goes dark
 REX_EXTERN(sub_823A5300);  // (fighter, place in the table at 0x820CFD58): a Super Art's flash
 REX_EXTERN(sub_822F91A8);  // (fighter, command): 61 of the commands moves are written in, "stand still"
+REX_EXTERN(sub_8230AFC8);  // (number of the colours, place): makes colours ready to draw with
 
 namespace {
 
@@ -341,6 +344,24 @@ void StopFight(const PPCContext& ctx, uint8_t* base, uint32_t fighter)
     run(&sub_822F91A8, fighter, command);
 }
 
+bool IsFighter(uint32_t at)
+{
+    using namespace sf3tsoereborn::rules;
+    return at == kFighters || at == kFighters + kFighterSize;
+}
+
+// True: both mediums were for a combo, and the game looks no further.
+bool PressedCombo(PPCContext& ctx, uint8_t* base)
+{
+    using sf3tsoereborn::rules::Press;
+    const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
+    const Press press = frames ? sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames) : Press::kNothing;
+    if (press == Press::kNothing) return false;
+    if (press == Press::kStarted) StopFight(ctx, base, ctx.r3.u32);
+    ctx.r3.u64 = 1;
+    return true;
+}
+
 }  // namespace
 
 REX_HOOK_RAW(sub_823416F8)
@@ -358,12 +379,35 @@ REX_HOOK_RAW(sub_823410B0)
 
 REX_HOOK_RAW(sub_823598B8)
 {
-    const int frames = base[kMode] == kOnline ? g_combo_frames.load() : 0;
-    using sf3tsoereborn::rules::Press;
-    const Press press = frames ? sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames) : Press::kNothing;
-    if (press == Press::kNothing) return __imp__sub_823598B8(ctx, base);
-    if (press == Press::kStarted) StopFight(ctx, base, ctx.r3.u32);
-    ctx.r3.u64 = 1;  // something was done with the press: the game looks no further
+    if (!PressedCombo(ctx, base)) __imp__sub_823598B8(ctx, base);
+}
+
+// Nobody has an overhead in the air, so there it goes where the game asks for a taunt, just before throws and attacks.
+REX_HOOK_RAW(sub_8235A000)
+{
+    if (!sf3tsoereborn::rules::InAir(base, ctx.r3.u32) || !PressedCombo(ctx, base)) __imp__sub_8235A000(ctx, base);
+}
+
+// How a fighter's shadows look, as they start (the shadows, the fighter). The ones that hit have the fighter's own colours; a custom
+// combo's are the see-through blue of style 1 instead. Yang's own Super Art stays as it is.
+REX_HOOK_RAW(sub_8233ED90)
+{
+    constexpr uint32_t kColour = 0x3C, kClear = 0x246;              // of the shadows
+    constexpr uint32_t kColours = 0x820F82F0, kBlue = 11, kSeeThrough = 4;  // two for each number, one for each player
+    const uint32_t shadows = ctx.r3.u32, fighter = ctx.r4.u32;
+    const PPCContext before = ctx;
+    __imp__sub_8233ED90(ctx, base);
+    if (base[kMode] != kOnline || !g_combo_frames || !IsFighter(fighter) || !sf3tsoereborn::rules::ComboLeft(base, fighter)) return;
+    base[shadows + kColour] = 0;
+    base[shadows + kColour + 1] = kBlue;
+    base[shadows + kClear] = 0;
+    base[shadows + kClear + 1] = kSeeThrough;
+    const uint32_t player = fighter == sf3tsoereborn::rules::kFighters ? 0 : 1, at = kColours + 2 * (2 * kBlue + player);
+    PPCContext call = before;  // as in StopFight; the game does the same with the number it has
+    call.r1.u64 = (before.r1.u32 - 0x200) & ~0xFu;
+    call.r3.u64 = uint32_t(base[at]) << 8 | base[at + 1];
+    call.r4.u64 = 8 * player + 4;
+    sub_8230AFC8(call, base);
 }
 
 // The flash is there for as long as its fighter attacks (+0x26 is 4), as every Super Art is an attack. A custom combo starts standing.
@@ -373,8 +417,7 @@ REX_HOOK_RAW(sub_823A4E20)
     const uint32_t at = ctx.r3.u32 + kOwner;
     const uint32_t owner = uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
     const bool ours = base[kMode] == kOnline && g_combo_frames &&
-                      (owner == sf3tsoereborn::rules::kFighters || owner == sf3tsoereborn::rules::kFighters + sf3tsoereborn::rules::kFighterSize) &&
-                      sf3tsoereborn::rules::ComboLeft(base, owner);
+                      IsFighter(owner) && sf3tsoereborn::rules::ComboLeft(base, owner);
     if (!ours) return __imp__sub_823A4E20(ctx, base);
     const uint8_t state[] = {base[owner + kState], base[owner + kState + 1]};
     base[owner + kState] = 0;

@@ -41,6 +41,13 @@ int main()
         ready(0);
         CHECK(PressCombo(base, f, 240) == Press::kNothing);
         ready(2);
+        half(f + 0x68, 40), half(f + 0x26, 4);
+        CHECK(PressCombo(base, f, 240) == Press::kNothing);  // attacking in the air
+        half(f + 0x26, 0);
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);  // jumping
+        half(f + 0x68, 0);
+        ResetCombo(base, f);
+        ready(2);
         CHECK(PressCombo(base, f, 240) == Press::kStarted);
         half(f + 0x26, 1), half(f + 0x28, 4);
         StepCombo(base, f, 240);

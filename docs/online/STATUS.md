@@ -312,8 +312,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   connects on joining. Friends by name alone, or LT in the lobby. See [meeting-place.md](meeting-place.md). Old builds can't use the
   server any more: both run Setup.bat. `kOnlineVersion` stays 7. **To check in the real game:** joining from the search, and LT.
 - 2026-12-28 (Track A): the open matches work in the real game (user). New switch **Custom Combo**, page 7 of the lobby's RT menu; see
-  [dip-switches.md](dip-switches.md). **`kOnlineVersion` is 9: both run Setup.bat.** To check in the real game: MP + MK, the
-  freeze and flash at the start, the shadows hitting. (Cancels and the gauge were seen working in version 8.) Alpha Counter is next (Track A).
+  [dip-switches.md](dip-switches.md). **`kOnlineVersion` is 10: both run Setup.bat.** To check in the real game: MP + MK, the
+  blue of the shadows and the start in the air. (The rest was liked in version 9.) Alpha Counter is next (Track A).
 - 2026-12-28 (Track B): **projectiles and effects, hit sparks and life bars are in Colour Edit**, asked for by the user. See
   [colours.md](../colours.md). Projectiles and effects go with the fighter and online too; sparks and bars are only on the player's own
   screen. **Not yet built on Windows or seen in the running game.** It touches Track A's files a little: `link.*`, `link_wire.*` and `play_online.*` have a

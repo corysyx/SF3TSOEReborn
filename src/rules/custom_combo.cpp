@@ -9,7 +9,7 @@ namespace {
 constexpr uint32_t kPlayer = 0x08, kOther = 0x0C, kMode = 0x24, kState = 0x26, kMove = 0x28, kHeight = 0x68, kInput = 0x390, kFlags = 0x398,
                    kGauge = 0x3CC, kFrozen = 0x3F8, kTrail = 0x400, kTrailStyle = 0x402, kInSuper = 0x44D, kLeft = 0x468, kOwnTimed = 0x46A;
 constexpr uint32_t kFighting = 4;                                      // kMode
-constexpr uint32_t kHit = 1, kCaught = 3;                              // kState
+constexpr uint32_t kNeutral = 0, kHit = 1, kCaught = 3;                              // kState
 constexpr uint32_t kFirstGuard = 4, kLastGuard = 7;                    // kMove, while kHit
 constexpr uint32_t kBothMediums = 0x11;                                // of the input: pressed together
 // Of a Super Arts Gauge
@@ -62,6 +62,8 @@ int ComboFrames(uint8_t value)
     return value < std::size(kFrames) ? kFrames[value] : 0;
 }
 
+bool InAir(const uint8_t* base, uint32_t fighter) { return int16_t(Half(base, fighter + kHeight)) > 0; }
+
 int ComboLeft(const uint8_t* base, uint32_t fighter) { return Half(base, fighter + kLeft); }
 
 void ResetCombo(uint8_t* base, uint32_t fighter)
@@ -98,7 +100,9 @@ Press PressCombo(uint8_t* base, uint32_t fighter, int frames)
     if (const int left = ComboLeft(base, fighter)) return frames - left < kSamePress ? Press::kSwallowed : Press::kNothing;
     const uint32_t stocks = Half(base, gauge + kStocks);
     const bool ready = stocks && base[gauge + kStep] == 1 && base[gauge + kReady] == 1 && base[gauge + kExStep] < 2;
-    if (!ready || base[fighter + kInSuper] || int16_t(Half(base, fighter + kHeight)) > 0) return Press::kNothing;
+    // In the air only while jumping: the stop at the start would play an attack to its end.
+    const bool attacking_in_air = InAir(base, fighter) && Half(base, fighter + kState) != kNeutral;
+    if (!ready || base[fighter + kInSuper] || attacking_in_air) return Press::kNothing;
 
     // The gauge does what it does for Genei Jin (0x8234234C): one stock less, full, and in use, so that no Super Art or EX move can
     // start and nothing fills it. We empty it ourselves, for our own time. The gauge on screen hears of it from the flash (0x8343514C); if it's
