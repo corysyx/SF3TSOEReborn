@@ -107,6 +107,26 @@ Words ReadWords(const uint8_t* base)
     return words;
 }
 
+// In capitals, like the rest of the lobby.
+std::string Loud(std::string_view text)
+{
+    std::string out(text);
+    for (char& c : out) {
+        if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+    }
+    return out;
+}
+
+std::string AddFriendWords(const std::optional<online::Opponent>& other)
+{
+    using Friendship = online::Opponent::Friendship;
+    if (!other) return {};
+    const std::string name = Loud(online::NameOnly(other->label));
+    if (other->friendship == Friendship::kNone) return "ADD " + name + " AS A FRIEND";
+    if (other->friendship == Friendship::kAsks) return "BE FRIENDS WITH " + name + " (THEY ASKED)";
+    return {};
+}
+
 }  // namespace
 
 View CurrentView()
@@ -119,6 +139,7 @@ View CurrentView()
     view.can_open = state.can_open;
     view.menu = state.menu;
     view.sending = state.send || state.sending;
+    if (state.in_lobby && !state.menu) view.add_friend = AddFriendWords(online::CurrentOpponent());
     if (state.menu) view.words = state.words;
     if (Clock::now() < state.notice_until) view.notice = state.notice;
     return view;
@@ -222,6 +243,17 @@ bool TakePad(const Pad& pad)
     if (state.let_go) {
         state.let_go = !Presses::Free(pad);
         return true;
+    }
+    if (state.in_lobby && pressed & Presses::kPageLeft) {
+        const auto other = online::CurrentOpponent();
+        if (!AddFriendWords(other).empty()) {
+            const std::string name(online::NameOnly(other->label));
+            const bool asked = other->friendship == online::Opponent::Friendship::kAsks;
+            online::AddOpponent();
+            state.Say(asked ? "You and " + name + " are friends now." : "Asked " + name + " to be your friend.");
+            state.let_go = true;
+            return true;
+        }
     }
     if (!state.can_open || !(pressed & Presses::kPageRight)) return false;
     state.menu.emplace(online::HostedRules().value_or(rules::DefaultRules()));

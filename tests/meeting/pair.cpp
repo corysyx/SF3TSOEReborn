@@ -1,5 +1,5 @@
-// Two players on this PC with the real link, the real connection code and a server at the address given. Started by run.mjs.
-#include <atomic>
+// Three players on this PC with the real link, the real connection code and a server at the address given. Started by run.mjs.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -38,7 +38,7 @@ bool Until(const char* what, const std::function<bool()>& right, std::chrono::mi
 struct Player {
   std::mutex mutex;
   Link link;
-  std::atomic<bool> offering = false;
+  Meeting::Mine mine;
   int number;
   std::unique_ptr<MeetingPlace> place;
 
@@ -62,7 +62,7 @@ struct Player {
     options.version = 8;
     options.look = [this] {
       const std::lock_guard lock(mutex);
-      return MeetingOptions::Now{link.Status(), offering, !link.PeerSession().empty()};
+      return MeetingOptions::Now{link.Status(), mine};
     };
     options.act = [this](const Meeting::Wish& wish) {
       using Kind = Meeting::Wish::Kind;
@@ -82,8 +82,29 @@ struct Player {
   }
   void Offer(const std::string& session) {
     const std::lock_guard lock(mutex);
-    offering = !session.empty();
+    mine = {.session = session, .joined = false};
     link.SetSession(session);
+  }
+  // What a search shows, and joining it the way the game does.
+  bool Sees(const std::string& session) const {
+    const auto matches = place->View().matches;
+    return std::ranges::any_of(matches, [&](const OpenMatch& one) { return one.session == session; });
+  }
+  void Join(const std::string& session) {
+    {
+      const std::lock_guard lock(mutex);
+      mine = {.session = {}, .joined = true};
+      link.SetSession({});
+    }
+    for (const OpenMatch& one : place->View().matches) {
+      if (one.session == session) place->Pick(one.id);
+    }
+    CHECK(place->Reaching());
+  }
+  void Leave() {
+    const std::lock_guard lock(mutex);
+    mine = {};
+    link.SetSession({});
   }
   std::string Found() {
     const std::lock_guard lock(mutex);
@@ -106,40 +127,47 @@ struct Player {
 int main(int count, char** values) {
   const auto address = count > 1 ? ReadMeetingAddress(values[1]) : std::nullopt;
   if (!address) return 2;
+  using Friendship = Opponent::Friendship;
+  {
+    Player cory(1, *address, "Cory"), dujean(2, *address, "Dujean"), third(3, *address, "Third");
+    Until("all online", [&] { return cory.Online() && dujean.Online() && third.Online(); });
+    cory.Offer("match one");
+    Until("everybody sees Cory's match", [&] { return dujean.Sees("match one") && third.Sees("match one"); });
+    CHECK(!dujean.Connected() && !third.Connected());
+    dujean.Join("match one");
+    Until("Dujean picks it and is connected", [&] { return dujean.Connected() && dujean.Found() == "match one"; });
+    Until("it's full for the third", [&] { return !third.Sees("match one"); });
+    dujean.place->AddOpponent();
+    Until("Cory is asked, in the lobby", [&] {
+      const auto other = cory.place->View().opponent;
+      return other && NameOnly(other->label) == "Dujean" && other->friendship == Friendship::kAsks;
+    });
+    cory.place->AddOpponent();
+    Until("friends", [&] { return dujean.place->View().opponent->friendship == Friendship::kFriend; });
+    std::this_thread::sleep_for(6s);
+    CHECK(cory.Connected() && dujean.Connected());
+
+    dujean.Leave();
+    Until("Dujean leaves; the third sees the match again", [&] { return third.Sees("match one"); });
+    dujean.Offer("match two");
+    Until("Cory sees Dujean's own match", [&] { return cory.Sees("match two"); });
+    cory.Join("match two");
+    Until("Cory goes to it", [&] { return cory.Connected() && cory.Found() == "match two"; });
+
+    third.Offer("match three");
+    Until("the third makes one", [&] { return dujean.Sees("match three"); });
+    cory.Join("match three");
+    dujean.Join("match three");
+    Until("two pick it at once: one gets in", [&] { return third.Connected() && (cory.Connected() || dujean.Connected()); });
+    Until("the other hears that it can't", [&] { return !cory.place->Reaching() || !dujean.place->Reaching(); });
+  }
+  std::printf("          all closed; started again\n");
   {
     Player cory(1, *address, "Cory"), dujean(2, *address, "Dujean");
-    Until("both online", [&] { return cory.Online() && dujean.Online(); });
-    dujean.place->Add(cory.place->View().label);
-    Until("Cory is asked", [&] { return cory.place->View().friends.size() == 1; });
-    cory.place->Accept(cory.place->View().friends[0].id);
-    Until("friends", [&] {
-      const auto friends = dujean.place->View().friends;
+    Until("still friends", [&] {
+      const auto friends = cory.place->View().friends;
       return friends.size() == 1 && friends[0].kind == Friend::Kind::kFriend && friends[0].now == Friend::Now::kHere;
     });
-
-    cory.Offer("match one");
-    Until("Dujean's search finds Cory's match", [&] {
-      return dujean.Found() == "match one";
-    });
-    Until("Dujean sees that Cory plays", [&] { return dujean.place->View().friends[0].now == Friend::Now::kPlaying; });
-    // Around a fight the game closes its match and opens another.
-    cory.Offer("");
-    std::this_thread::sleep_for(4s);
-    CHECK(cory.Connected() && dujean.Connected());
-    cory.Offer("match two");
-    Until("the next match is found too", [&] { return dujean.Found() == "match two"; });
-    // The other one makes the match, over the same link.
-    cory.Offer("");
-    dujean.Offer("match three");
-    Until("Cory finds Dujean's match", [&] { return cory.Found() == "match three"; });
-  }
-  std::printf("          both games closed; started again, and both make a match at once\n");
-  {
-    Player cory(1, *address, "Cory"), dujean(2, *address, "Dujean");
-    cory.Offer("cory's");
-    dujean.Offer("dujean's");
-    Until("still friends, and connected", [&] { return cory.Connected() && dujean.Connected(); });
-    Until("each finds the other's", [&] { return cory.Found() == "dujean's" && dujean.Found() == "cory's"; });
   }
   std::puts(g_failed ? "BAD" : "all checks passed");
   return g_failed != 0;

@@ -11,9 +11,12 @@ namespace {
 using namespace std::chrono_literals;
 using LinkState = LinkStatus::State;
 
-constexpr auto kGiveUpJoining = 25s, kTryAgain = 15s;
-constexpr auto kKeepHosting = 3s;   // the match closed and nobody was there
-constexpr auto kKeepLinked = 180s;  // no match on either side; the game closes and opens it again around each fight
+constexpr auto kGiveUpAsking = 8s;   // the server hasn't said how to reach a match
+constexpr auto kGiveUpJoining = 25s;
+constexpr auto kKeepIdle = 5s;       // the link, once the game is in no match any more
+constexpr auto kKeepJoined = 1500ms;  // the same for one we joined: the host's place is free again
+constexpr auto kShowEvery = 500ms;   // changes of our open match
+constexpr size_t kLongestSession = 1000;  // in letters; the server takes no more
 
 std::vector<std::string_view> Split(std::string_view text, char by) {
   std::vector<std::string_view> parts;
@@ -41,7 +44,8 @@ std::string Printable(std::string_view text) {
 }
 
 const char* Problem(std::string_view what) {
-  if (what == "nobody") return "Nobody has that name and number. Check both, for example Dujean#0123.";
+  if (what == "nobody") return "Nobody has that name. They have to have been online once.";
+  if (what == "many") return "More than one player has that name. Add their number too, for example Dujean#0123.";
   if (what == "yourself") return "That's you.";
   if (what == "friends") return "One of you has too many friends already.";
   if (what == "full") return "The server is full.";
@@ -51,6 +55,40 @@ const char* Problem(std::string_view what) {
 
 }  // namespace
 
+std::string_view NameOnly(std::string_view label) { return label.substr(0, label.find('#')); }
+
+constexpr std::string_view kLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+std::string ToLetters(std::string_view bytes) {
+  std::string out;
+  uint32_t bits = 0;
+  int count = 0;
+  for (const char c : bytes) {
+    bits = bits << 8 | uint8_t(c);
+    for (count += 8; count >= 6; count -= 6) out += kLetters[bits >> (count - 6) & 63];
+  }
+  if (count) out += kLetters[bits << (6 - count) & 63];
+  return out;
+}
+
+std::optional<std::string> FromLetters(std::string_view letters) {
+  if (letters.size() % 4 == 1) return std::nullopt;
+  std::string out;
+  uint32_t bits = 0;
+  int count = 0;
+  for (const char c : letters) {
+    const size_t value = kLetters.find(c);
+    if (value == kLetters.npos) return std::nullopt;
+    bits = bits << 6 | uint32_t(value);
+    count += 6;
+    if (count >= 8) {
+      count -= 8;
+      out += char(bits >> count & 255);
+    }
+  }
+  return out;
+}
+
 void Meeting::Connecting() { view_.state = MeetingView::State::kConnecting; }
 
 void Meeting::Connected(std::string_view key, std::string_view name, uint32_t version) {
@@ -58,12 +96,13 @@ void Meeting::Connected(std::string_view key, std::string_view name, uint32_t ve
   shown_ = "closed";
   std::string clean(name.substr(0, 15));
   std::erase_if(clean, [](char c) { return c < 32 || c > 126; });
-  Say("hello\t1\t" + std::string(key) + "\t" + clean + "\t" + std::to_string(version));
+  Say("hello\t2\t" + std::string(key) + "\t" + clean + "\t" + std::to_string(version));
 }
 
 void Meeting::Lost() {
   view_.state = MeetingView::State::kConnecting;
   view_.friends.clear();
+  view_.matches.clear();
   outgoing_.clear();
   replies_.clear();
 }
@@ -76,17 +115,30 @@ void Meeting::Received(std::string_view text) {
   if (words[0] == "welcome" && words.size() >= 3) {
     view_.state = MeetingView::State::kOnline;
     view_.problem.clear();
-    id_ = Number(words[1]);
     view_.label = Printable(words[2]);
   } else if (words[0] == "sorry" && words.size() >= 2) {
     view_.problem = Problem(words[1]);
   } else if (words[0] == "reply" && words.size() >= 2) {
     if (replies_.size() < 8) replies_.emplace_back(words[1]);
+  } else if (words[0] == "other" && words.size() >= 3) {
+    view_.opponent = Opponent{.id = Number(words[1]), .label = Printable(words[2])};
+  } else if (words[0] == "go" && words.size() >= 3) {
+    if (picking_ && Number(words[1]) == picking_) go_code_ = words[2];
+  } else if (words[0] == "gone" && words.size() >= 2) {
+    if (Number(words[1]) == picking_) picking_ = 0;
+  } else if (words[0] == "matches") {
+    view_.matches.clear();
+    for (size_t i = 1; i < lines.size() && i <= 50; ++i) {
+      const auto part = Split(lines[i], '\t');
+      if (part.size() < 3) continue;
+      auto session = FromLetters(part[2]);
+      if (Number(part[0]) && session) view_.matches.push_back({Number(part[0]), Printable(part[1]), std::move(*session)});
+    }
   } else if (words[0] == "friends") {
     view_.friends.clear();
     for (size_t i = 1; i < lines.size() && i <= 100; ++i) {
       const auto part = Split(lines[i], '\t');
-      if (part.size() < 5) continue;
+      if (part.size() < 4) continue;
       Friend one;
       one.id = Number(part[0]);
       one.label = Printable(part[1]);
@@ -96,113 +148,115 @@ void Meeting::Received(std::string_view text) {
                 : part[3] == "playing" ? Friend::Now::kPlaying
                 : part[3] == "other"   ? Friend::Now::kOtherVersion
                                        : Friend::Now::kAway;
-      if (one.kind == Friend::Kind::kFriend && one.now == Friend::Now::kOpen) one.code = part[4];
       view_.friends.push_back(std::move(one));
     }
   }
 }
 
-void Meeting::Add(std::string_view label) {
-  view_.problem.clear();
-  std::string clean(label.substr(0, 24));
-  std::erase_if(clean, [](char c) { return c < 32 || c > 126; });
-  if (clean.find('#') == clean.npos) {
-    view_.problem = "Put the number after the name as well, for example Dujean#0123.";
-    return;
+MeetingView Meeting::View() const {
+  MeetingView view = view_;
+  if (view.opponent) {
+    for (const Friend& one : view.friends) {
+      if (one.id != view.opponent->id) continue;
+      using F = Opponent::Friendship;
+      view.opponent->friendship = one.kind == Friend::Kind::kFriend  ? F::kFriend
+                                  : one.kind == Friend::Kind::kAsked ? F::kAsked
+                                                                     : F::kAsks;
+    }
   }
+  return view;
+}
+
+void Meeting::Add(std::string_view name) {
+  view_.problem.clear();
+  std::string clean(name.substr(0, 24));
+  std::erase_if(clean, [](char c) { return c < 32 || c > 126; });
   Say("add\t" + clean);
+}
+void Meeting::AddOpponent() {
+  view_.problem.clear();
+  if (view_.opponent) Say("befriend\t" + std::to_string(view_.opponent->id));
 }
 void Meeting::Accept(int id) { Say("accept\t" + std::to_string(id)); }
 void Meeting::Remove(int id) { Say("remove\t" + std::to_string(id)); }
 
-void Meeting::ShowMatch(const std::string& text) {
+void Meeting::Pick(int id, Clock::time_point now) {
+  view_.problem.clear();
+  view_.opponent.reset();
+  go_code_.clear();
+  picking_ = id;
+  since_ = now;
+  Say("pick\t" + std::to_string(id));
+}
+
+void Meeting::ShowMatch(const std::string& text, Clock::time_point now) {
   if (text == shown_ || view_.state != MeetingView::State::kOnline) return;
   // The server only knows "busy" of a match it was told about.
   if (text == "busy" && shown_ == "closed") return;
+  if (text.starts_with("open") && shown_.starts_with("open") && now - shown_at_ < kShowEvery) return;
   shown_ = text;
+  shown_at_ = now;
   Say(text);
 }
 
-const Friend* Meeting::Open(int id) const {
-  const auto it = std::ranges::find_if(view_.friends, [&](const Friend& one) { return one.id == id && !one.code.empty(); });
-  return it == view_.friends.end() ? nullptr : &*it;
-}
-
-Meeting::Wish Meeting::Step(Clock::time_point now, const LinkStatus& link, bool we_offer, bool they_offer) {
+Meeting::Wish Meeting::Step(Clock::time_point now, const LinkStatus& link, const Mine& mine) {
   using Kind = Wish::Kind;
   const bool off = link.state == LinkState::kOff || link.state == LinkState::kFailed;
   const bool connected = link.state == LinkState::kConnected;
-  if (we_offer || they_offer) offered_ = now;
+  const bool we_offer = !mine.session.empty();
+  if (we_offer || mine.joined) active_ = now;
+
+  if (picking_ && !go_code_.empty()) {
+    ours_ = Ours::kJoin;
+    since_ = active_ = now;
+    joining_ = std::exchange(picking_, 0);
+    sent_reply_.clear();
+    replies_.clear();
+    ShowMatch("closed", now);
+    return {Kind::kJoin, std::exchange(go_code_, {})};
+  }
+  if (picking_ && now - since_ > kGiveUpAsking) picking_ = 0;
 
   // The player pressed Host or Join in our menu, or Stop.
   if (ours_ == Ours::kNone && !off) {
-    ShowMatch("closed");
+    ShowMatch("closed", now);
     return {};
   }
-  if (off && ours_ != Ours::kNone && now - since_ > 1s) {
-    if (ours_ == Ours::kJoin) {
-      failed_code_ = joined_code_;
-      retry_ = now + kTryAgain;
-    }
-    ours_ = Ours::kNone;
+  if (off && ours_ != Ours::kNone && !picking_ && now - since_ > 1s) ours_ = Ours::kNone;
+  if (ours_ == Ours::kNone && !picking_) view_.opponent.reset();
+
+  // Ours goes first: whoever makes a match has left the one they had joined.
+  if (we_offer && ours_ != Ours::kHost && !picking_ && view_.state == MeetingView::State::kOnline) {
+    ours_ = Ours::kHost;
+    since_ = now;
+    replies_.clear();
+    view_.opponent.reset();
+    return {Kind::kHost, {}};
   }
 
   if (ours_ == Ours::kHost) {
-    if (link.state == LinkState::kHosting && !link.code.empty() && we_offer) {
-      ShowMatch("open\t" + link.code);
+    const std::string session = ToLetters(mine.session);
+    if (link.state == LinkState::kHosting && !link.code.empty() && we_offer && session.size() <= kLongestSession) {
+      ShowMatch("open\t" + link.code + (mine.friends_only ? "\tfriends\t" : "\tall\t") + session, now);
     } else {
-      ShowMatch(connected ? "busy" : "closed");
+      ShowMatch(connected ? "busy" : "closed", now);
     }
     if (!replies_.empty()) {
       const std::string code = std::exchange(replies_, {}).back();
       if (!connected) return {Kind::kReply, code};
     }
-    if (now - offered_ > (connected ? std::chrono::seconds(kKeepLinked) : std::chrono::seconds(kKeepHosting))) {
-      ours_ = Ours::kNone;
-      ShowMatch("closed");
-      return {Kind::kStop, {}};
-    }
-    if (connected) return {};
-    // Both made a match: nobody would find the other's. The one with the lower number keeps theirs.
-  } else {
-    replies_.clear();
-  }
-
-  if (ours_ == Ours::kJoin) {
-    ShowMatch("closed");
-    if (connected) return {};
-    if (!link.reply_code.empty() && link.reply_code != sent_reply_ && view_.state == MeetingView::State::kOnline) {
+  } else if (ours_ == Ours::kJoin) {
+    if (connected) since_ = now;  // from here on, how long we've been trying to get it back
+    if (!connected && !link.reply_code.empty() && link.reply_code != sent_reply_ && view_.state == MeetingView::State::kOnline) {
       sent_reply_ = link.reply_code;
       Say("reply\t" + std::to_string(joining_) + "\t" + link.reply_code);
     }
-    // Their match can look closed for a moment while we're lost to each other, so not at once.
-    const Friend* const one = Open(joining_);
-    const bool gone = view_.state == MeetingView::State::kOnline && now - since_ > 5s && (!one || one->code != joined_code_);
-    if (gone || now - since_ > kGiveUpJoining) {
-      failed_code_ = joined_code_;
-      retry_ = now + kTryAgain;
-      ours_ = Ours::kNone;
-      return {Kind::kStop, {}};
-    }
-    return {};
   }
-
-  if (view_.state == MeetingView::State::kOnline) {
-    for (const Friend& one : view_.friends) {
-      if (one.code.empty() || (one.code == failed_code_ && now < retry_) || (we_offer && one.id > id_)) continue;
-      ours_ = Ours::kJoin;
-      since_ = now;
-      joining_ = one.id;
-      joined_code_ = one.code;
-      sent_reply_.clear();
-      ShowMatch("closed");
-      return {Kind::kJoin, one.code};
-    }
-  }
-  if (we_offer && ours_ == Ours::kNone && view_.state == MeetingView::State::kOnline) {
-    ours_ = Ours::kHost;
-    since_ = now;
-    return {Kind::kHost, {}};
+  if (ours_ != Ours::kNone && !picking_ &&
+      (now - active_ > (ours_ == Ours::kJoin ? std::chrono::milliseconds(kKeepJoined) : std::chrono::milliseconds(kKeepIdle)) || (ours_ == Ours::kJoin && now - since_ > kGiveUpJoining))) {
+    ours_ = Ours::kNone;
+    ShowMatch("closed", now);
+    return {Kind::kStop, {}};
   }
   return {};
 }

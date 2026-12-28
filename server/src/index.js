@@ -1,14 +1,15 @@
-// The meeting place: introduces friends to each other, so that nobody has to send a join code. It carries no match; that goes
-// straight between the two PCs. What the messages mean: docs/online/meeting-place.md.
+// The meeting place: shows every player the open matches, and introduces the two PCs when somebody picks one. It carries no
+// match; that goes straight between them. What the messages mean: docs/online/meeting-place.md.
 //
 // Kept for good: each player's name, number, a hash of their key, and who their friends are. Join codes hold an internet
-// address, so they stay with the open connection only, go to friends only, and are never written to a log.
+// address, so they stay with the open connection only, go only to somebody who picks that match, and are never logged.
 import { DurableObject } from "cloudflare:workers";
 
-const kProtocol = "1";
+const kProtocol = "2";
 const kMostPlayers = 5000;
 const kMostFriends = 50;
 const kMostOnline = 500;
+const kMostShown = 50; // matches in a list
 const kMostMessages = 40; // from one connection in kPerSeconds
 const kPerSeconds = 10;
 
@@ -23,6 +24,9 @@ export default {
 const readName = (text) => (/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,14}$/.test(text ?? "") ? text.trimEnd() : null);
 // 32 letters and digits in groups of four, as src/online/join_code.cpp writes them.
 const isCode = (text) => /^[0-9A-Z-]{32,48}$/.test(text ?? "");
+// What the game shows of a match, packed by src/online/live_session.cpp. No address in it. It fits in what may be kept with a
+// connection.
+const isSession = (text) => /^[A-Za-z0-9_-]{8,1000}$/.test(text ?? "");
 
 async function hashOf(key) {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
@@ -50,7 +54,8 @@ export class MeetingPlace extends DurableObject {
     return new Response(null, { status: 101, webSocket: theirs });
   }
 
-  // What's known of a connection: id (0 until it said hello), version, code (of the match they made), busy (it's full).
+  // What's known of a connection: id (0 until it said hello), version; of the match they made: code, session, friends (only
+  // they may see it), busy (it's full); picked: whose match they're joining.
   who(ws) {
     return ws.deserializeAttachment() ?? { id: 0 };
   }
@@ -85,18 +90,21 @@ export class MeetingPlace extends DurableObject {
   }
 
   async webSocketMessage(ws, message) {
-    if (typeof message !== "string" || message.length > 400 || !this.allowed(ws)) return ws.close(1008, "too much");
+    if (typeof message !== "string" || message.length > 1400 || !this.allowed(ws)) return ws.close(1008, "too much");
     const [kind, ...words] = message.split("\t");
     if (kind === "hello") return this.hello(ws, words);
     const { id } = this.who(ws);
     if (!id) return ws.close(1008, "say hello first");
-    if (kind === "open" && isCode(words[0])) return this.setMatch(ws, words[0], false);
-    if (kind === "busy") return this.setMatch(ws, this.who(ws).code, true);
-    if (kind === "closed") return this.setMatch(ws, undefined, false);
+    if (kind === "open" && isCode(words[0]) && isSession(words[2]))
+      return this.setMatch(ws, { code: words[0], friends: words[1] === "friends", session: words[2], busy: false });
+    if (kind === "busy") return this.setMatch(ws, { busy: true });
+    if (kind === "closed") return this.setMatch(ws, { code: undefined, session: undefined, busy: false });
+    if (kind === "pick") return this.pick(ws, id, Number(words[0]));
+    if (kind === "befriend") return this.befriend(ws, id, Number(words[0]));
     if (kind === "add") return this.add(ws, id, words[0]);
     if (kind === "accept") return this.accept(id, Number(words[0]));
     if (kind === "remove") return this.remove(id, Number(words[0]));
-    if (kind === "reply" && isCode(words[1])) return this.reply(id, Number(words[0]), words[1]);
+    if (kind === "reply" && isCode(words[1])) return this.reply(ws, id, Number(words[0]), words[1]);
   }
 
   async hello(ws, [protocol, key, wanted, version]) {
@@ -131,6 +139,7 @@ export class MeetingPlace extends DurableObject {
     this.send(ws, "welcome", player.id, MeetingPlace.label(player));
     this.tell(player.id);
     this.tellFriendsOf(player.id);
+    this.showMatches([ws]);
   }
 
   freeTag(name) {
@@ -141,19 +150,82 @@ export class MeetingPlace extends DurableObject {
     return undefined;
   }
 
-  setMatch(ws, code, busy) {
+  setMatch(ws, change) {
+    const before = this.who(ws);
+    const who = { ...before, ...change };
+    ws.serializeAttachment(who);
+    const state = (one) => (one.busy ? "busy" : one.code ? "open" : "");
+    if (state(before) !== state(who)) this.tellFriendsOf(who.id);
+    // The code isn't part of the list, so a new one alone changes nothing there.
+    if (state(before) !== state(who) || (state(who) === "open" && (before.session !== who.session || before.friends !== who.friends)))
+      this.showMatches();
+  }
+
+  areFriends(one, other) {
+    return Boolean(
+      this.sql
+        .exec("SELECT 1 FROM friends WHERE agreed = 1 AND ((asker = ?1 AND asked = ?2) OR (asker = ?2 AND asked = ?1))", one, other)
+        .toArray().length,
+    );
+  }
+
+  // "matches", then a line for each open one that this player may join. The whole list each time.
+  showMatches(to) {
+    const all = this.ctx.getWebSockets().map((ws) => ({ ws, ...this.who(ws) })).filter((one) => one.id);
+    const open = all.filter((one) => one.code && !one.busy).map((one) => ({ ...one, player: this.player(one.id) }));
+    for (const ws of to ?? all.map((one) => one.ws)) {
+      const me = this.who(ws);
+      const lines = open
+        .filter((one) => one.id !== me.id && one.version === me.version && (!one.friends || this.areFriends(one.id, me.id)))
+        .slice(0, kMostShown)
+        .map((one) => [one.id, MeetingPlace.label(one.player), one.session].join("\t"));
+      this.send(ws, ["matches", ...lines].join("\n"));
+    }
+  }
+
+  // They want to join that match: only now do they get its code. Each learns who the other is.
+  pick(ws, id, other) {
+    const me = this.who(ws);
+    const host = this.connectionOf(other);
+    const match = host && other !== id ? this.who(host) : undefined;
+    if (!match?.code || match.busy || match.version !== me.version || (match.friends && !this.areFriends(id, other)))
+      return this.send(ws, "gone", other);
+    ws.serializeAttachment({ ...me, picked: other });
+    host.serializeAttachment({ ...match, guest: id });
+    this.send(host, "other", id, MeetingPlace.label(this.player(id)));
+    this.send(ws, "other", other, MeetingPlace.label(this.player(other)));
+    this.send(ws, "go", other, match.code);
+  }
+
+  // Asks the player they're in a match with.
+  befriend(ws, id, other) {
     const who = this.who(ws);
-    if (who.code === code && Boolean(who.busy) === busy) return;
-    ws.serializeAttachment({ ...who, code, busy });
-    this.tellFriendsOf(who.id);
+    if (other === who.picked || other === who.guest) this.ask(ws, id, other);
+  }
+
+  // "Name#0123", or just "Name" when that's clear.
+  find(id, text) {
+    const parts = /^(.{1,15}?)(?:#([0-9]{1,4}))?$/.exec((text ?? "").trim());
+    if (!parts) return "nobody";
+    const found = this.sql
+      .exec("SELECT id, tag FROM players WHERE name = ? COLLATE NOCASE", parts[1].trimEnd())
+      .toArray()
+      .filter((one) => parts[2] === undefined || one.tag === Number(parts[2]));
+    const others = found.filter((one) => one.id !== id);
+    if (!others.length) return found.length ? "yourself" : "nobody";
+    if (others.length === 1) return others[0].id;
+    const here = others.filter((one) => this.connectionOf(one.id));
+    return here.length === 1 ? here[0].id : "many";
   }
 
   add(ws, id, text) {
-    const parts = /^(.{1,15})#([0-9]{1,4})$/.exec((text ?? "").trim());
-    const other =
-      parts && this.sql.exec("SELECT id FROM players WHERE name = ? COLLATE NOCASE AND tag = ?", parts[1].trimEnd(), Number(parts[2])).toArray()[0];
-    if (!other) return this.send(ws, "sorry", "nobody");
-    if (other.id === id) return this.send(ws, "sorry", "yourself");
+    const other = this.find(id, text);
+    if (typeof other === "string") return this.send(ws, "sorry", other);
+    this.ask(ws, id, other);
+  }
+
+  ask(ws, id, otherId) {
+    const other = { id: otherId };
     if (this.sql.exec("SELECT 1 FROM friends WHERE asker = ? AND asked = ?", id, other.id).toArray().length) return this.tell(id);
     // They asked first: that makes it two who want it.
     if (this.sql.exec("SELECT 1 FROM friends WHERE asker = ? AND asked = ?", other.id, id).toArray().length) return this.accept(id, other.id);
@@ -170,21 +242,26 @@ export class MeetingPlace extends DurableObject {
     this.sql.exec("UPDATE friends SET agreed = 1 WHERE asker = ? AND asked = ?", other, id);
     this.tell(id);
     this.tell(other);
+    this.friendsChanged(id, other);
+  }
+
+  // Matches for friends only come and go with that.
+  friendsChanged(...ids) {
+    const both = ids.map((one) => this.connectionOf(one)).filter(Boolean);
+    if (both.some((ws) => this.who(ws).friends)) this.showMatches(both);
   }
 
   remove(id, other) {
     this.sql.exec("DELETE FROM friends WHERE (asker = ? AND asked = ?) OR (asker = ? AND asked = ?)", id, other, other, id);
     this.tell(id);
     this.tell(other);
+    this.friendsChanged(id, other);
   }
 
   // From the one who joins to the one who made the match, when the two PCs can't reach each other at once.
-  reply(id, other, code) {
-    const agreed = this.sql
-      .exec("SELECT 1 FROM friends WHERE agreed = 1 AND ((asker = ? AND asked = ?) OR (asker = ? AND asked = ?))", id, other, other, id)
-      .toArray().length;
-    const ws = agreed && this.connectionOf(other);
-    if (ws && this.who(ws).code) this.send(ws, "reply", code);
+  reply(from, id, other, code) {
+    const ws = this.who(from).picked === other && this.connectionOf(other);
+    if (ws && this.who(ws).code && this.who(ws).guest === id) this.send(ws, "reply", code);
   }
 
   friendsOf(id) {
@@ -209,7 +286,7 @@ export class MeetingPlace extends DurableObject {
       const who = connection ? this.who(connection) : undefined;
       let now = "away";
       if (who) now = who.version !== version ? "other" : who.busy ? "playing" : who.code ? "open" : "here";
-      return [friend.id, MeetingPlace.label(friend), state, now, now === "open" ? who.code : ""].join("\t");
+      return [friend.id, MeetingPlace.label(friend), state, now].join("\t");
     });
     this.send(ws, ["friends", ...lines].join("\n"));
   }
@@ -219,9 +296,10 @@ export class MeetingPlace extends DurableObject {
   }
 
   gone(ws) {
-    const { id } = this.who(ws);
+    const { id, code } = this.who(ws);
     ws.serializeAttachment({ id: 0 });
     if (id) this.tellFriendsOf(id);
+    if (code) this.showMatches();
   }
   async webSocketClose(ws, code) {
     this.gone(ws);

@@ -69,10 +69,12 @@ void Draw(ImDrawList& list, const ImVec2& window, const View& view, const Fonts&
     if (!view.in_lobby || window.x < 1 || window.y < 1) return;
     Canvas canvas(list, window, fonts);
     if (view.menu) return DrawMenu(canvas, view);
+    float x = 172;
     if (view.hint) {
         const std::string text = view.can_open ? "DIP SWITCHES" : "DIP SWITCHES (press A first, so you're not ready)";
-        canvas.Button(172, 540, "RT", view.can_open ? kGrey : IM_COL32(90, 90, 90, 255), text, view.can_open ? kText : kDim);
+        x = canvas.Button(x, 540, "RT", view.can_open ? kGrey : IM_COL32(90, 90, 90, 255), text, view.can_open ? kText : kDim);
     }
+    if (!view.add_friend.empty()) canvas.Button(x, 540, "LT", kGrey, view.add_friend);
     if (!view.notice.empty()) canvas.Text(640, 150, 20, kChanged, view.notice, 0.5f);
 }
 

@@ -6,6 +6,7 @@
 #include <iterator>
 #include <mutex>
 #include <random>
+#include <span>
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -18,15 +19,23 @@
 #include "router.h"
 
 REXCVAR_DEFINE_STRING(online_server, "https://sf3-online.syxofficial.workers.dev", "Online",
-                      "Address of the server that finds your friends; empty = play with codes only");
-REXCVAR_DEFINE_BOOL(online_friends, true, "Online", "Go online by itself, so that friends find each other's matches without codes");
+                      "Address of the server that shows the open matches; empty = play with codes only");
+REXCVAR_DEFINE_BOOL(online_friends, true, "Online", "Go online by itself, so that players find each other's matches without codes");
+REXCVAR_DEFINE_BOOL(online_friends_only, false, "Online", "Only friends can find our matches");
 
 namespace sf3tsoereborn::online {
 
 namespace {
 
 std::mutex g_mutex;
-bool g_offering = false;  // the game has a match open
+std::string g_offered;    // the game's open match, packed; empty = none
+bool g_joined = false;    // the game is in, or going to, another player's match
+struct Picked {
+  uint64_t identity = 0;  // the player whose match the game is joining
+  std::chrono::steady_clock::time_point since{};
+  bool reached = false;
+};
+Picked g_picked;
 bool g_by_itself = false;  // the link was started for a friend's or our open match, not by the player
 
 std::mutex g_meeting_mutex;  // before g_mutex when both are needed
@@ -143,12 +152,12 @@ void Act(const Meeting::Wish& wish) {
   switch (wish.kind) {
     case Kind::kNothing: return;
     case Kind::kHost:
-      REXLOG_INFO("[online] our match is open: letting friends in");
+      REXLOG_INFO("[online] our match is open: getting ready for whoever joins");
       g_by_itself = true;
       TheLink().Host(std::move(options));
       return;
     case Kind::kJoin:
-      REXLOG_INFO("[online] a friend has a match open: connecting to them");
+      REXLOG_INFO("[online] connecting to the player whose match was picked");
       g_by_itself = true;
       TheLink().Join(wish.code, std::move(options));
       return;
@@ -190,9 +199,8 @@ void KeepMeeting() {
   options.look = [] {
     MeetingOptions::Now now;
     now.link = OnlineStatus();
-    now.they_offer = FriendSession().has_value();
     const std::lock_guard guard(g_mutex);
-    now.we_offer = g_offering;
+    now.mine = {g_offered, g_joined, REXCVAR_GET(online_friends_only)};
     return now;
   };
   options.act = &Act;
@@ -211,9 +219,17 @@ MeetingView Friends() {
   const std::lock_guard lock(g_meeting_mutex);
   return g_meeting ? g_meeting->View() : MeetingView{};
 }
-void AddFriend(std::string_view label) {
+void AddFriend(std::string_view name) {
   const std::lock_guard lock(g_meeting_mutex);
-  if (g_meeting) g_meeting->Add(label);
+  if (g_meeting) g_meeting->Add(name);
+}
+std::optional<Opponent> CurrentOpponent() {
+  if (OnlineStatus().state != LinkStatus::State::kConnected) return std::nullopt;
+  return Friends().opponent;
+}
+void AddOpponent() {
+  const std::lock_guard lock(g_meeting_mutex);
+  if (g_meeting) g_meeting->AddOpponent();
 }
 void AcceptFriend(int id) {
   const std::lock_guard lock(g_meeting_mutex);
@@ -232,6 +248,10 @@ uint64_t ThisIdentity() {
 std::optional<uint32_t> IpOf(uint64_t identity) {
   if (identity == ThisIdentity()) return PlaceIp(ThisPlayer());
   if (OnlineStatus().peer == identity) return PlaceIp(LinkPlace(ThisPlayer()));
+  {
+    const std::lock_guard lock(g_mutex);
+    if (g_picked.identity == identity) return PlaceIp(LinkPlace(ThisPlayer()));
+  }
   if (SeveralCopies()) {
     for (int copy = 1; copy <= kMaxCopies; ++copy) {
       if (identity == CopyIdentity(copy)) return PlaceIp(copy);
@@ -245,7 +265,9 @@ std::optional<uint64_t> IdentityAt(uint32_t ip) {
   if (ip == 0x7F000001 || place == ThisPlayer()) return ThisIdentity();
   if (!place) return std::nullopt;
   if (place == LinkPlace(ThisPlayer())) {
-    const uint64_t peer = OnlineStatus().peer;
+    uint64_t peer = OnlineStatus().peer;
+    const std::lock_guard lock(g_mutex);
+    if (!peer) peer = g_picked.identity;
     return peer ? std::optional(peer) : std::nullopt;
   }
   if (SeveralCopies() && *place <= kMaxCopies) return CopyIdentity(*place);
@@ -254,8 +276,64 @@ std::optional<uint64_t> IdentityAt(uint32_t ip) {
 
 void OfferSession(const std::optional<HostedSession>& session) {
   const std::lock_guard lock(g_mutex);
-  g_offering = session.has_value();
-  TheLink().SetSession(session ? PackSession(*session) : std::string());
+  g_offered = session ? PackSession(*session) : std::string();
+  if (session) g_picked = {};
+  TheLink().SetSession(g_offered);
+}
+
+std::vector<HostedSession> OpenSessions() {
+  std::vector<HostedSession> sessions;
+  const uint64_t peer = OnlineStatus().peer;
+  for (const OpenMatch& match : Friends().matches) {
+    auto session = UnpackSession(match.session);
+    const auto identity = session ? IdentityFromAddress(std::span(session->info).subspan(8)) : std::nullopt;
+    if (identity && *identity != peer && *identity != ThisIdentity()) sessions.push_back(std::move(*session));
+  }
+  return sessions;
+}
+
+void PickSession(const SessionInfo& info) {
+  const auto identity = IdentityFromAddress(std::span(info).subspan(8));
+  if (!identity || OnlineStatus().peer == *identity) return;  // the link to them is there already
+  const std::lock_guard lock(g_meeting_mutex);
+  if (!g_meeting) return;
+  for (const OpenMatch& match : g_meeting->View().matches) {
+    const auto session = UnpackSession(match.session);
+    if (!session || session->info != info) continue;
+    REXLOG_INFO("[online] joining the match of {}", match.label);
+    {
+      const std::lock_guard guard(g_mutex);
+      g_picked = {*identity, std::chrono::steady_clock::now(), false};
+    }
+    g_meeting->Pick(match.id);
+    return;
+  }
+  REXLOG_WARN("[online] that match is gone");
+}
+
+void SetJoined(bool joined) {
+  const std::lock_guard lock(g_mutex);
+  g_joined = joined;
+  if (!joined) g_picked = {};
+}
+
+Reach ReachOf(uint32_t ip) {
+  const LinkStatus link = OnlineStatus();
+  Picked picked;
+  {
+    const std::lock_guard lock(g_mutex);
+    if (ip != PlaceIp(LinkPlace(ThisPlayer())) || !g_picked.identity || g_picked.reached) return Reach::kReady;
+    if (link.state == LinkStatus::State::kConnected && link.peer == g_picked.identity) {
+      g_picked.reached = true;
+      REXLOG_INFO("[online] connected after {} ms",
+                  std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_picked.since).count());
+      return Reach::kReady;
+    }
+    picked = g_picked;
+  }
+  const std::lock_guard lock(g_meeting_mutex);
+  const bool may_come = g_meeting && g_meeting->Reaching() && std::chrono::steady_clock::now() - picked.since < std::chrono::seconds(15);
+  return may_come ? Reach::kWaiting : Reach::kNever;
 }
 
 bool SessionArrived() {

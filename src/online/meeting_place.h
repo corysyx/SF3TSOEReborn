@@ -21,10 +21,9 @@ struct MeetingOptions {
   std::string key;   // 64 hex digits, this player's own; the server knows them by it
   std::string name;
   uint32_t version = 0;
-  // What the link is doing, and whether the game has a match open: ours, the friend's.
   struct Now {
     LinkStatus link;
-    bool we_offer = false, they_offer = false;
+    Meeting::Mine mine;
   };
   std::function<Now()> look;
   std::function<void(const Meeting::Wish&)> act;
@@ -38,7 +37,10 @@ class MeetingPlace {
   ~MeetingPlace();
 
   MeetingView View() const;
-  void Add(std::string_view label);
+  void Add(std::string_view name);
+  void AddOpponent();
+  void Pick(int id);
+  bool Reaching() const;
   void Accept(int id);
   void Remove(int id);
 

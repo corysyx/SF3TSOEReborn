@@ -307,3 +307,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   `N colours changed by the other player` as the fight loads, on both PCs.
 - 2026-12-28 (Track A): **the life and S.A. bar colours are Track B's**, at the user's wish: Track B found the picture they're in
   (see [colours.md](../colours.md)). Track A leaves them alone. Note here when you start and when it's in `online`.
+- 2026-12-28 (Track A): **matches are open to everybody now**, no friends or codes needed; the user asked for it. The first version
+  (friends only) worked between the two homes at 01:50, colours of both players too. Now the game's search lists all open matches and
+  connects on joining. Friends by name alone, or LT in the lobby. See [meeting-place.md](meeting-place.md). Old builds can't use the
+  server any more: both run Setup.bat. `kOnlineVersion` stays 7. **To check in the real game:** joining from the search, and LT.

@@ -1,6 +1,6 @@
-// Finding friends without codes. A small server (server/, docs/online/meeting-place.md) knows who is online and passes our
-// join codes between friends, so the link (link.h) is there before the game's own search looks for a match. The game's own
-// menus do the rest: Player Match, create or search.
+// Finding matches without codes. A small server (server/, docs/online/meeting-place.md) shows every player the open matches,
+// for the game's own search to list. When the player picks one, it passes the join codes between the two PCs, and the link
+// (link.h) connects them. It knows who is friends with whom too.
 //
 // This part decides; meeting_place.cpp talks to the server. Standard library only.
 #pragma once
@@ -21,7 +21,19 @@ struct Friend {
   enum class Now { kAway, kHere, kOpen, kPlaying, kOtherVersion } now = Now::kAway;
   int id = 0;
   std::string label;  // "Dujean#0123"
-  std::string code;   // kOpen: how to reach their match
+};
+
+struct OpenMatch {
+  int id = 0;           // the player who made it
+  std::string label;
+  std::string session;  // packed, as PackSession gives it
+};
+
+// The player at the other end of the link.
+struct Opponent {
+  enum class Friendship { kNone, kAsked, kAsks, kFriend } friendship = Friendship::kNone;
+  int id = 0;
+  std::string label;
 };
 
 struct MeetingView {
@@ -29,7 +41,12 @@ struct MeetingView {
   std::string label;    // ours, once online
   std::string problem;  // about the last thing asked for, or why we can't be online; in plain words
   std::vector<Friend> friends;
+  std::vector<OpenMatch> matches;  // to join; not ours
+  std::optional<Opponent> opponent;
 };
+
+// "Dujean#0123" without the number.
+std::string_view NameOnly(std::string_view label);
 
 class Meeting {
  public:
@@ -43,37 +60,49 @@ class Meeting {
   // What to send, in order.
   std::vector<std::string> TakeOutgoing();
 
-  // From the menu.
-  void Add(std::string_view label);
+  // From the menu and the lobby.
+  void Add(std::string_view name);
+  void AddOpponent();
   void Accept(int id);
   void Remove(int id);
-  MeetingView View() const { return view_; }
+  // The game is joining this match.
+  void Pick(int id, Clock::time_point now);
+  // On the way to the one last picked: it may still come.
+  bool Reaching() const { return picking_ || ours_ == Ours::kJoin; }
+  MeetingView View() const;
 
-  // Many times a second. `we_offer`: the game has a match open for others; `they_offer`: the one we're linked to has. Says what
-  // the link should do now. A link the player started with a code is left alone.
+  // What the game is doing now.
+  struct Mine {
+    std::string session;  // our open match, packed; empty = none
+    bool joined = false;  // in, or going to, another player's match
+    bool friends_only = false;
+  };
+  // Many times a second. Says what the link should do now. A link the player started with a code is left alone, until they
+  // pick another match.
   struct Wish {
     enum class Kind { kNothing, kHost, kJoin, kReply, kStop } kind = Kind::kNothing;
     std::string code;  // kJoin, kReply
   };
-  Wish Step(Clock::time_point now, const LinkStatus& link, bool we_offer, bool they_offer);
+  Wish Step(Clock::time_point now, const LinkStatus& link, const Mine& mine);
 
  private:
   void Say(std::string text) { outgoing_.push_back(std::move(text)); }
-  void ShowMatch(const std::string& text);
-  const Friend* Open(int id) const;
+  void ShowMatch(const std::string& text, Clock::time_point now);
 
   MeetingView view_;
-  int id_ = 0;
   std::vector<std::string> outgoing_;
-  std::string shown_ = "closed";   // what the server was last told of our match
+  std::string shown_ = "closed";  // what the server was last told of our match
+  Clock::time_point shown_at_{};
   std::vector<std::string> replies_;
 
   enum class Ours { kNone, kHost, kJoin } ours_ = Ours::kNone;  // the link we started
-  Clock::time_point since_{}, offered_{};
-  int joining_ = 0;            // the friend's id
-  std::string joined_code_, sent_reply_;
-  std::string failed_code_;    // didn't work; not again before retry_
-  Clock::time_point retry_{};
+  Clock::time_point since_{}, active_{};
+  int picking_ = 0, joining_ = 0;  // the player whose match it is
+  std::string go_code_, sent_reply_;
 };
+
+// Letters, digits, - and _ for any bytes, and back; nothing when it isn't that.
+std::string ToLetters(std::string_view bytes);
+std::optional<std::string> FromLetters(std::string_view letters);
 
 }  // namespace sf3tsoereborn::online

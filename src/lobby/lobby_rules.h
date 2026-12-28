@@ -22,6 +22,7 @@ struct View {
     bool can_open = false;  // else the host has to stop being ready first
     std::optional<SwitchMenu> menu;
     bool sending = false;  // closed by the host, waiting for the friend's PC
+    std::string add_friend;  // what LT does with the other player, if anything
     std::string notice;    // a line to show for a moment
     Words words;           // only with `menu`
 };

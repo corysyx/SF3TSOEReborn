@@ -22,13 +22,16 @@ std::optional<std::string> EnterOnlineReply(std::string_view code);  // the same
 void StopOnline(std::chrono::milliseconds wait = std::chrono::milliseconds(0));
 LinkStatus OnlineStatus();
 
-// Friends without codes (meeting.h). Goes online by itself; call often. Does nothing without a server's address, with several
+// Matches without codes (meeting.h). Goes online by itself; call often. Does nothing without a server's address, with several
 // copies on one PC, or with the setting online_friends off.
 void KeepMeeting();
 void EndMeeting();
 bool FriendsPossible();  // there is a server to find them with
 MeetingView Friends();
-void AddFriend(std::string_view label);
+void AddFriend(std::string_view name);
+// Who we're connected to, once the server has said, and asking them to be friends.
+std::optional<Opponent> CurrentOpponent();
+void AddOpponent();
 void AcceptFriend(int id);
 void RemoveFriend(int id);
 
@@ -37,7 +40,16 @@ uint64_t ThisIdentity();
 // Where the game finds a player on this PC: this copy, the friend through the link, or another copy in a test.
 std::optional<uint32_t> IpOf(uint64_t identity);
 std::optional<uint64_t> IdentityAt(uint32_t ip);
-// Our open session for the friend to find; nothing = closed.
+// Everybody's open sessions, as the server last showed them. Not the one of a player we're linked to.
+std::vector<HostedSession> OpenSessions();
+// The game is joining this session: connects to whoever made it, in the background.
+void PickSession(const SessionInfo& info);
+// The game has joined a session, or has left it.
+void SetJoined(bool joined);
+// Whether the game can talk to the player at this address now. kWaiting: soon, it should go on trying.
+enum class Reach { kWaiting, kReady, kNever };
+Reach ReachOf(uint32_t ip);
+// Our open session for others to find; nothing = closed.
 void OfferSession(const std::optional<HostedSession>& session);
 // The friend's PC has it, as last given.
 bool SessionArrived();

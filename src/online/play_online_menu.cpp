@@ -1,5 +1,6 @@
 #include "play_online_menu.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <optional>
@@ -65,12 +66,18 @@ const char* What(const Friend& one) {
   return "";
 }
 
-void DrawFriend(const Friend& one) {
+// The number only where two would look the same.
+std::string Shown(const std::string& label, const std::vector<Friend>& all) {
+  const auto same = [&](const Friend& one) { return NameOnly(one.label) == NameOnly(label); };
+  return std::ranges::count_if(all, same) > 1 ? label : std::string(NameOnly(label));
+}
+
+void DrawFriend(const Friend& one, const std::string& name) {
   ImGui::PushID(one.id);
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
   ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted(one.label.c_str());
+  ImGui::TextUnformatted(name.c_str());
   ImGui::TableNextColumn();
   ImGui::AlignTextToFramePadding();
   const bool there = one.kind == Friend::Kind::kFriend && one.now != Friend::Now::kAway && one.now != Friend::Now::kOtherVersion;
@@ -87,7 +94,7 @@ void DrawFriend(const Friend& one) {
   } else {
     if (ImGui::Button("Remove")) ImGui::OpenPopup("remove");
     if (ImGui::BeginPopup("remove")) {
-      ImGui::Text("Remove %s?", one.label.c_str());
+      ImGui::Text("Remove %s?", name.c_str());
       if (ImGui::Button("Yes, remove")) {
         RemoveFriend(one.id);
         ImGui::CloseCurrentPopup();
@@ -109,32 +116,34 @@ void DrawFriends() {
     if (!view.problem.empty()) Coloured(kBad, view.problem.c_str());
     return;
   }
-  ImGui::AlignTextToFramePadding();
-  Coloured(kGood, ("Online as " + view.label).c_str());
-  ImGui::SameLine();
-  if (ImGui::Button("Copy##me")) ImGui::SetClipboardText(view.label.c_str());
+  Coloured(kGood, ("Online as " + std::string(NameOnly(view.label))).c_str());
+  if (view.matches.empty()) {
+    ImGui::TextUnformatted("No open matches right now. Create a Player Match and others can join you.");
+  } else {
+    std::string who;
+    for (size_t i = 0; i < view.matches.size() && i < 6; ++i) who += (i ? ", " : "") + std::string(NameOnly(view.matches[i].label));
+    if (view.matches.size() > 6) who += " and more";
+    ImGui::TextUnformatted(("Open matches: " + who + ". Search in Player Match or Ranked Match to join.").c_str());
+  }
+  ImGui::TextDisabled("Whoever you play can see your internet address, because the two PCs connect straight to each other.");
 
-  if (view.friends.empty()) {
-    ImGui::TextUnformatted("Tell your friend your name with its number, or add theirs here. You only do this once.");
-  } else if (ImGui::BeginTable("friends", 3, ImGuiTableFlags_RowBg)) {
+  ImGui::SeparatorText("Friends");
+  if (const auto other = CurrentOpponent(); other && other->friendship == Opponent::Friendship::kNone) {
+    if (ImGui::Button(("Add " + std::string(NameOnly(other->label)) + ", who you're playing").c_str())) AddOpponent();
+  }
+  if (!view.friends.empty() && ImGui::BeginTable("friends", 3, ImGuiTableFlags_RowBg)) {
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 11.0f * size);
     ImGui::TableSetupColumn("what");
     ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed);
-    for (const Friend& one : view.friends) DrawFriend(one);
+    for (const Friend& one : view.friends) DrawFriend(one, Shown(one.label, view.friends));
     ImGui::EndTable();
   }
 
   ImGui::SetNextItemWidth(14.0f * size);
-  const bool enter = ImGui::InputTextWithHint("##friend", "Name#0123", name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue);
-  ImGui::SameLine();
-  if (ImGui::Button("Paste##friend")) {
-    const char* clipboard = ImGui::GetClipboardText();
-    std::snprintf(name.data(), name.size(), "%s", clipboard ? clipboard : "");
-  }
+  const bool enter = ImGui::InputTextWithHint("##friend", "their name", name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::SameLine();
   if ((ImGui::Button("Add friend") || enter) && name[0]) AddFriend(name.data());
   if (!view.problem.empty()) Coloured(kBad, view.problem.c_str());
-  ImGui::TextDisabled("To play: one creates a Player Match, the other searches. Friends' games see your internet address.");
 }
 
 void DrawCodes() {
@@ -188,9 +197,9 @@ void DrawCodes() {
 }  // namespace
 
 void DrawPlayOnline() {
-  ImGui::SeparatorText("Friends");
+  ImGui::SeparatorText("Online play");
   if (!Enabled()) {
-    ImGui::TextDisabled("To play a friend online, start the game with Online.bat.");
+    ImGui::TextDisabled("To play online, start the game with Online.bat.");
     return;
   }
   ImGui::PushTextWrapPos(0.0f);
@@ -199,8 +208,8 @@ void DrawPlayOnline() {
   } else {
     const LinkStatus status = OnlineStatus();
     if (status.state == State::kConnected) {
-      Coloured(kGood, status.ping_ms >= 0 ? ("Connected to your friend. Ping: " + std::to_string(status.ping_ms) + " ms").c_str()
-                                          : "Connected to your friend.");
+      Coloured(kGood, status.ping_ms >= 0 ? ("Connected to the other player. Ping: " + std::to_string(status.ping_ms) + " ms").c_str()
+                                          : "Connected to the other player.");
     }
     DrawFriends();
     if (ImGui::CollapsingHeader("Play with a code instead")) DrawCodes();

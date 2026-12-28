@@ -98,6 +98,8 @@ class Sessions {
     Write64(base, request.nonce, Random64());
     hosted_ = std::move(session);
     chosen_ = chosen;
+    joined_.reset();
+    SetJoined(false);
     rules::SetOnlineRules(std::nullopt);
     UseChosenRules();
     Publish();
@@ -106,7 +108,7 @@ class Sessions {
   // Takes on the rules of the session the game is joining.
   void Join(const SessionInfo& info) {
     const auto same = [&](const HostedSession& session) { return session.info == info; };
-    std::vector<HostedSession> known = List();  // the host may have changed something since the search
+    std::vector<HostedSession> known = Browse();  // the host may have changed something since the search
     auto session = std::find_if(known.begin(), known.end(), same);
     {
       const std::lock_guard lock(mutex_);
@@ -117,6 +119,8 @@ class Sessions {
       }
       joined_rules_ = session == known.end() ? std::string() : session->rules;
     }
+    SetJoined(true);
+    PickSession(info);
     if (session == known.end()) {
       REXLOG_WARN("[rules] joining a match that no search found; using the arcade rules");
       rules::SetOnlineRules(std::nullopt);
@@ -171,6 +175,7 @@ class Sessions {
   void Close() {
     const std::lock_guard lock(mutex_);
     joined_.reset();
+    SetJoined(false);
     if (!hosted_) return;
     hosted_.reset();
     OfferSession(std::nullopt);
@@ -181,7 +186,16 @@ class Sessions {
     const std::lock_guard lock(mutex_);
     if (hosted_ && SeveralCopies()) Folder().Tick();
   }
-  // The friend's session while connected to one; else, in a test, those of the other copies.
+  // For a search: that of the player we're linked to, and everybody's open ones.
+  std::vector<HostedSession> Browse() {
+    std::vector<HostedSession> sessions = List();
+    for (HostedSession& session : OpenSessions()) {
+      const auto same = [&](const HostedSession& one) { return one.info == session.info; };
+      if (std::ranges::none_of(sessions, same)) sessions.push_back(std::move(session));
+    }
+    return sessions;
+  }
+  // The other player's session while linked to one; else, in a test, those of the other copies.
   std::vector<HostedSession> List() {
     if (auto session = FriendSession()) return {std::move(*session)};
     if (!SeveralCopies() || OnlineStatus().state == LinkStatus::State::kConnected) return {};
@@ -235,7 +249,7 @@ void Search(std::span<const uint8_t> message, uint8_t* base) {
   if (!results || size < 8 || size > 0x100000) return;
   std::map<uint32_t, uint32_t> wanted;
   if (context_address && contexts <= 64) wanted = ReadContexts(At(base, context_address, contexts * 8), contexts);
-  std::vector<HostedSession> found = TheSessions().List();
+  std::vector<HostedSession> found = TheSessions().Browse();
   const size_t open = found.size();
   std::erase_if(found, [&](const HostedSession& session) {
     return !Matches(session, wanted) || !rules::FromText(session.rules);
@@ -416,7 +430,9 @@ void QosLookup(PPCFunc*, PPCContext& ctx, uint8_t* base) {
   }
   const auto bytes = At(base, block, size);
   std::fill(bytes.begin(), bytes.end(), uint8_t{0});
-  const auto ping = uint16_t(std::clamp(OnlineStatus().ping_ms, 1, 999));
+  // Before we're connected to a host nobody knows; 50 is a guess in the middle. The lobby shows the real one.
+  const int measured = OnlineStatus().ping_ms;
+  const auto ping = uint16_t(measured < 0 ? 50 : std::clamp(measured, 1, 999));
   Store32(bytes, 0, count);  // the second word, how many are still being checked, stays 0
   for (uint32_t i = 0; i < count; ++i) {
     const auto entry = bytes.subspan(8 + 24 * i, 24);
@@ -434,7 +450,11 @@ void QosLookup(PPCFunc*, PPCContext& ctx, uint8_t* base) {
 
 void Succeed(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 0; }
 
-void ConnectStatus(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 2; }  // XNET_CONNECT_STATUS_CONNECTED
+// (caller, IN_ADDR). While it's "pending" the game keeps knocking without counting its tries (0x826AA010).
+void ConnectStatus(PPCFunc*, PPCContext& ctx, uint8_t*) {
+  const Reach reach = ReachOf(ctx.r4.u32);
+  ctx.r3.u64 = reach == Reach::kWaiting ? 1 : reach == Reach::kReady ? 2 : 3;  // XNET_CONNECT_STATUS_PENDING, CONNECTED, LOST
+}
 
 void TickSessions() {
   TheSessions().Tick();

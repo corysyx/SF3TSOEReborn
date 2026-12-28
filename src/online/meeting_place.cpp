@@ -9,7 +9,7 @@ namespace sf3tsoereborn::online {
 namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
-constexpr auto kStep = 100ms;
+constexpr auto kStep = 50ms;
 constexpr auto kPingEvery = 40s, kDeadAfter = 100s;
 constexpr auto kFirstWait = 2000ms, kLongestWait = 60000ms;
 }  // namespace
@@ -39,9 +39,21 @@ MeetingView MeetingPlace::View() const {
   const std::lock_guard lock(shared_->mutex);
   return shared_->meeting.View();
 }
-void MeetingPlace::Add(std::string_view label) {
+void MeetingPlace::Add(std::string_view name) {
   const std::lock_guard lock(shared_->mutex);
-  shared_->meeting.Add(label);
+  shared_->meeting.Add(name);
+}
+void MeetingPlace::AddOpponent() {
+  const std::lock_guard lock(shared_->mutex);
+  shared_->meeting.AddOpponent();
+}
+void MeetingPlace::Pick(int id) {
+  const std::lock_guard lock(shared_->mutex);
+  shared_->meeting.Pick(id, Clock::now());
+}
+bool MeetingPlace::Reaching() const {
+  const std::lock_guard lock(shared_->mutex);
+  return shared_->meeting.Reaching();
 }
 void MeetingPlace::Accept(int id) {
   const std::lock_guard lock(shared_->mutex);
@@ -120,7 +132,7 @@ void MeetingPlace::Shared::Work() {
     std::shared_ptr<MeetingSocket> now_open;
     {
       const std::lock_guard lock(mutex);
-      wish = meeting.Step(now, what.link, what.we_offer, what.they_offer);
+      wish = meeting.Step(now, what.link, what.mine);
       now_open = socket;
       const bool online = meeting.View().state == MeetingView::State::kOnline;
       if (now_open) outgoing = meeting.TakeOutgoing();
