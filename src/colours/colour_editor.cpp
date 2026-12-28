@@ -41,10 +41,10 @@ int Brightness(Colour colour)
 
 std::vector<Part> FindParts(const Palette& palette, int fighter)
 {
-    // Ryu's, Ken's, Sean's and Akuma's suits have the same shades several times over; one part is easier. By number: fighters.h.
+    // Ryu's, Ken's, Sean's and Akuma's suits have the same shades twice each for the top and the trousers. By number: fighters.h.
     if (fighter == 2 || fighter == 11 || fighter == 12)
-        return {{1, 1}, {2, 31}, {32, 33}, {34, 47}, {48, 51}, {52, 53}, {54, 63}};
-    if (fighter == 14) return {{1, 1}, {2, 31}, {32, 33}, {34, 47}, {48, 51}, {52, 63}};
+        return {{1, 1}, {2, 15}, {16, 17}, {18, 31}, {32, 33}, {34, 47}, {48, 51}, {52, 53}, {54, 63}};
+    if (fighter == 14) return {{1, 1}, {2, 15}, {16, 17}, {18, 31}, {32, 33}, {34, 47}, {48, 51}, {52, 63}};
     std::vector<Part> parts;
     for (int i = 1; i < kColours; ++i) {
         const Colour now = palette[size_t(i)], before = palette[size_t(i - 1)];

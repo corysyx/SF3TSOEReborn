@@ -39,7 +39,7 @@ int main()
     CHECK(e.HasOwn() && e.Own()[5] == (Colour{1, 2, 3}));
     press(P::kLeft);
     press(P::kA);
-    CHECK(e.On() == Editor::Screen::kBoxes && e.Selected().first == 2 && e.Selected().last == 31);
+    CHECK(e.On() == Editor::Screen::kBoxes && e.Selected().first == 2 && e.Selected().last == 15);
     // A tint changes the whole part, keeps light and dark in order, and one undo takes all of it back.
     press(P::kA);
     for (int i = 0; i < 6; ++i) press(P::kRight);

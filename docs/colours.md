@@ -16,7 +16,7 @@ Found on 2026-12-27 by reading `default.xex` (SHA-256 `1eb11602...cfab6e`), for 
 
 A colour is two bytes, low byte first: `1 rrrrr ggggg bbbbb`. Colour 0 is see-through.
 
-Ryu's row: 2 to 15 the gi, 18 to 31 the same shades again, 34 to 47 skin, 54 to 63 the headband. Seen from the shades, not yet in
+Ryu, Ken, Sean and Akuma: 2 to 15 the top, 18 to 31 the trousers (the same shades in most outfits, but not all), 34 to 47 skin, 54 to 63 the headband. Seen from the shades, not yet in
 the game. `plNNplm.bin` (16 rows) hasn't been looked at; it may be the pictures of the fighters.
 
 ## Addresses
