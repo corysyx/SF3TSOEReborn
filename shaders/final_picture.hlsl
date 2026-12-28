@@ -7,10 +7,14 @@
 #define mix lerp
 #define fract frac
 #define CONSTANT static const
+#define GLOBAL static
 
 cbuffer System : register(b0) { uint4 system_[16]; };       // the toolkit's: 0 flags, 11 how colours are kept, 15 a factor
-cbuffer Settings : register(b1) { float4 settings[3]; };    // 0 is the game's mBlendConsts; w is ours: filter + strength / 2
-cbuffer Where : register(b4) { uint4 where_[2]; };          // 0: y the sampler, z the picture
+cbuffer Settings : register(b1) { float4 settings[3]; };    // 0 is the game's mBlendConsts; w is ours: filter + strength / 2,
+                                                            // and 16 more when the bars' pictures are bound
+// 0: y the sampler, z the picture. 2: x the layer of the bars, w how near the fight is; 1: y how near the bars are.
+// The game has its scan lines, noise and shade in those three; video/crt_filter.cpp puts ours there.
+cbuffer Where : register(b4) { uint4 where_[4]; };
 Texture2DArray<float4> pictures[] : register(t0, space1);
 SamplerState samplers[] : register(s0);
 
@@ -37,6 +41,25 @@ vec3 Picture(vec2 at)
     return (system_[11].x & 3) == 3 ? FromGamma(colour) : colour;
 }
 
+static bool g_layers = false;
+
+float Near(uint number, vec2 at)
+{
+    uint wide, high, layers;
+    pictures[number].GetDimensions(wide, high, layers);
+    return pictures[number].Load(int4(min(uint2(at * vec2(wide, high)), uint2(wide - 1, high - 1)), 0, 0)).x;
+}
+
+// How much of the bars covers this place, by the same rule as the game's shader that joins the two (PS_SF3ScaleCombineLowResHighRes)
+float Bars(vec2 at)
+{
+    if (!g_layers) return 0.0;
+    at = saturate(at);
+    float much = pictures[where_[2].x].SampleLevel(samplers[where_[0].y], vec3(at, 0.0), 0.0).w;
+    if (much < 0.01) return 0.0;
+    return Near(where_[1].y, at) > Near(where_[2].w, at) ? 0.0 : much;
+}
+
 #include "crt.glsl"
 #include "smooth.glsl"
 
@@ -54,6 +77,8 @@ float4 main(Input input) : SV_Target0
 {
     float high = 1.0 / max(abs(ddy(input.base.y)), 0.00001);
     float own = settings[0].w;
+    g_layers = own >= 16.0;
+    if (g_layers) own -= 16.0;
     int type = int(floor(own + 0.001));
     vec3 colour = type == 7 ? Smooth(input.base.xy, high) : Crt(input.base.xy, input.screen.xy, high, type, saturate((own - type) * 2.0), 1.0);
     float factor = asfloat(system_[15].x);

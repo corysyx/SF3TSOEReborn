@@ -96,19 +96,19 @@ std::u16string sf3tsoereborn::rules::SwitchText(const uint8_t*, uint32_t)
 namespace {
 
 constexpr uint32_t kMode = 0x83435412;  // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
-constexpr uint8_t kVersus = 1, kOnline = 2, kTraining = 3;
+constexpr uint8_t kArcade = 0, kVersus = 1, kOnline = 2, kTraining = 3;
 
 // What a block adds to the Super Arts Gauge in this fight. Set as the fight starts, so both PCs use the same all through it.
 std::atomic<int> g_block_gauge = 0;
 std::atomic<int> g_combo_frames = 0;  // the same, of a custom combo
 
-// The extra switches of the fight that's being made. Online they're agreed on; Versus and training have this player's. The game's own
-// switches need nothing for those two. Nothing: a fight that has none.
+// The extra switches of the fight that's being made. Online they're agreed on; arcade, Versus and training have this player's. The
+// game's own switches need nothing for those three. Nothing: a fight that has none, as trials.
 std::optional<sf3tsoereborn::rules::RuleBytes> FightExtras(const uint8_t* base)
 {
     constexpr uint32_t kArcadeRules = 0x8335865B;  // set for trials: the game leaves the player's own switches out too (0x8222BF40)
     if (base[kMode] == kOnline) return sf3tsoereborn::rules::OnlineRules();
-    if (!base[kArcadeRules] && (base[kMode] == kVersus || base[kMode] == kTraining)) return sf3tsoereborn::rules::SavedExtras();
+    if (!base[kArcadeRules] && (base[kMode] == kArcade || base[kMode] == kVersus || base[kMode] == kTraining)) return sf3tsoereborn::rules::SavedExtras();
     return std::nullopt;
 }
 
@@ -295,9 +295,11 @@ REX_HOOK_RAW(sub_822D4188)
     std::memcpy(own.data(), base + set, kGameBytes);
     const auto online = set == kOnlineSet && base[kMode] == kOnline ? OnlineRules() : std::nullopt;
     const std::string changed = ToText(online ? *online : own);
-    REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}", base[kMode], set,
-                changed.empty() ? "none" : changed);
-    SetFight(FightExtras(base));
+    const auto extras = FightExtras(base);
+    const std::string ours = extras ? ToText(ExtraPart(*extras)) : "";
+    REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}; our extra ones: {}", base[kMode], set,
+                changed.empty() ? "none" : changed, ours.empty() ? "none" : ours);
+    SetFight(extras);
     if (online) std::memcpy(base + set, online->data(), kGameBytes);
     __imp__sub_822D4188(ctx, base);
     if (online) std::memcpy(base + set, own.data(), kGameBytes);
