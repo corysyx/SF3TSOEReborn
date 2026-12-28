@@ -295,8 +295,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     `vulkan_allow_present_mode_immediate`.
   - Checked: the real menu code drawn at 1080 and 720 lines and used with a pretend controller; 15 host tests; compile check.
   - To check in the game: opening and closing both ways, no button leaking into the game, a match online with the menu opened in it.
-- 2026-12-28 (Track A): **plan, not started:** colours for the life and S.A. bars, next to Colour Edit (**Track B, say so here before
-  starting, so that we don't both do it**); a build with the title update and DLC. The update we have (0.0.3.3) isn't the one in
+- 2026-12-28 (Track A): **plan, not started:** a build with the title update and DLC. The update we have (0.0.3.3) isn't the one in
   `sf3tsoereborn_tu_config.toml`: none of its addresses fit, and all of ours would have to be found again.
 - 2026-12-28 (Track A): **friends without codes**, see `docs/online/meeting-place.md`. A small Cloudflare server passes the join
   codes between accepted friends, and the game's own Player Match menus do the rest. Built and tested with two pretend
@@ -306,3 +305,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   ready-made tints. The user asked for both. See [colours.md](../colours.md). `kOnlineVersion` stays as it is. Tested as two PCs with the
   game's real functions; **to check between the two homes**: the log says `for the other player too` when picking, and
   `N colours changed by the other player` as the fight loads, on both PCs.
+- 2026-12-28 (Track A): **the life and S.A. bar colours are Track B's**, at the user's wish: Track B found the picture they're in
+  (see [colours.md](../colours.md)). Track A leaves them alone. Note here when you start and when it's in `online`.
