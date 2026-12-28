@@ -172,7 +172,12 @@ void UppercutStep(Writer& out, uint32_t from, uint32_t light)
         if (kind == kGoTo && n == 3) value += kLandingSteps - 1;
         if (kind == kAlso && n == 2 && value == kFlash && Half(base, from + 2) == kScriptList) value = kSeansFlash;
         if (kind >= kFirstPicture) {
-            if (n == kPicture) value += 0x3D60 - kKensPictures;
+            if (n == kPicture) {
+                // Down on both feet: Sean has other things at Ken's numbers for these two.
+                constexpr uint32_t kKensFeet = 811, kSeansFeet[] = {330, 409};
+                const uint32_t own = value - kKensPictures;
+                value = 0x3D60 + (own == kKensFeet || own == kKensFeet + 1 ? kSeansFeet[own - kKensFeet] : own);
+            }
             if (n == kSound && value == 0x18A0) value = 0x1EE0;  // as he strikes in the Shoryu Cannon
             if (n == kFlames) value = 0;
         }

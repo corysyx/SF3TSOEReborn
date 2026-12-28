@@ -38,6 +38,11 @@ std::vector<const Move*> MoveEditor::New() const
     return rows;
 }
 
+bool MoveEditor::CanTrade(const Move& move) const
+{
+    return std::ranges::any_of(Rows(), [&](const Move* other) { return moves::CanTrade(fighter_, now_, move, *other); });
+}
+
 const Move* MoveEditor::Shown() const
 {
     if (screen_ != Screen::kMoves && screen_ != Screen::kAdd) return nullptr;
@@ -122,6 +127,7 @@ MoveEditor::Wish MoveEditor::PressSlots(uint32_t buttons)
 
 MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
 {
+    if (trading_) return PressTrade(buttons);
     const auto rows = Rows();
     if (buttons & Pad::kB) {
         const Custom& before = At(slot_);
@@ -137,7 +143,7 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
         return Store();
     }
     if (buttons & Pad::kBack) {
-        now_.off = 0, now_.added = 0, row_ = 0;
+        now_.off = 0, now_.added = 0, now_.motions = 0, now_.versions = 0, row_ = 0;
         notice_ = "ALL ORIGINAL";
         return Wish::kNothing;
     }
@@ -147,15 +153,59 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
             return Wish::kNothing;
         }
         const Move& move = *rows[size_t(row_)];
-        const uint64_t off = now_.off;
-        const uint32_t added = now_.added;
+        const Custom before = now_;
         Toggle(fighter_, now_, move);
-        if (!move.choice && now_.added != added) notice_ = "SHORYUKEN TAKEN OFF:  SAME MOTION";
-        if (move.choice && now_.off != off) notice_ = "DRAGON SMASH IS BACK";
+        SayWhatElse(before, &move);
         row_ = std::min(row_, int(Rows().size()));
         return Wish::kNothing;
     }
+    if (buttons & (Pad::kX | Pad::kY) && !OnAdd()) {
+        const Move& move = *rows[size_t(row_)];
+        if (!Has(now_, move)) notice_ = "PUT IT BACK FIRST";
+        else if (buttons & Pad::kY) {
+            if (OwnerOf(fighter_, now_, move)) NextVersion(fighter_, now_, move);
+            else notice_ = "THERE IS ONLY ONE VERSION OF IT";
+        } else if (CanTrade(move)) {
+            trading_ = &move;
+            PressTrade(Pad::kDown);
+        } else {
+            notice_ = move.kind == Move::kSpecial ? "NO OTHER MOTION FOR IT" : "ONLY SPECIAL MOVES CAN CHANGE THEIR MOTION";
+        }
+        return Wish::kNothing;
+    }
     row_ = Step(buttons, row_, int(rows.size()) + 1);
+    return Wish::kNothing;
+}
+
+// What went off or came back by itself
+void MoveEditor::SayWhatElse(const Custom& before, const Move* pressed)
+{
+    for (const Move& move : MovesOf(fighter_)) {
+        if (&move == pressed || Has(before, move) == Has(now_, move)) continue;
+        notice_ = std::string(move.name) + (Has(now_, move) ? " IS BACK" : " TAKEN OFF:  SAME MOTION");
+    }
+}
+
+// Up and down go to the moves that it can trade motions with.
+MoveEditor::Wish MoveEditor::PressTrade(uint32_t buttons)
+{
+    const auto rows = Rows();
+    const auto back = [&] { row_ = int(std::ranges::find(rows, trading_) - rows.begin()), trading_ = nullptr; };
+    if (buttons & (Pad::kB | Pad::kX)) return back(), Wish::kNothing;
+    if (buttons & Pad::kA) {
+        const Custom before = now_;
+        Trade(fighter_, now_, *trading_, *rows[size_t(row_)]);
+        notice_ = "MOTIONS TRADED";
+        SayWhatElse(before, nullptr);
+        const Move* const move = trading_;
+        trading_ = nullptr;
+        const auto now = Rows();
+        row_ = int(std::ranges::find(now, move) - now.begin());
+        return Wish::kNothing;
+    }
+    if (const uint32_t way = buttons & Pad::kUp ? Pad::kUp : buttons & Pad::kDown)
+        do row_ = Step(way, row_, int(rows.size()));
+        while (!moves::CanTrade(fighter_, now_, *trading_, *rows[size_t(row_)]));
     return Wish::kNothing;
 }
 
@@ -170,9 +220,10 @@ MoveEditor::Wish MoveEditor::PressAdd(uint32_t buttons)
     if (buttons & Pad::kB) return back(nullptr), Wish::kNothing;
     if (buttons & Pad::kA && !rows.empty()) {
         const Move* const move = rows[size_t(row_)];
-        const uint64_t off = now_.off;
+        const Custom before = now_;
         Toggle(fighter_, now_, *move);
-        notice_ = now_.off != off ? "ADDED.  DRAGON SMASH TAKEN OFF:  SAME MOTION" : "ADDED";
+        notice_ = "ADDED";
+        SayWhatElse(before, move);
         back(move);
         return Wish::kNothing;
     }

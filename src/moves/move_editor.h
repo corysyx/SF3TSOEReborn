@@ -37,7 +37,9 @@ public:
     // The rows of kMoves: the moves that he has or had, and after them one for more. The rows of kAdd: the new ones that aren't in.
     std::vector<const Move*> Rows() const;
     std::vector<const Move*> New() const;
+    bool CanTrade(const Move& move) const;  // whether there's another motion for it
     int Row() const { return row_; }
+    const Move* Trading() const { return trading_; }  // which one looks for another motion
     bool OnAdd() const { return row_ == int(Rows().size()); }  // the row for more
     const Move* Shown() const;  // the one to show doing it, or none
 
@@ -51,9 +53,11 @@ private:
     Wish PressFighters(uint32_t buttons);
     Wish PressSlots(uint32_t buttons);
     Wish PressMoves(uint32_t buttons);
+    Wish PressTrade(uint32_t buttons);
     Wish PressAdd(uint32_t buttons);
     Wish PressName(uint32_t buttons);
     Wish Store();
+    void SayWhatElse(const Custom& before, const Move* pressed);
 
     Customs customs_;
     int fighter_, slot_ = 0, row_ = 0, letter_ = 0;
@@ -63,6 +67,7 @@ private:
     std::optional<Custom> copy_;
     int copied_from_ = 0;  // which fighter
     bool emptying_ = false, renaming_ = false;
+    const Move* trading_ = nullptr;
 };
 
 }  // namespace sf3tsoereborn::moves

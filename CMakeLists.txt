@@ -111,6 +111,7 @@ set(SF3TSOEREBORN_SOURCES
     src/moves/new_moves.cpp
     src/moves/new_moves_hook.cpp
     src/moves/plates.cpp
+    src/moves/versions.cpp
     src/moves/plates_hook.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp

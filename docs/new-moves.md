@@ -66,8 +66,8 @@ A row on the main menu, under COLOUR & PROJECTILE. For each fighter but Gill the
 
 - `move_table.inc` has every fighter's moves: which of his 56 commands each one is, its motion, and the pictures and times of its animation for the preview. All of it was read from the game. The names of the Super Arts are the game's; which command belongs to which Super Art comes from `sub_822C22F8`.
 - Taking a move off: its command gets the game's own mark for one that the fighter doesn't have (0xFFFF), each time before `sub_8233AA40` reads his inputs. Tried in the emulator for nearly every move of all 19: the move is gone, and what else its motion can be (a Shoryuken in a double quarter circle) comes out as before.
-- Sean's Shoryuken and his Dragon Smash have the same motion, so only one of them can be on.
 - Kept in `data/custom-moves.txt`. The first time Ryu, Ken and Sean have one called NEW MOVES, with all of theirs.
+- One motion does one move: turning a move on turns off another one that has the same motion at that time (Sean's Shoryuken and his Dragon Smash).
 - **Online** both PCs need the same versions, or the fight would come apart. So each side's come with the Hello and the Welcome (`Greeting::moves`): nobody is connected without them. Both use what was sent then until the next connection. The names aren't sent.
 
 ## Choosing one (`src/moves/plates.*`, `plates_hook.cpp`)
@@ -89,3 +89,35 @@ Each comes out with whatever Super Art was picked: `sub_82358658` (may a Super A
 - Checked in the emulator: both come out, end and use the stock like his own; his three own Super Arts are the same to the frame. **Not checked: hitting somebody.**
 
 Ken's air Hadokens, EX too, have the shape of Akuma's. With Fire on they're in the shades of his fire (`InShades`), else in blue. There's no electricity in Ryu's hands any more while he charges the Shinku Hadoken: the user didn't like it.
+
+## Another motion, another version (`src/moves/versions.*`)
+
+Both are in Move Edit: X trades a special move's motion with another one's, Y goes through the versions. Asked for by the user of Track B.
+
+**Motions.** Special moves only, on the ground with others on the ground and in the air with others in the air. Two moves trade, so every motion
+always belongs to one move, also when that one is taken off.
+
+- For each player the game keeps what each command's place leads to (at the fighter's `+0x390`): the move's number for four strengths at `+0xF6`, the
+  buttons and the EX flag at `+0x1D6`. `sub_82358F90(fighter)` goes through the places and starts the first one that's done. Before it, `Arrange` puts
+  the other move's numbers at the motion's place; after it, `Settle` corrects the line at `+0x3C8`, which leads to the animation. The game's
+  lists don't change, so two players with the same fighter can have it differently.
+- A punch's motion on a kicking move makes it a punch: the strength is that of the button.
+
+**Versions.** The Hadoken, Shoryuken and Tatsumaki (ground and air) of Ryu, Ken and Akuma, each for each of the three; Sean's two new ones too.
+
+- All three have the same drawings at the same numbers, from `0x0A20`, `0x3940` and `0x4760`. Only the landing of the Shoryuken (486 and 487; Ken 811 and 812)
+  and the first three pictures of the Tatsumaki in the air (864, 880, 912) are elsewhere.
+- `Settle` sets the line to the other fighter's own. That's all there is to remember: `DonorNow` sees from it whose move is being done, and it's saved and
+  wound back with everything else. For each frame of it the fighter borrows all 24 addresses that belong to the other one (`Borrowed`), and the other one's code
+  runs (`sub_82462F08`, `sub_82467A50`, `sub_824656C0`).
+- `sub_822FB778` takes in a step of the animation. Right after it the picture's number is made the fighter's own, and Ken's flames go. `sub_822FBCF0`
+  says which sound: his own voice. Ken's Shoryuken doesn't burn from anybody else.
+- Akuma has no EX moves: his versions don't take any gauge, and he gets none with the versions of the others.
+
+**Checked** with the game's own code in an emulator, from the pressed buttons on: every version, strength, fighter and both players, against the real one: the
+same in every frame (step, place, height, hit, boxes' numbers). Tackle and Roll, a charge motion, moves in the air, new moves, and two Ryus with different settings.
+**Not checked: the running game, hitting somebody, the fireballs on screen.**
+
+`kOnlineVersion` is 16. A version is still nine bytes when it's sent. In the file a line can have `=motions:versions` before the name.
+
+When Sean lands from his Shoryuken without holding down, his chewing-gum pose (811 and 812) showed for four frames. It's 330 and 409 now.

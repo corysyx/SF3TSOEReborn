@@ -365,3 +365,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   or added, chosen by name on the Super Arts' plates. `kOnlineVersion` is 15 there. **For Track A:** Hello and Welcome now carry each player's versions after the 12 bytes that they had
   (`Greeting::moves`, `LinkOptions::moves`, `Link::Moves`, `SharedMoves` in `play_online`), under 900 bytes; `live_intercept.cpp` and `lobby_rules.cpp` ask `moves::TakePad` and
   `moves::OnScreenMessage` after the colour menu's. See docs/new-moves.md. To check in the real game: the main menu with nine rows, the plates, an online match with a version.
+- 2026-12-28 (Track A): **Move Edit is in `online`**, and does two more things that Dujean asked for: a special move can be done with another one's motion, and Ryu,
+  Ken, Akuma (and Sean for his two new ones) can have each other's Hadoken, Shoryuken and Tatsumaki. See the end of docs/new-moves.md. Both PCs need the new version
+  (`kOnlineVersion` 16). New hooks: `0x82358F90`, `0x824656C0`, `0x822FB778`, `0x822FBCF0`. To check in the real game: hits, the fireballs' colours, an online match.

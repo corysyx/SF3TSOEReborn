@@ -16,6 +16,7 @@
 #include "moves/move_screen.h"
 #include "moves/new_moves.h"
 #include "moves/plates.h"
+#include "moves/versions.h"
 
 namespace {
 std::atomic<bool> g_on = false;
@@ -33,7 +34,7 @@ void sf3tsoereborn::moves::UseNewMoves(uint8_t*, bool) {}
 namespace {
 
 std::atomic<bool> g_allowed = false;  // by the fight's switches
-std::array<std::atomic<uint64_t>, 2> g_off{};     // places of commands that are taken off
+std::array<sf3tsoereborn::moves::Plan, 2> g_plans;  // what's off, on another motion or somebody else's version
 std::mutex g_mutex;
 std::array<int, 2> g_fighters{-1, -1};
 std::vector<int> g_with;  // whose moves are in the lists
@@ -47,15 +48,16 @@ void Choose(uint8_t* base)
     const std::lock_guard lock(g_mutex);
     std::array<int, 2> fighters;
     std::array<uint32_t, 2> wanted;
-    std::array<uint64_t, 2> off;
     for (int player = 0; player < 2; ++player) {
         const auto i = size_t(player);
         fighters[i] = base[kFighterOf + i];
         const auto custom = g_allowed ? moves::ChosenBy(base, player) : moves::Custom{};
         wanted[i] = custom.added;
-        if (off[i] = custom.off; g_off[i] != off[i]) {
-            g_off[i] = off[i];
-            REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], off[i]);
+        if (auto plan = moves::PlanOf(fighters[i], custom); plan != g_plans[i]) {
+            g_plans[i] = std::move(plan);
+            REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], g_plans[i].off);
+            for (const auto& change : g_plans[i].changes)
+                REXLOG_INFO("[moves] fighter {}: move {} with the motion of {}, version {}", fighters[i], change.place, change.motion, change.donor);
         }
     }
     const bool on = wanted[0] || wanted[1];
@@ -86,6 +88,11 @@ namespace {
 constexpr uint32_t kFighters = 0x82F073C0, kFighterSize = 0x474;  // two of them
 constexpr uint32_t kNumber = 0x39C, kInput = 0x390;               // of a fighter
 bool IsFighter(uint32_t at) { return at == kFighters || at == kFighters + kFighterSize; }
+sf3tsoereborn::moves::Plan PlanFor(uint32_t fighter)
+{
+    const std::lock_guard lock(g_mutex);
+    return g_plans[fighter != kFighters];
+}
 uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3]; }
 void PutWord(uint8_t* base, uint32_t at, uint32_t value)
 {
@@ -108,13 +115,12 @@ namespace {
 
 // The game's own mark for a command that a fighter doesn't have, on the ones that this player took off. It's there again each time that the
 // game sets him up, so here it's put back each time that his inputs are read.
-void TakeOff(uint8_t* base)
+void TakeOff(uint8_t* base, uint64_t off)
 {
     constexpr uint32_t kReader = 0x834366F8, kState = 0x16;
     constexpr int kPlaces = 56;
     const uint32_t fighter = Word(base, kReader);
     if (!IsFighter(fighter)) return;
-    const uint64_t off = g_off[fighter != kFighters];
     if (!off) return;
     const uint32_t states = Word(base, fighter + kInput) + kState;
     for (int place = 0; place < kPlaces; ++place)
@@ -130,16 +136,14 @@ REX_EXTERN(sub_8233A768);  // (place): starts to read the command at kReading
 
 REX_HOOK_RAW(sub_8233AA40)
 {
-    TakeOff(base);
     constexpr uint32_t kReader = 0x834366F8, kReading = 0x83437C2C, kReadingPlayer = 0x83437362, kState = 0x16;
-    const uint32_t fighter = g_on ? Word(base, kReader) : 0;
+    const uint32_t reads = Word(base, kReader), fighter = g_on ? reads : 0;
+    const uint64_t off = IsFighter(reads) ? PlanFor(reads).off : 0;
+    TakeOff(base, off);
     for (int which = 0; IsFighter(fighter) && which < 4; ++which) {
         if (!sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, 1u << which)) continue;
         const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number, which);
-        if (const int replaced = which == 1 ? sf3tsoereborn::moves::ReplacedCommand(number) : 0) {
-            const uint32_t off = Word(base, fighter + kInput) + kState + 2 * uint32_t(replaced);
-            base[off] = base[off + 1] = 0xFF;
-        }
+        if (off >> place & 1) continue;  // its motion is that of a move that was taken off
         const uint32_t state = Word(base, fighter + kInput) + kState + 2 * uint32_t(place);  // two bytes for each command
         if (place && base[state] == 0xFF && base[state + 1] == 0xFF) {
             base[state] = base[state + 1] = 0;
@@ -185,7 +189,7 @@ REX_HOOK_RAW(sub_822FBF78)
     __imp__sub_822FBF78(ctx, base);
     if (fireball && Half(base, object + kHit)) PutHalf(base, object + kHurts, fireball->hurts);
     // Ken's hits, without his fire.
-    if (g_on && IsFighter(object) && sf3tsoereborn::moves::InUppercut(base, object)) PutHalf(base, object + kHurts, sf3tsoereborn::moves::kPlain);
+    if (IsFighter(object) && ((g_on && sf3tsoereborn::moves::InUppercut(base, object)) || sf3tsoereborn::moves::DoesNotBurn(base, object))) PutHalf(base, object + kHurts, sf3tsoereborn::moves::kPlain);
 }
 
 REX_HOOK_RAW(sub_823AFD00)
@@ -201,9 +205,27 @@ REX_HOOK_RAW(sub_823AFD00)
 // One frame of an attack of Ryu's (0x82462F08) or Ken's (0x82467A50), by its number. The air Hadoken is Akuma's, with his paths.
 REX_EXTERN(__imp__sub_82462F08);
 REX_EXTERN(__imp__sub_82467A50);
+REX_EXTERN(__imp__sub_824656C0);  // Akuma's
 REX_EXTERN(sub_82465A78);
 
 namespace {
+
+// Whose move the game is running a frame of, for a fighter who isn't him.
+struct Doing { uint32_t fighter = 0; int donor = 0; };
+thread_local Doing t_doing;
+
+bool DidOthersVersion(PPCContext& ctx, uint8_t* base)
+{
+    using namespace sf3tsoereborn::moves;
+    const uint32_t fighter = ctx.r3.u32;
+    const int donor = IsFighter(fighter) ? DonorNow(base, fighter) : 0;
+    if (!donor) return false;
+    const Borrowed his(base, fighter, donor);
+    t_doing = {fighter, donor};
+    (donor == kRyu ? __imp__sub_82462F08 : donor == kKen ? __imp__sub_82467A50 : __imp__sub_824656C0)(ctx, base);
+    t_doing = {};
+    return true;
+}
 
 bool DidAirHadoken(PPCContext& ctx, uint8_t* base)
 {
@@ -221,7 +243,7 @@ bool DidAirHadoken(PPCContext& ctx, uint8_t* base)
 
 REX_HOOK_RAW(sub_82462F08)
 {
-    if (DidAirHadoken(ctx, base)) return;
+    if (DidAirHadoken(ctx, base) || DidOthersVersion(ctx, base)) return;
     if (const uint32_t fighter = ctx.r3.u32; IsFighter(fighter) && sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, sf3tsoereborn::moves::kSpin))
         sf3tsoereborn::moves::HoldSpin(base, fighter);
     __imp__sub_82462F08(ctx, base);
@@ -229,7 +251,44 @@ REX_HOOK_RAW(sub_82462F08)
 
 REX_HOOK_RAW(sub_82467A50)
 {
-    if (!DidAirHadoken(ctx, base)) __imp__sub_82467A50(ctx, base);
+    if (!DidAirHadoken(ctx, base) && !DidOthersVersion(ctx, base)) __imp__sub_82467A50(ctx, base);
+}
+
+REX_HOOK_RAW(sub_824656C0)
+{
+    if (!DidOthersVersion(ctx, base)) __imp__sub_824656C0(ctx, base);
+}
+
+// (object): takes in the step of its animation that it's at
+REX_EXTERN(__imp__sub_822FB778);
+// (object): which sound the step makes
+REX_EXTERN(__imp__sub_822FBCF0);
+
+REX_HOOK_RAW(sub_822FB778)
+{
+    const uint32_t object = ctx.r3.u32;
+    __imp__sub_822FB778(ctx, base);
+    if (t_doing.donor && object == t_doing.fighter) sf3tsoereborn::moves::OwnDrawing(base, object, t_doing.donor);
+}
+
+REX_HOOK_RAW(sub_822FBCF0)
+{
+    const uint32_t object = ctx.r3.u32;
+    __imp__sub_822FBCF0(ctx, base);
+    if (t_doing.donor && object == t_doing.fighter) ctx.r3.u64 = sf3tsoereborn::moves::OwnVoice(base, object, t_doing.donor, ctx.r3.u32);
+}
+
+// (fighter): whether one of his special moves comes out now. If so it's begun, with the number and the line of the motion's place.
+REX_EXTERN(__imp__sub_82358F90);
+
+REX_HOOK_RAW(sub_82358F90)
+{
+    const uint32_t fighter = ctx.r3.u32;
+    const auto plan = IsFighter(fighter) ? PlanFor(fighter) : sf3tsoereborn::moves::Plan{};
+    if (plan.changes.empty()) return __imp__sub_82358F90(ctx, base);
+    sf3tsoereborn::moves::Arrange(base, fighter, plan);
+    __imp__sub_82358F90(ctx, base);
+    if (int16_t(ctx.r3.u32)) sf3tsoereborn::moves::Settle(base, fighter, plan);
 }
 
 // One frame of one of Sean's special moves, and the game's code for a Shoryuken.
@@ -239,6 +298,7 @@ REX_EXTERN(sub_82469AD8);
 REX_HOOK_RAW(sub_82463350)
 {
     const uint32_t fighter = ctx.r3.u32;
+    if (DidOthersVersion(ctx, base)) return;
     if (!g_on || !IsFighter(fighter) || !sf3tsoereborn::moves::InUppercut(base, fighter)) return __imp__sub_82463350(ctx, base);
     const sf3tsoereborn::moves::UppercutTables kens(base, fighter);
     sub_82469AD8(ctx, base);
