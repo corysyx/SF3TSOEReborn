@@ -88,23 +88,26 @@ public:
     Bytes bytes;
 };
 
-// The menu's list of rows, with ours in place 5, and its "row number was picked" function, which now knows that place.
+// The menu's list of rows, with ours in places 5 and 6, and its "row number was picked" function, which now knows those places.
 Bytes RowCode()
 {
-    constexpr int kPlace = 5;
+    constexpr int kPlace = 5, kOurs = 2;
     using enum Code::Step;
     Code code;
     code.Push("mmArrXBOX");
-    for (const char* row : {"%exitGame", "%downloadableContent", "COLOUR EDIT", "%helpOptions", "%achievements", "%leaderboards",
+    for (const char* row : {"%exitGame", "%downloadableContent", "COMBO EDIT", "COLOUR EDIT", "%helpOptions", "%achievements", "%leaderboards",
                             "%multiplayer", "%singlePlayer"})
         code.Push(row);  // the last one is the first row
-    code.Push(8).Do({kNewArray, kSetVariable});
+    code.Push(9).Do({kNewArray, kSetVariable});
 
-    Code ours, later, main_menu, body;
-    ours.Push(kRowPicked).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
-    later.Push("id").PushVariable("id").Push(1).Do({kSubtract, kSetVariable});
-    main_menu.PushVariable("id").Push(kPlace).Do({kEquals, kNot}).SkipIf(ours);
-    main_menu.Push(kPlace).PushVariable("id").Do({kLess, kNot}).SkipIf(later);
+    Code later, main_menu, body;
+    later.Push("id").PushVariable("id").Push(kOurs).Do({kSubtract, kSetVariable});
+    for (int i = 0; i < kOurs; ++i) {
+        Code ours;
+        ours.Push(i == 0 ? kRowPicked : kComboRowPicked).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
+        main_menu.PushVariable("id").Push(kPlace + i).Do({kEquals, kNot}).SkipIf(ours);
+    }
+    main_menu.Push(kPlace + kOurs - 1).PushVariable("id").Do({kLess, kNot}).SkipIf(later);
     body.PushVariable("menuID").Push("mainMenu").Do({kEquals, kNot}).SkipIf(main_menu);
     body.PushVariable("id").Push(1).Push("menuCheckBefore").Do({kCallFunction, kPop});
     code.Push("menuCheckBefore").PushVariable("menuCheck").Do({kSetVariable});

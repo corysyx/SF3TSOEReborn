@@ -327,3 +327,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): Settings and the lobby have **the same dip switch menu and one saved set**, extra switches too, which now also count
   in Versus and training. See "One menu, one set" in [dip-switches.md](dip-switches.md). **Not yet in the game**: check that the menu opens
   over the game's own screen, that B closes both, and that a change is there again after a restart.
+- 2026-12-28 (Track B): **Combo Edit, a second row on the main menu, is on its own branch `combo-edit`, not in `online`**, as the user wants to
+  try it first. See [combos.md](../combos.md). Training and Versus only; online matches and `kOnlineVersion` stay as they are. It touches
+  Track A's files a little: `XamInputGetState` asks Combo Edit after Colour Edit and hides the stick clicks in such a fight, and
+  `lobby_rules.cpp` asks `combos::OnScreenMessage`. **Not yet built on Windows or seen in the game.**

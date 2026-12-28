@@ -89,6 +89,11 @@ set(SF3TSOEREBORN_SOURCES
     src/colours/life_bars.cpp
     src/colours/menu_row.cpp
     src/colours/tints.cpp
+    src/combos/combo_editor.cpp
+    src/combos/combo_editor_draw.cpp
+    src/combos/combo_player.cpp
+    src/combos/combo_screen.cpp
+    src/combos/combo_set.cpp
     src/lobby/game_font.cpp
     src/lobby/lobby_overlay.cpp
     src/lobby/lobby_rules.cpp
