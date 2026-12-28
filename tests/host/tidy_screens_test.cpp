@@ -72,6 +72,11 @@ int main(int count, char** given)
     CHECK(renamed && WithWord(*renamed, "CARD", "%gamercard") == lobby);
     CHECK(!WithWord(lobby, "gamercard", "x"));
 
+    const std::vector<std::string> names{"init", "RequestDLCData", "dataReceive", "enterCategory", "leaveCategory", "activeCategory", "activeSubCategory", "replays"};
+    const auto packs = OnlyMatchPacks(Screen(names, {0x07}));
+    CHECK(packs && Size(*packs) == packs->size() && Has(*packs, "dataReceiveBefore") && Has(*packs, "transitionSection"));
+    CHECK(!OnlyMatchPacks(Screen({"init", "RequestDLCData", "dataReceive"}, {0x07})) && !OnlyMatchPacks(lobby));
+
     // From the game's menus into the Esc menu
     int opened = 0;
     CHECK(!OnScreenMessage("OpenAchievements"));  // nobody to open it: the game gets it
@@ -92,7 +97,7 @@ int main(int count, char** given)
         const Bytes tidy = TidyScreens(std::move(*rows), left);
         CHECK(left.empty());
         const auto menu = sf3tsoereborn::lobby::FromZip(tidy, "flash/mainMenu.gfx");
-        CHECK(menu && Has(*menu, "DLC CONTENT"));
+        CHECK(menu && Has(*menu, "DLC CONTENT") && Has(*menu, "MATCH PACKS"));
     }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;

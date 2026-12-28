@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <utility>
 
 #include "colours/menu_row.h"
@@ -87,6 +88,73 @@ void PutText(Bytes& steps, std::string_view text)
     steps.push_back(0);
 }
 
+// Writes steps. A place to jump to is known by a number, and can come before or after the jumps to it.
+class Steps {
+public:
+    enum Step : uint8_t {
+        kLess = 0x48, kSame = 0x49, kReturnUndefined = 0x3E, kLocal = 0x3C, kNew = 0x40, kObject = 0x43, kMember = 0x4E, kSetMember = 0x4F,
+        kIncrease = 0x50, kUndefined = 0x03,
+    };
+    Steps& Do(std::initializer_list<uint8_t> steps)
+    {
+        bytes_.insert(bytes_.end(), steps);
+        return *this;
+    }
+    Steps& Text(std::string_view text)
+    {
+        PutText(bytes_, text);
+        return *this;
+    }
+    Steps& Number(int number)
+    {
+        bytes_.insert(bytes_.end(), {kPush, 5, 0, 7});
+        for (int shift = 0; shift < 32; shift += 8) bytes_.push_back(uint8_t(uint32_t(number) >> shift));
+        return *this;
+    }
+    Steps& Variable(std::string_view name) { return Text(name).Do({kGetVariable}); }
+    Steps& Of(std::string_view member) { return Text(member).Do({kMember}); }
+    // Calls a function with what was put before as its one value.
+    Steps& Call(std::string_view name) { return Number(1).Text(name).Do({kCallFunction, kPop}); }
+    Steps& Here(int place)
+    {
+        places_.push_back({place, bytes_.size()});
+        return *this;
+    }
+    Steps& Go(int place, uint8_t step = kJump)
+    {
+        bytes_.insert(bytes_.end(), {step, 2, 0, 0, 0});
+        jumps_.push_back({place, bytes_.size()});
+        return *this;
+    }
+    Steps& GoIf(int place) { return Go(place, kIf); }
+    Bytes Done() const
+    {
+        Bytes out = bytes_;
+        for (const auto& [place, after] : jumps_)
+            for (const auto& [name, at] : places_)
+                if (name == place) Set(out, after - 2, at - after, 2);
+        return out;
+    }
+    // function name(parameter) { these steps }
+    Bytes AsFunction(std::string_view name, std::string_view parameter) const
+    {
+        const Bytes body = Done();
+        Bytes out{0x9B, 0, 0};
+        out.insert(out.end(), name.begin(), name.end());
+        out.insert(out.end(), {0, uint8_t(parameter.empty() ? 0 : 1), 0});
+        if (!parameter.empty()) out.insert(out.end(), parameter.begin(), parameter.end()), out.push_back(0);
+        out.insert(out.end(), {uint8_t(body.size()), uint8_t(body.size() >> 8)});
+        Set(out, 1, out.size() - 3, 2);
+        out.insert(out.end(), body.begin(), body.end());
+        return out;
+    }
+
+private:
+    struct Place { int name; size_t at; };
+    Bytes bytes_;
+    std::vector<Place> places_, jumps_;
+};
+
 }  // namespace
 
 std::optional<Bytes> WithoutGamerCard(View flash)
@@ -137,6 +205,43 @@ std::optional<Bytes> WithoutStorageRow(View options)
     return colours::AddBeforeInit(out, "ChangeStorageDevice", steps);
 }
 
+// The game hands the screen a list of kinds of packs, and the screen shows a box for each. dataReceive() gets that list; ours goes on
+// to the match packs at once. When a replay from there has ended, the game says so in the list, and the screen opens where it was by itself.
+// leaveCategory() went back to the boxes; ours goes to the main menu, as Back did there.
+std::optional<Bytes> OnlyMatchPacks(View content)
+{
+    using S = Steps;
+    for (const Part& part : Parts(content))
+        if (Find(content, part, "RequestDLCData"))
+            for (const char* name : {"dataReceive", "enterCategory", "leaveCategory", "activeCategory", "activeSubCategory", "replays"})
+                if (!Find(content, part, name)) return {};
+
+    enum Place { kNext, kNone, kFound, kBefore };
+    Steps take;
+    take.Text("n").Number(0).Do({S::kLocal});
+    take.Here(kNext).Variable("n").Variable("args").Of("entries").Of("length").Do({S::kLess, kNot}).GoIf(kNone);
+    take.Variable("args").Of("entries").Variable("n").Do({S::kMember}).Of("entries").Number(0).Do({S::kMember}).Of("type").Text("replays");
+    take.Do({S::kSame}).GoIf(kFound);
+    take.Text("n").Variable("n").Do({S::kIncrease, kSetVariable}).Go(kNext);
+    take.Here(kNone).Variable("args").Text("entries").Number(0).Text("Array").Do({S::kNew, S::kSetMember}).Go(kBefore);
+    take.Here(kFound).Variable("args").Of("activeCategory").Variable("n").Do({S::kSame}).GoIf(kBefore);
+    for (const char* name : {"activeCategory", "activeSubCategory"}) take.Variable("args").Text(name).Number(-1).Do({S::kSetMember});
+    take.Text("myData").Variable("args").Do({kSetVariable});
+    take.Variable("args").Of("entries").Variable("n").Do({S::kMember}).Call("enterCategory");
+    take.Do({kPush, 1, 0, S::kUndefined, S::kReturnUndefined});
+    take.Here(kBefore).Variable("args").Call("dataReceiveBefore");
+
+    Steps leave;
+    leave.Text("type").Text("transitionSection").Text("args").Text("name").Text("mainMenu").Number(1).Do({S::kObject}).Number(2).Do({S::kObject});
+    leave.Number(1).Variable("_root").Text("dispatchEvent").Do({kCallMethod, kPop});
+
+    Steps all;
+    all.Text("dataReceiveBefore").Variable("dataReceive").Do({kSetVariable});
+    Bytes steps = all.Done();
+    for (const Bytes& more : {take.AsFunction("dataReceive", "args"), leave.AsFunction("leaveCategory", "")}) steps.insert(steps.end(), more.begin(), more.end());
+    return colours::AddBeforeInit(content, "RequestDLCData", steps);
+}
+
 std::optional<Bytes> WithWord(View flash, std::string_view word, std::string_view with)
 {
     for (const Part& part : Parts(flash)) {
@@ -167,7 +272,10 @@ Bytes TidyScreens(Bytes zip, std::vector<std::string_view>& left)
                                         "flash/leaderboards.gfx", "flash/replaybrowser.gfx", "flash/tournamentBrackets.gfx"})
         change(name, WithoutGamerCard);
     change("flash/options.gfx", WithoutStorageRow);
-    change("flash/downloadableContent.gfx", [](View flash) { return WithWord(flash, "%downloadableContent", "CONTENT"); });
+    change("flash/downloadableContent.gfx", [](View flash) {
+        const auto named = WithWord(flash, "%downloadableContent", "CONTENT");
+        return named ? OnlyMatchPacks(*named) : std::nullopt;
+    });
     return zip;
 }
 

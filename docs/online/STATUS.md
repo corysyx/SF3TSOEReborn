@@ -396,3 +396,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     Device, and Gamer Card on all seven screens (`src/menu/tidy_screens.*`).
   - Invite Player in the lobby opens the friends list, with Invite for each one ([meeting-place.md](meeting-place.md)).
   - To check in the real game: all of it. The menus' files were only read back, and the packs unpacked and compared.
+- 2026-12-28 (Track A): Content on the main menu has **DLC Content and Match Packs**. The game's own Color Packs page is gone, because its choice of one pack
+  doesn't count since the colour menu after picking a fighter (`OnlyMatchPacks` in `src/menu/tidy_screens.cpp`). `kOnlineVersion` stays 21.
