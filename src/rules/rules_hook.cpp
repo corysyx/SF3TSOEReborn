@@ -5,6 +5,7 @@
 #include "rules/rules_hook.h"
 
 #include "lobby/lobby_rules.h"
+#include "moves/new_moves_hook.h"
 #include "rules/custom_combo.h"
 
 #include <algorithm>
@@ -112,11 +113,12 @@ std::optional<sf3tsoereborn::rules::RuleBytes> FightExtras(const uint8_t* base)
     return std::nullopt;
 }
 
-void SetFight(const std::optional<sf3tsoereborn::rules::RuleBytes>& extras)
+void SetFight(uint8_t* base, const std::optional<sf3tsoereborn::rules::RuleBytes>& extras)
 {
     using namespace sf3tsoereborn::rules;
     g_block_gauge = extras ? BlockGauge((*extras)[kBlockGauge]) : 0;
     g_combo_frames = extras ? ComboFrames((*extras)[kCustomCombo]) : 0;
+    sf3tsoereborn::moves::UseNewMoves(base, extras && (*extras)[kNewMoves]);
 }
 
 }  // namespace
@@ -297,7 +299,7 @@ REX_HOOK_RAW(sub_822D4188)
     const std::string changed = ToText(online ? *online : own);
     REXLOG_INFO("[rules] fight in mode {}, set {:08X}, changed switches: {}", base[kMode], set,
                 changed.empty() ? "none" : changed);
-    SetFight(FightExtras(base));
+    SetFight(base, FightExtras(base));
     if (online) std::memcpy(base + set, online->data(), kGameBytes);
     __imp__sub_822D4188(ctx, base);
     if (online) std::memcpy(base + set, own.data(), kGameBytes);
@@ -312,7 +314,7 @@ REX_HOOK_RAW(sub_82306690)
     using namespace sf3tsoereborn::rules;
     const auto extras = FightExtras(base);
     if (extras && base[kMode] != kTraining) ApplyRounds(*extras, {base + ctx.r3.u32, kFightSettings});
-    SetFight(extras);
+    SetFight(base, extras);
     __imp__sub_82306690(ctx, base);
 }
 

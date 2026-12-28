@@ -12,4 +12,7 @@ void PrepareBelt(uint8_t* base, int player, bool own);
 // What this player's projectiles look like. `fighter` 0: as normal.
 void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter, int outfit);
 
+// And the ones of the new moves, for either player's fighter: these have to be seen by both.
+void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter);
+
 }  // namespace sf3tsoereborn::colours

@@ -102,6 +102,8 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/stats_overlay.cpp
     src/video/crt_filter.cpp
     src/video/filter_row.cpp
+    src/moves/new_moves.cpp
+    src/moves/new_moves_hook.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/rules/custom_combo.cpp

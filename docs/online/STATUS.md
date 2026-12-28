@@ -343,3 +343,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   short while, are gone. Only drawing changes, see [colours.md](../colours.md); `kOnlineVersion` stays 10. No Track A files touched. The user has it on his PC and likes it.
 - 2026-12-28 (Track B): the menu goes in steps now: fighter, button, what to change, so nothing is coloured by accident. Projectiles are turned the way they fly
   (Akuma's from the air is drawn flying down). Ryu's belt was skin in looks saved before it had its own colour; those are read as black.
+- 2026-12-28 (Track B): **new moves**, on their own branch `new-moves`, not in `online`, until the user has tried them: Sean gets a Hadoken with
+  an EX one, Ryu and Ken get theirs in the air. See docs/new-moves.md. For Track A: the switch New Moves is the twelfth of ours (last page of the
+  match rules), `rules_hook.cpp` turns it on as a fight is made, and `kOnlineVersion` is 11 there. New hooks: `0x8232F210`, `0x8233E450`,
+  `0x82462F08`, `0x82467A50`.

@@ -49,6 +49,13 @@ bool FliesDown(int thrown);
 inline constexpr int kFirstSwap = 600;
 constexpr int SwapRow(int thrown, int look) { return kFirstSwap + 20 * thrown + look; }
 
+// The new moves (moves/new_moves.h) throw projectiles that the game has no colours of for these fighters: his flies like `flies` and
+// looks like `look`, in the blue of Ryu's Hadoken.
+struct NewThrown { int fighter; uint8_t flies[2]; int look; };
+std::span<const NewThrown> AllNewThrown();
+// A set of colours with the shades of another one, light for light.
+std::map<int, Colour> InShadesOf(const std::map<int, Colour>& colours, const std::map<int, Colour>& shades);
+
 // What one of the buttons does to his projectiles.
 struct Swaps {
     std::map<int, int> looks;  // a place in AllThrown, and one in ProjectileLooks

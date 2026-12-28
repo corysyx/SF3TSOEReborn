@@ -21,7 +21,7 @@ static int failures = 0;
 
 static void TestPlanExamples()
 {
-    CHECK(Switches().size() == kGameSwitches + 11);
+    CHECK(Switches().size() == kGameSwitches + 12);
     CHECK(DefaultRules()[0] == 1);  // ground parry on
     CHECK(IsValid(DefaultRules()));
     CHECK(Changed(DefaultRules()).empty());
@@ -90,11 +90,11 @@ static void TestChangedListsEachSwitchInOrder()
 // Both players must get the same number, so check it against the standard CRC-32 (Python's zlib.crc32).
 static void TestChecksumIsStandardCrc32()
 {
-    CHECK(Checksum(RuleBytes{}) == 0x72529CA5);
+    CHECK(Checksum(RuleBytes{}) == 0x74CCEA76);
     RuleBytes counting{};
     for (size_t i = 0; i < counting.size(); ++i)
         counting[i] = static_cast<uint8_t>(i);
-    CHECK(Checksum(counting) == 0x2FC21042);
+    CHECK(Checksum(counting) == 0xB89D0D6F);
 }
 
 // The unlisted bytes matter too: the whole block is copied into the game.
@@ -116,7 +116,7 @@ void TestText()
     CHECK(ToText(r) == "0=0,38=3");
     CHECK(FromText("0=0,38=3") == r);
 
-    for (const char* bad : {"0", "0=", "=0", "0=0,", ",0=0", "0=0 ", "x=1", "-1=0", "0=2", "38=4", "6=0", "72=5", "81=5", "82=4", "83=0", "0=256", "0=0;1=0"})
+    for (const char* bad : {"0", "0=", "=0", "0=0,", ",0=0", "0=0 ", "x=1", "-1=0", "0=2", "38=4", "6=0", "72=5", "81=5", "82=4", "83=2", "84=0", "0=256", "0=0;1=0"})
         CHECK(!FromText(bad));
 }
 

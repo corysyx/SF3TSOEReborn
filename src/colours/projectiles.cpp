@@ -3,9 +3,14 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 
 namespace sf3tsoereborn::colours {
+
+namespace {
+constexpr int kFromTheAir = 4;  // in ProjectileLooks
+}
 
 std::span<const ProjectileLook> ProjectileLooks()
 {
@@ -47,15 +52,35 @@ std::span<const Thrown> AllThrown()
     return kThrown;
 }
 
+std::span<const NewThrown> AllNewThrown()
+{
+    static const NewThrown kNew[] = {{2, {0x7A, 0x94}, kFromTheAir}, {11, {0x7A, 0x94}, kFromTheAir}, {12, {0x07, 0x4F}, 0}};
+    return kNew;
+}
+
+std::map<int, Colour> InShadesOf(const std::map<int, Colour>& colours, const std::map<int, Colour>& shades)
+{
+    if (colours.empty() || shades.empty()) return colours;
+    const auto light = [](Colour c) { return c.red * 5 + c.green * 9 + c.blue * 2; };
+    const auto range = [&](const std::map<int, Colour>& of) {
+        const auto [low, high] = std::ranges::minmax_element(of, {}, [&](const auto& each) { return light(each.second); });
+        return std::pair{light(low->second), light(high->second)};
+    };
+    const auto [low, high] = range(colours);
+    const auto [to_low, to_high] = range(shades);
+    std::map<int, Colour> out;
+    for (const auto& [number, colour] : colours) {
+        const int wanted = high == low ? to_high : to_low + (light(colour) - low) * (to_high - to_low) / (high - low);
+        out[number] = std::ranges::min_element(shades, {}, [&](const auto& each) { return std::abs(light(each.second) - wanted); })->second;
+    }
+    return out;
+}
+
 int ThrownBy(int fighter, std::string_view name)
 {
     const auto all = AllThrown();
     const auto found = std::ranges::find_if(all, [&](const Thrown& each) { return each.fighter == fighter && each.name == name; });
     return found == all.end() ? -1 : int(found - all.begin());
-}
-
-namespace {
-constexpr int kFromTheAir = 4;  // in ProjectileLooks
 }
 
 bool FliesDown(int thrown) { return AllThrown()[size_t(thrown)].looks == kFromTheAir; }

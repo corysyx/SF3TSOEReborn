@@ -262,6 +262,7 @@ REX_HOOK_RAW(sub_8230A300)
     if (shared) g_shared.originals.clear();  // they're fresh
     if (shared || kind == kFighterFile) PaintShared(ctx, base);
     if (own_fighter >= 0) PrepareBelt(base, player, own_belt);
+    if (own_fighter >= 0) PrepareNewThrown(ctx, base, player, base[kFighterOf + player]);
     if (own_fighter >= 0) PrepareProjectiles(ctx, base, player, own_fighter < kFighters ? own_fighter : 0, base[kOutfitOf + player]);
 }
 

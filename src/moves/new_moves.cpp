@@ -1,0 +1,265 @@
+#include "moves/new_moves.h"
+
+#include <initializer_list>
+
+namespace sf3tsoereborn::moves {
+namespace {
+
+// Lists by fighter
+constexpr uint32_t kCommands = 0x82E3E598;    // address of his 56 commands; straight after those, 56 for the other set of Super Arts
+constexpr uint32_t kNoCommand = 0x821062E0;
+constexpr uint32_t kSteps = 0x82DF4984;       // four addresses each: Super Arts, moves, air Super Arts, air moves
+constexpr uint32_t kFighterData = 0x820F92B0; // 25 addresses each, which are copied to
+constexpr uint32_t kLoadedData = 0x83372D20;  // here, by
+constexpr uint32_t kLoadedPlace = 0x82104F7C; // this byte
+constexpr uint32_t kDataSize = 100, kAttacks = 6 * 4, kLandings = 7 * 4, kPathsAt = 11 * 4;
+
+constexpr int kFirstMove = 28, kFirstAirMove = 46;  // among the commands
+constexpr int kSeansPlace = 33, kAirPlace = 47;     // the first that they have free: after the moves that ask for more, such as the tackle
+constexpr int kHadoken = 29, kAkumasAir = 46;       // Ken's and Akuma's
+constexpr uint32_t kAirNumber = 25;                 // of the move, as Akuma's
+constexpr uint32_t kCommandSize = 52, kLineSize = 6;  // a line: path, animation, and one that's for other moves
+
+// Between the game's last variable and the end of its page. Always the same address, so both PCs in an online fight agree.
+constexpr uint32_t kRoom = 0x8350EC40, kRoomEnd = 0x83510000, kRoomEach = 0x600;
+
+uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
+uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
+void PutHalf(uint8_t* base, uint32_t at, uint32_t value) { base[at] = uint8_t(value >> 8), base[at + 1] = uint8_t(value); }
+void PutWord(uint8_t* base, uint32_t at, uint32_t value) { PutHalf(base, at, value >> 16), PutHalf(base, at + 2, value); }
+
+struct Fighter {
+    int number;
+    uint32_t pictures;    // number of his first picture
+    uint32_t animations;  // how many attacks he has
+    int place;            // of the new command
+    int group, moves;     // in kSteps, and how many commands that list has now
+    int first;            // command of that group
+};
+constexpr Fighter kFighters[] = {
+    {kSean, 0x3D60, 78, kSeansPlace, 1, 5, kFirstMove},
+    {kRyu, 0x0A20, 72, kAirPlace, 3, 1, kFirstAirMove},
+    {kKen, 0x3940, 68, kAirPlace, 3, 1, kFirstAirMove},
+};
+constexpr uint32_t kKensPictures = 0x3940, kAkumasPictures = 0x4760;
+constexpr uint32_t kKensHadoken = 24, kAkumasAirHadoken = 68, kAkumasLanding = 55;  // among the attacks: light, medium, heavy and, for Ken, EX
+
+constexpr uint32_t kNewAnimations = 6;  // four strengths, and for the air two landings: standing, crouching
+uint32_t RoomOf(const Fighter& fighter) { return kRoom + kRoomEach * uint32_t(&fighter - kFighters); }
+uint32_t Attacks(const uint8_t* base, int fighter) { return Word(base, kFighterData + kDataSize * uint32_t(fighter) + kAttacks); }
+uint32_t Attack(const uint8_t* base, int fighter, uint32_t number)
+{
+    const uint32_t list = Attacks(base, fighter);
+    return list + (Word(base, list + 4 * number) & ~3u);
+}
+// The game's own list, also while ours is in its place.
+uint32_t OwnLines(const Fighter& fighter)
+{
+    constexpr uint32_t kLines[] = {0x82DF424C, 0x82DF4804, 0x82DF487C};
+    return kLines[&fighter - kFighters];
+}
+
+// Writes one thing after another into the room.
+struct Writer {
+    uint8_t* base;
+    uint32_t at, end;
+    bool fits = true;
+    void Half(uint32_t value)
+    {
+        if (at + 2 > end) { fits = false; return; }
+        PutHalf(base, at, value);
+        at += 2;
+    }
+    void Copy(uint32_t from, uint32_t bytes)
+    {
+        for (uint32_t i = 0; i < bytes; i += 2) Half(moves::Half(base, from + i));
+    }
+};
+
+constexpr uint32_t kStepBytes = 24, kShortStep = 16;  // of a standing attack, which moves the feet, and of any other
+constexpr uint32_t kTime = 0, kSound = 1, kPicture = 3, kBody = 5, kFeet = 10;  // halves of a step
+constexpr uint32_t kLandingSteps = 3;
+constexpr uint32_t kGoTo = 4, kAlso = 5;              // steps that are commands: go on in (list, animation, step), also start (...)
+constexpr uint32_t kFirstPicture = 0x100;             // the least that kTime is for a picture
+
+// Ken's, with Sean's pictures, voice and boxes. The drawings are the same ones, stroke for stroke.
+void SeansStep(Writer& out, uint32_t from, uint32_t light, uint32_t flash)
+{
+    const uint8_t* base = out.base;
+    const auto half = [&](uint32_t n) { return uint32_t(Half(base, from + 2 * n)); };
+    const uint32_t kind = half(kTime);
+    for (uint32_t n = 0; n < kStepBytes / 2; ++n) {
+        uint32_t value = half(n);
+        if (kind == kGoTo && n == 2) value = light;
+        if (kind == kAlso && n == 2) value = flash;
+        if (kind >= kFirstPicture) {
+            if (n == kPicture) value += 0x3D60 - kKensPictures;
+            if (n == kSound && value == 0x1890) value = 0x1F50;       // "Hadoken!", as in his Super Art
+            if (n == kBody && half(4) == 9) value += 0x2000;          // his boxes for these are the same, one place further
+            if (n == kFeet && value) {
+                // How far his feet go. Ken's eight in his own list; the last two only come to the same together.
+                constexpr uint8_t kKens = 0x2E, kSeans[] = {0xD0, 0x5E, 0xD4, 0xD6, 0xD8, 0x3C, 0x44, 0x42};
+                value = kSeans[(value - kKens) / 2];
+            }
+        }
+        out.Half(value);
+    }
+}
+
+// Akuma's, with pictures that Ryu and Ken both have: those of their heavy punch in a jump.
+void AirStep(Writer& out, uint32_t from, uint32_t pictures, uint32_t light)
+{
+    const uint8_t* base = out.base;
+    const uint32_t kind = Half(base, from);
+    for (uint32_t n = 0; n < kShortStep / 2; ++n) {
+        uint32_t value = Half(base, from + 2 * n);
+        if (kind == kGoTo && n == 2) value = light;
+        if (kind == kGoTo && n == 3) value += kLandingSteps - 1;  // see LandingSteps
+        if (kind >= kFirstPicture) {
+            if (n == kPicture) {
+                value -= kAkumasPictures;
+                switch (value) {
+                    case 768: value = 577; break;                               // arms wide
+                    case 769: value = 578; break;                               // drawn back
+                    case 770: value = kind >> 8 == 2 ? 578 : 583; break;        // still, just before; and after it
+                    case 771: value = 581; break;                               // out
+                    case 772: value = 582; break;
+                    default: break;                                             // in a jump they have the same numbers
+                }
+                value += pictures;
+            }
+            if (n == kSound && value == 0x2CC0) value = pictures == kKensPictures ? 0x1890 : 0x20D0;
+        }
+        out.Half(value);
+    }
+}
+
+// Akuma's start by running a script of his that only says how he lands. Others have another script at that place (Ken: the flash of a Super
+// Art), so theirs says it here: touch down as in any jump, then these, on his feet or down on one knee.
+void LandingSteps(Writer& out, uint32_t standing)
+{
+    constexpr uint32_t kSetTouch = 0x10, kSetStanding = 0x12, kSetCrouching = 0x14, kScripts = 8, kTouch = 2, kAttackList = 5;
+    const uint32_t steps[kLandingSteps][4] = {{kSetTouch, kScripts, kTouch, 1}, {kSetStanding, kAttackList, standing, 1}, {kSetCrouching, kAttackList, standing + 1, 1}};
+    for (const auto& step : steps)
+        for (uint32_t n = 0; n < kShortStep / 2; ++n) out.Half(n < 4 ? step[n] : 0);
+}
+
+bool Known(const uint8_t* base)
+{
+    if (Word(base, kFighterData + kDataSize * kKen + kAttacks) != 0x82DD14D0 || Word(base, kFighterData + kDataSize * kSean + kAttacks) != 0x82DC37D0)
+        return false;
+    const uint32_t hadoken = Attack(base, kKen, kKensHadoken), air = Attack(base, kAkuma, kAkumasAirHadoken);
+    if (Half(base, hadoken - 8) != 6 || Half(base, hadoken + 6) != 0x3BE0 || Half(base, air - 8) != 4 || Half(base, air + 16 + 6) != 0x49A1) return false;
+    for (const Fighter& f : kFighters)
+        for (const uint32_t set : {0u, 56u}) {
+            const uint32_t now = Word(base, Word(base, kCommands + 4 * uint32_t(f.number)) + 4 * (set + uint32_t(f.place)));
+            if (now != kNoCommand && (now < kRoom || now >= kRoomEnd)) return false;
+        }
+    return true;
+}
+
+// Fills the fighter's room: his attacks' list, longer, the new animations, the command and the lines that lead from it to them.
+struct Made { uint32_t attacks, command, lines; };
+Made Places(const Fighter& f)
+{
+    const uint32_t attacks = RoomOf(f), command = attacks + 4 * (f.animations + kNewAnimations), lines = command + kCommandSize;
+    return {attacks, command, lines};
+}
+
+bool Make(uint8_t* base, const Fighter& f)
+{
+    const bool sean = f.number == kSean;
+    const Made at = Places(f);
+    const uint32_t end = RoomOf(f) + kRoomEach, own = Attacks(base, f.number);
+    // His own animations stay where they are; the list says how far away each is.
+    for (uint32_t i = 0; i < f.animations; ++i) PutWord(base, at.attacks + 4 * i, Word(base, own + 4 * i) + own - at.attacks);
+
+    const uint32_t from = Word(base, Word(base, kCommands + 4 * uint32_t(sean ? kKen : kAkuma)) + 4 * uint32_t(sean ? kHadoken : kAkumasAir));
+    Writer command{base, at.command, at.lines};
+    command.Copy(from, kCommandSize);
+
+    const uint32_t lines_end = at.lines + kLineSize * 4 * uint32_t(f.place - f.first + 1);
+    Writer lines{base, at.lines, lines_end};
+    lines.Copy(OwnLines(f), kLineSize * 4 * uint32_t(f.moves));
+    const uint32_t akumas = Word(base, kSteps + 16 * kAkuma + 12);
+    for (uint32_t strength = 0; strength < 4; ++strength) {
+        lines.Half(sean ? 0 : Half(base, akumas + kLineSize * strength));
+        lines.Half(f.animations + strength);
+        lines.Half(0);
+    }
+
+    Writer out{base, (lines_end + 3) & ~3u, end};
+    for (uint32_t strength = 0; strength < 4; ++strength) {
+        // Akuma has no EX one, and his fourth is his third.
+        const uint32_t source = sean ? Attack(base, kKen, kKensHadoken + strength) : Attack(base, kAkuma, kAkumasAirHadoken + (strength < 3 ? strength : 2));
+        const uint32_t size = sean ? kStepBytes : kShortStep;
+        out.Copy(source - 8, 8);
+        PutWord(base, at.attacks + 4 * (f.animations + strength), out.at - at.attacks);
+        for (uint32_t step = source;; step += size) {
+            if (!sean && step == source) {
+                LandingSteps(out, f.animations + 4);
+                continue;
+            }
+            if (sean) SeansStep(out, step, f.animations, 0x1F);  // the flash of his EX tackle
+            else AirStep(out, step, f.pictures, f.animations);
+            const uint32_t kind = Half(base, step);
+            if (!out.fits || kind == kGoTo || kind == 1 || kind >> 8 == 0xFA) break;
+        }
+    }
+    for (uint32_t i = 0; !sean && i < 2; ++i) {
+        const uint32_t list = Word(base, kFighterData + kDataSize * kAkuma + kLandings), source = list + (Word(base, list + 4 * (kAkumasLanding + i)) & ~3u);
+        out.Copy(source - 8, 8);
+        PutWord(base, at.attacks + 4 * (f.animations + 4 + i), out.at - at.attacks);
+        for (uint32_t step = source;; step += kShortStep) {
+            AirStep(out, step, f.pictures, 0);
+            if (!out.fits || Half(base, step) >> 8 == 0xFA) break;
+        }
+    }
+    return command.fits && lines.fits && out.fits;
+}
+
+}  // namespace
+
+bool SetNewMoves(uint8_t* base, bool on)
+{
+    if (!Known(base)) return false;
+    if (on)
+        for (const Fighter& f : kFighters)
+            if (!Make(base, f)) return false;
+    for (const Fighter& f : kFighters) {
+        const Made made = Places(f);
+        const uint32_t commands = Word(base, kCommands + 4 * uint32_t(f.number));
+        for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(f.place)), on ? made.command : kNoCommand);
+        PutWord(base, kSteps + 16 * uint32_t(f.number) + 4 * uint32_t(f.group), on ? made.lines : OwnLines(f));
+    }
+    KeepAnimations(base, on);
+    return true;
+}
+
+void KeepAnimations(uint8_t* base, bool on)
+{
+    for (const Fighter& f : kFighters) {
+        const uint32_t loaded = kLoadedData + kDataSize * base[kLoadedPlace + uint32_t(f.number)] + kAttacks;
+        const uint32_t now = Word(base, loaded), own = Attacks(base, f.number), ours = Places(f).attacks;
+        if (now == (on ? own : ours)) PutWord(base, loaded, on ? ours : own);
+    }
+}
+
+int NewCommand(int fighter)
+{
+    for (const Fighter& f : kFighters)
+        if (f.number == fighter) return f.place;
+    return 0;
+}
+
+uint32_t CommandAt(const uint8_t* base, int fighter, int place) { return Word(base, Word(base, kCommands + 4 * uint32_t(fighter)) + 4 * uint32_t(place)); }
+
+bool InAirHadoken(const uint8_t* base, uint32_t fighter)
+{
+    constexpr uint32_t kMove = 0x28;
+    return Half(base, fighter + kMove) == kAirNumber;
+}
+
+uint32_t AkumasPaths(const uint8_t* base) { return Word(base, kFighterData + kDataSize * kAkuma + kPathsAt); }
+
+}  // namespace sf3tsoereborn::moves

@@ -50,7 +50,8 @@ constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80;
 
 // default.bin has 29 rows of plain black from 462 on that nothing uses. Three for each projectile that looks like another one.
 constexpr int kFreeRows = 462, kRowsEach = 3, kFreeForPlayer = 14;
-static_assert(kRowsEach * kMostThrown <= kFreeForPlayer);
+constexpr int kNewRows = 2;  // the last ones, for a new move
+static_assert(kRowsEach * kMostThrown + kNewRows <= kFreeForPlayer);
 
 uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
 uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
@@ -68,6 +69,8 @@ uint32_t g_next_square = kFirstTurnedSquare;
 
 struct Swapped { const Thrown* thrown; const ProjectileLook* look; int row, size; const Turn* turn; };  // `row`: what to draw with; `size` in percent
 struct Ready { int fighter = 0; std::vector<Swapped> swaps; };
+struct NewReady { const NewThrown* thrown = nullptr; int row = 0; };
+std::array<NewReady, 2> g_new;
 std::array<Ready, 2> g_ready;            // only the game's own thread uses these
 std::map<int, uint32_t> g_pictures;      // files that we've read ourselves, by number: where they are
 
@@ -205,7 +208,54 @@ std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
     return {};
 }
 
+// The projectile of a new move. Its pictures and how it ends are as in its own animation; only the colours are ours.
+std::optional<Drawing> DrawnNew(const uint8_t* base, uint32_t object)
+{
+    const NewReady& ready = g_new[Half(base, object + kPlayer) & 1];
+    if (!ready.thrown || Half(base, object + kFighter) != ready.thrown->fighter || !base[object + kDrawn] || !Half(base, object + kPicture)) return {};
+    const uint32_t record = Word(base, object + kRecord);
+    if (record < kRecords || record >= kRecords + kRecordCount * kRecordSize) return {};
+    const auto& flies = ready.thrown->flies;
+    if (std::ranges::find(flies, base[record + 8]) == std::end(flies)) return {};
+    return Drawing{Half(base, object + kPicture), ready.row, ProjectileLooks()[size_t(ready.thrown->look)].file, 100};
+}
+
 }  // namespace
+
+void PrepareNewThrown(PPCContext& ctx, uint8_t* base, int player, int fighter)
+{
+    NewReady& ready = g_new[size_t(player)];
+    ready = {};
+    const auto all = AllNewThrown();
+    const auto found = std::ranges::find(all, fighter, &NewThrown::fighter);
+    if (found == all.end()) return;
+    const ProjectileLook& look = ProjectileLooks()[size_t(found->look)];
+    if (!HavePictures(base, look.file)) {
+        REXLOG_WARN("[projectiles] no pictures for the new move of fighter {}", fighter);
+        return;
+    }
+    // His own Hadoken's row, light to dark, and the next one, which one of the ways it ends uses.
+    constexpr int kRyu = 2, kBlue = 19, kLightToDark = 28;
+    const auto file = [](int whose) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "Colors/pl%02dpl.bin", kRoster[size_t(whose)].file);
+        return ReadGameFile(name);
+    };
+    const auto shades = [](const std::vector<uint8_t>& from, int row) {
+        std::map<int, Colour> out;
+        for (int i = 1; i <= kLightToDark; ++i)
+            if (const size_t at = 2 * (size_t(row) * kColours + size_t(i)); at + 2 <= from.size()) out[i] = FromGame(uint16_t(from[at] | from[at + 1] << 8));
+        return out;
+    };
+    const auto ryus = file(kRyu);
+    const int first = kFreeRows + kFreeForPlayer * player + kRowsEach * kMostThrown;
+    for (int i = 0; i < kNewRows; ++i) PaintRow(ctx, base, first + i, ryus, kBlue + i, nullptr);
+    if (look.row != kBlue) {
+        const auto painted = InShadesOf(shades(file(look.fighter), look.row), shades(ryus, kBlue));
+        PaintRow(ctx, base, first + look.row - kBlue, ryus, kBlue, &painted);
+    }
+    ready = {&*found, first};
+}
 
 void PrepareBelt(uint8_t* base, int player, bool own)
 {
@@ -253,7 +303,8 @@ REX_HOOK_RAW(sub_822EF440)
     using namespace sf3tsoereborn::colours;
     const uint32_t object = ctx.r3.u32;
     KeepBelt(base);
-    const auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
+    auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
+    if (!as && Half(base, object + kType) == kProjectile) as = DrawnNew(base, object);
     if (!as) return __imp__sub_822EF440(ctx, base);
 
     // The pictures, for as long as this takes
