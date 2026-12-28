@@ -436,7 +436,10 @@ void Succeed(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 0; }
 
 void ConnectStatus(PPCFunc*, PPCContext& ctx, uint8_t*) { ctx.r3.u64 = 2; }  // XNET_CONNECT_STATUS_CONNECTED
 
-void TickSessions() { TheSessions().Tick(); }
+void TickSessions() {
+  TheSessions().Tick();
+  KeepMeeting();
+}
 
 std::optional<rules::RuleBytes> HostedRules() { return TheSessions().Rules(); }
 void ChangeHostedRules(const rules::RuleBytes& changed) { TheSessions().ChangeRules(changed); }

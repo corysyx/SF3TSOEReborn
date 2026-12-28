@@ -106,6 +106,9 @@ set(SF3TSOEREBORN_SOURCES
     src/online/live_session.cpp
     src/online/live_socket.cpp
     src/online/lobby_ping.cpp
+    src/online/meeting.cpp
+    src/online/meeting_place.cpp
+    src/online/meeting_socket.cpp
     src/online/play_online.cpp
     src/online/play_online_menu.cpp
     src/online/router.cpp
@@ -142,6 +145,9 @@ if(WIN32)
     target_link_libraries(miniupnpc PUBLIC ws2_32 iphlpapi)
 endif()
 target_link_libraries(sf3tsoereborn PRIVATE miniupnpc)
+if(WIN32)
+    target_link_libraries(sf3tsoereborn PRIVATE winhttp)  # src/online/meeting_socket.cpp
+endif()
 
 # Title-update builds: the achievements bridge hooks the game's XAM thunks by
 # their hardcoded vanilla guest addresses (sub_825D8028 etc.). The title update

@@ -58,3 +58,9 @@ add_host_test(game_font_test game_font_test.cpp ${REPO_SRC}/lobby/game_font.cpp)
 
 # The Esc menu's controller (Track A)
 add_host_test(menu_pad_test menu_pad_test.cpp ${REPO_SRC}/menu/menu_pad.cpp)
+
+# Finding friends without codes (Track A). tests/meeting runs it against the real server code.
+add_host_test(meeting_test meeting_test.cpp ${REPO_SRC}/online/meeting.cpp ${REPO_SRC}/online/meeting_socket.cpp)
+if(WIN32)
+    target_link_libraries(meeting_test PRIVATE winhttp)
+endif()

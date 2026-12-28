@@ -164,6 +164,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     stats_overlay_.reset();
     colour_overlay_.reset();
     lobby_overlay_.reset();
+    sf3tsoereborn::online::EndMeeting();
     sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
   }
 

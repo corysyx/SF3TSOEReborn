@@ -6,6 +6,8 @@
 #include "lobby/lobby_overlay.h"
 #include "lobby/switch_menu_draw.h"
 #include "menu/menu_pad.h"
+#include "online/live_intercept.h"
+#include "online/play_online.h"
 #include "online/play_online_menu.h"
 
 #include <algorithm>
@@ -113,11 +115,11 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 15> kBasicCvarNames = {
+constexpr std::array<const char*, 16> kBasicCvarNames = {
     "fullscreen",    "resolution",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
-    "show_game_fps", "show_online_ping"};
+    "show_game_fps", "show_online_ping", "online_friends"};
 
 
 // Named resolution presets offered by DrawResolutionRow, ordered ascending.
@@ -633,6 +635,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
 
   void DrawOnlineTab() {
     online::DrawPlayOnline();
+    if (online::Enabled() && online::FriendsPossible()) DrawTick("online_friends", "Go online by itself, so friends find my matches");
     ImGui::SeparatorText("You");
     DrawUserNameRow();
     Note("Your friend sees this name. It changes after a restart.");

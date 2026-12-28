@@ -85,3 +85,8 @@ __pycache__/
 CLAUDE.md
 .mcp.json
 opencode.json
+
+# The meeting place server, and the key that says who this player is there
+/server/node_modules/
+/server/.wrangler/
+/online-key

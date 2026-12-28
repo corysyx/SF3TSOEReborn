@@ -11,6 +11,7 @@
 
 #include "link.h"
 #include "live_session.h"
+#include "meeting.h"
 
 namespace sf3tsoereborn::online {
 
@@ -20,6 +21,16 @@ std::optional<std::string> JoinOnline(std::string_view code);        // gives wh
 std::optional<std::string> EnterOnlineReply(std::string_view code);  // the same
 void StopOnline(std::chrono::milliseconds wait = std::chrono::milliseconds(0));
 LinkStatus OnlineStatus();
+
+// Friends without codes (meeting.h). Goes online by itself; call often. Does nothing without a server's address, with several
+// copies on one PC, or with the setting online_friends off.
+void KeepMeeting();
+void EndMeeting();
+bool FriendsPossible();  // there is a server to find them with
+MeetingView Friends();
+void AddFriend(std::string_view label);
+void AcceptFriend(int id);
+void RemoveFriend(int id);
 
 // For the game's calls
 uint64_t ThisIdentity();

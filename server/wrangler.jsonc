@@ -1,0 +1,9 @@
+{
+  // The meeting place for friends (docs/online/meeting-place.md). Cloudflare's free plan is enough.
+  "name": "sf3-online",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "PLACE", "class_name": "MeetingPlace" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingPlace"] }]
+}

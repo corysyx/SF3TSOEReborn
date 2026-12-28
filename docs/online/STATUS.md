@@ -298,3 +298,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): **plan, not started:** colours for the life and S.A. bars, next to Colour Edit (**Track B, say so here before
   starting, so that we don't both do it**); a build with the title update and DLC. The update we have (0.0.3.3) isn't the one in
   `sf3tsoereborn_tu_config.toml`: none of its addresses fit, and all of ours would have to be found again.
+- 2026-12-28 (Track A): **friends without codes**, see `docs/online/meeting-place.md`. A small Cloudflare server passes the join
+  codes between accepted friends, and the game's own Player Match menus do the rest. Built and tested with two pretend
+  players and the real server code, **not yet in the real game**. It stays off until our server's address is in
+  `online_server`. The fight isn't changed, so `kOnlineVersion` stays 7. The file `online-key` is secret: never send or commit it.
