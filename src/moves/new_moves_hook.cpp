@@ -51,26 +51,28 @@ REX_HOOK_RAW(sub_8232F210)
     __imp__sub_8232F210(ctx, base);
 }
 
-// (fighter): makes his commands ready, as a round starts. The one that we added is ready after it.
-REX_EXTERN(__imp__sub_8233E450);
+// Reads the inputs of a fighter against his commands, each frame. The game makes only as many commands ready as it says he has, whenever
+// it sets him up, and turns the rest off; so the one that we added is made ready here, as soon as it's found turned off.
+REX_EXTERN(__imp__sub_8233AA40);
 REX_EXTERN(sub_8233A768);  // (place): starts to read the command at kReading
 
-REX_HOOK_RAW(sub_8233E450)
+REX_HOOK_RAW(sub_8233AA40)
 {
-    constexpr uint32_t kReading = 0x83437C2C, kState = 0x16;  // of an input: two bytes for each command, 0xFFFF while it isn't there
-    const uint32_t fighter = ctx.r3.u32;
-    const PPCContext before = ctx;
-    __imp__sub_8233E450(ctx, base);
-    if (!g_on || !IsFighter(fighter)) return;
-    const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number);
-    if (!place) return;
-    const uint32_t state = Word(base, fighter + kInput) + kState + 2 * uint32_t(place);
-    base[state] = base[state + 1] = 0;
-    PutWord(base, kReading, sf3tsoereborn::moves::CommandAt(base, number, place));
-    PPCContext call = before;  // a copy, further down the stack, so that the game's own call carries on untouched
-    call.r1.u64 = (before.r1.u32 - 0x200) & ~0xFu;
-    call.r3.u64 = uint32_t(place);
-    sub_8233A768(call, base);
+    constexpr uint32_t kReader = 0x834366F8, kReading = 0x83437C2C, kReadingPlayer = 0x83437362, kState = 0x16;
+    const uint32_t fighter = g_on ? Word(base, kReader) : 0;
+    if (IsFighter(fighter)) {
+        const int number = base[fighter + kNumber] << 8 | base[fighter + kNumber + 1], place = sf3tsoereborn::moves::NewCommand(number);
+        const uint32_t state = Word(base, fighter + kInput) + kState + 2 * uint32_t(place);  // two bytes for each command
+        if (place && base[state] == 0xFF && base[state + 1] == 0xFF) {
+            base[state] = base[state + 1] = 0;
+            base[kReadingPlayer] = base[fighter + 8], base[kReadingPlayer + 1] = base[fighter + 9];
+            PutWord(base, kReading, sf3tsoereborn::moves::CommandAt(base, number, place));
+            PPCContext call = ctx;  // a copy, so that the game's own call carries on untouched
+            call.r3.u64 = uint32_t(place);
+            sub_8233A768(call, base);
+        }
+    }
+    __imp__sub_8233AA40(ctx, base);
 }
 
 // One frame of an attack of Ryu's (0x82462F08) or Ken's (0x82467A50), by its number. The air Hadoken is Akuma's, with his paths.

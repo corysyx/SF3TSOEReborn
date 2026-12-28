@@ -17,6 +17,8 @@ constexpr uint32_t kDataSize = 100, kAttacks = 6 * 4, kLandings = 7 * 4, kPathsA
 constexpr int kFirstMove = 28, kFirstAirMove = 46;  // among the commands
 constexpr int kSeansPlace = 33, kAirPlace = 47;     // the first that they have free: after the moves that ask for more, such as the tackle
 constexpr int kHadoken = 29, kAkumasAir = 46;       // Ken's and Akuma's
+constexpr int kTackle = 28;                         // Sean's
+constexpr uint32_t kOwnTackle = 0x82108154, kTackleSize = 52, kOurTackleSize = 60;
 constexpr uint32_t kAirNumber = 25;                 // of the move, as Akuma's
 constexpr uint32_t kCommandSize = 52, kLineSize = 6;  // a line: path, animation, and one that's for other moves
 
@@ -144,6 +146,13 @@ void LandingSteps(Writer& out, uint32_t standing)
         for (uint32_t n = 0; n < kShortStep / 2; ++n) out.Half(n < 4 ? step[n] : 0);
 }
 
+struct Made { uint32_t attacks, command, lines, tackle; };
+Made Places(const Fighter& f)
+{
+    const uint32_t attacks = RoomOf(f), command = attacks + 4 * (f.animations + kNewAnimations), tackle = command + kCommandSize, lines = tackle + (f.number == kSean ? kOurTackleSize : 0);
+    return {attacks, command, lines, tackle};
+}
+
 bool Known(const uint8_t* base)
 {
     if (Word(base, kFighterData + kDataSize * kKen + kAttacks) != 0x82DD14D0 || Word(base, kFighterData + kDataSize * kSean + kAttacks) != 0x82DC37D0)
@@ -155,17 +164,12 @@ bool Known(const uint8_t* base)
             const uint32_t now = Word(base, Word(base, kCommands + 4 * uint32_t(f.number)) + 4 * (set + uint32_t(f.place)));
             if (now != kNoCommand && (now < kRoom || now >= kRoomEnd)) return false;
         }
+    const uint32_t tackle = Word(base, Word(base, kCommands + 4 * uint32_t(kSean)) + 4 * uint32_t(kTackle));
+    if (tackle != kOwnTackle && tackle != Places(kFighters[0]).tackle) return false;
     return true;
 }
 
 // Fills the fighter's room: his attacks' list, longer, the new animations, the command and the lines that lead from it to them.
-struct Made { uint32_t attacks, command, lines; };
-Made Places(const Fighter& f)
-{
-    const uint32_t attacks = RoomOf(f), command = attacks + 4 * (f.animations + kNewAnimations), lines = command + kCommandSize;
-    return {attacks, command, lines};
-}
-
 bool Make(uint8_t* base, const Fighter& f)
 {
     const bool sean = f.number == kSean;
@@ -177,6 +181,14 @@ bool Make(uint8_t* base, const Fighter& f)
     const uint32_t from = Word(base, Word(base, kCommands + 4 * uint32_t(sean ? kKen : kAkuma)) + 4 * uint32_t(sean ? kHadoken : kAkumasAir));
     Writer command{base, at.command, at.lines};
     command.Copy(from, kCommandSize);
+    if (sean) {
+        // His tackle is back, down, forward, with or without the diagonals, so it would also take a Hadoken shortly after a step back.
+        // Its half circle has to go through down-back now, as any that's rolled does.
+        constexpr uint32_t kUpToBack = 2 * 16, kDownBack = 0x800A, kFrames = 14;
+        command.Copy(kOwnTackle, kUpToBack);
+        for (const uint32_t half : {1u, kFrames, 0u, kDownBack}) command.Half(half);
+        command.Copy(kOwnTackle + kUpToBack, kTackleSize - kUpToBack);
+    }
 
     const uint32_t lines_end = at.lines + kLineSize * 4 * uint32_t(f.place - f.first + 1);
     Writer lines{base, at.lines, lines_end};
@@ -231,6 +243,8 @@ bool SetNewMoves(uint8_t* base, bool on)
         const uint32_t commands = Word(base, kCommands + 4 * uint32_t(f.number));
         for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(f.place)), on ? made.command : kNoCommand);
         PutWord(base, kSteps + 16 * uint32_t(f.number) + 4 * uint32_t(f.group), on ? made.lines : OwnLines(f));
+        if (f.number == kSean)
+            for (const uint32_t set : {0u, 56u}) PutWord(base, commands + 4 * (set + uint32_t(kTackle)), on ? made.tackle : kOwnTackle);
     }
     KeepAnimations(base, on);
     return true;

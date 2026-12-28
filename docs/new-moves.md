@@ -20,7 +20,10 @@ Nothing in the game's code changes. `src/moves/new_moves.cpp` makes longer copie
 never uses (0x8350EC40 to 0x83510000, the same address on every PC) and points the game at them, or back at its own when it's off:
 
 - commands (`0x82E3E598`): 56 for each fighter. Sean's place 33 and Ryu's and Ken's 47 are free. The game only makes ready as many as
-  it thinks a fighter has, so `sub_8233E450` is followed by `sub_8233A768` for the new one;
+  it thinks a fighter has (`sub_8233E450`), so before `sub_8233AA40` reads a fighter's inputs, `sub_8233A768` is run for the new one if
+  it's found turned off;
+- Sean's tackle (place 28) is back, down, forward, with or without the diagonals, and came out for any Hadoken within a sixth of a second of
+  a step back. With the new moves on, its half circle has to go through down-back;
 - lines from a command and strength to an animation (`0x82DF4984`);
 - attacks (`0x820F92B0`, copied to `0x83372D20` and from there to the fighter by `sub_8232F210`).
 
