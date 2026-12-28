@@ -40,6 +40,9 @@ int AnimationOwner(const uint8_t* base, uint32_t fighter);
 // Who an attack belongs to: a fighter's, or something's that he threw. As it lands, the game asks for the attacker's number to look up how
 // the other one flies and how much it hurts. 0: the attacker's own.
 int AttackOwner(const uint8_t* base, uint32_t attacker);
+// How somebody flies who is hit goes by the attacker's number, from a list that only has the paths of the two fighters who are there. This
+// puts another one's in it. Without them the game reads from address 0 and stops.
+void BringFlightPaths(uint8_t* base, int owner);
 
 // For as long as the game runs a frame of the other one's move: all that belongs to him (animations, paths, boxes, hits) in place of the
 // fighter's own.

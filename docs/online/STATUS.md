@@ -372,3 +372,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   docs/new-moves.md; new hooks `0x822F7888`, `0x822FBD60`, `0x822C9868`, `0x822CA5D0`). **The other player sees projectiles** that look like another one, with their colours and sizes
   (docs/colours.md). `PackEffects` is now `PackLook` in `projectiles.*`. **The chart** has 288 colours; the ready-made suits name theirs. **Esc** has a page Display with Window, Borderless
   and Fullscreen, and a window of any size. **Old HD pictures** update by themselves. To check in the real game: all of these; none has been seen running.
+- 2026-12-28 (Track A): **the crash with a borrowed move is fixed** (`Unhandled guest access violation: read of guest 0x0000012C` and `0x00000690`), found in the user's logs: version 17 gave the hit
+  to Akuma or Ken, whose flight paths aren't loaded unless he's in the fight (`BringFlightPaths`, see the end of docs/new-moves.md). `kOnlineVersion` is **18**, so that nobody plays with 17.
+  Seen by the user in the real game with 17: the lobby's pictures, the window modes and an online match with changed projectiles work. **Not yet seen: the borrowed moves.** Dujean's track goes on with those.

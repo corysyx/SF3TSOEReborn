@@ -332,6 +332,7 @@ public:
         if (!owner) return;
         const uint32_t fighter = Half(base, attacker + kKind) == 1 ? attacker : Word(base, attacker + kThrower);
         if (!IsFighter(fighter)) return;
+        sf3tsoereborn::moves::BringFlightPaths(base, owner);
         at_ = fighter + kNumber, own_ = Half(base, at_);
         PutHalf(base, at_, uint32_t(owner));
     }

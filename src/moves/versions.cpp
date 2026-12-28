@@ -168,6 +168,13 @@ int AttackOwner(const uint8_t* base, uint32_t attacker)
     return 0;
 }
 
+void BringFlightPaths(uint8_t* base, int owner)
+{
+    constexpr uint32_t kFlightPaths = 0x83372CC0, kInData = 96;  // the 25th address of a fighter's; filled by sub_822BFFD0
+    const uint32_t at = kFlightPaths + 4 * uint32_t(owner);
+    if (!Word(base, at)) PutWord(base, at, Word(base, kFighterData + kDataSize * uint32_t(owner) + kInData));
+}
+
 Borrowed::Borrowed(uint8_t* base, uint32_t fighter, int donor) : base_(base), fighter_(fighter)
 {
     for (size_t i = 0; i < kTables; ++i) {

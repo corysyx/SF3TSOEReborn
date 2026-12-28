@@ -282,6 +282,12 @@ static void Owners()
     CHECK(AttackOwner(base, kFighter) == kKen);
     half(kFighter + 0x39C, kKen);
     CHECK(AttackOwner(base, kFighter) == 0);
+
+    // The paths of somebody who isn't in the fight are brought in from the game's data; those that are there stay.
+    constexpr uint32_t kPathList = 0x83372CC0, kData = 0x820F92B0;
+    word(kData + 100 * uint32_t(kAkuma) + 96, 0x82D22064), word(kData + 100 * uint32_t(kKen) + 96, 0x82C6A910), word(kPathList + 4 * uint32_t(kKen), 0x82000004);
+    BringFlightPaths(base, kAkuma), BringFlightPaths(base, kKen);
+    CHECK(base[kPathList + 4 * kAkuma] == 0x82 && base[kPathList + 4 * kAkuma + 3] == 0x64 && base[kPathList + 4 * kKen + 3] == 0x04 && base[kPathList + 4 * kRyu] == 0);
 }
 
 int main()
