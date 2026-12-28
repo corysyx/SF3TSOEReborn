@@ -39,6 +39,7 @@
 #include "online/play_online.h"
 #include "menu/button_icons.h"
 #include "settings.h"
+#include "video/crt_filter.h"
 #include "version.generated.h"
 
 // Single on/off vsync toggle for this renderer, layered on top of the SDK's
@@ -121,6 +122,9 @@ class Sf3tsoerebornApp : public rex::ReXApp {
 
     sf3tsoereborn::menu::ShowPlayStationButtons(rex::cvar::GetFlagByName("button_icons") == "playstation");
 
+    // Before the row below, which changes the options screen too when the filters can work
+    sf3tsoereborn::video::Prepare(user_settings_path());
+
     // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit");
 
@@ -152,6 +156,10 @@ class Sf3tsoerebornApp : public rex::ReXApp {
       return stats;
     });
   }
+
+  // Twice: before the engine makes the shaders it knows from last time, and after it has set up its own list of changed ones.
+  void OnPreLaunchModule() override { sf3tsoereborn::video::PutShader(*runtime(), /*with_pictures=*/false); }
+  void OnPostLaunchModule(rex::system::XThread*) override { sf3tsoereborn::video::PutShader(*runtime(), /*with_pictures=*/true); }
 
   // Curated player-facing settings dialog on F4 (see settings.h); returning
   // nullptr here would fall back to the SDK's developer settings panel.

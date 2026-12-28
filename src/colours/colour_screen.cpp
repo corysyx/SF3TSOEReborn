@@ -31,6 +31,7 @@
 #include "lobby/game_font.h"
 #include "lobby/lobby_overlay.h"
 #include "menu/button_icons.h"
+#include "video/crt_filter.h"
 
 namespace sf3tsoereborn::colours {
 namespace {
@@ -317,6 +318,14 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
         return;
     }
     if (menu::PlayStationButtons()) *changed = WithPlayStationIcons(std::move(*changed), menu::MenusWithIcons());
+    if (video::Ready()) {  // after the icons, which know that file by its length
+        constexpr std::string_view kOptions = "flash/options.gfx";
+        const auto options = lobby::FromZip(*changed, kOptions);
+        const auto longer = options ? video::AddFilterRow(*options) : std::nullopt;
+        auto whole = longer ? ReplaceInZip(*changed, kOptions, *longer) : std::nullopt;
+        if (whole) *changed = std::move(*whole);
+        else REXLOG_WARN("[crt] the options screen's file isn't as expected; it keeps ON and OFF, and only the Esc menu has the filters");
+    }
     std::error_code error;
     std::filesystem::create_directories(copies / "zip", error);
     std::ofstream out(copies / "zip" / "screens.zip", std::ios::binary);

@@ -98,6 +98,8 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/clean_pictures.cpp
     src/menu/menu_pad.cpp
     src/menu/stats_overlay.cpp
+    src/video/crt_filter.cpp
+    src/video/filter_row.cpp
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/rules/custom_combo.cpp
