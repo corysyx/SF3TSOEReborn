@@ -106,6 +106,13 @@ const RuleBytes& DefaultRules()
     return kDefaultRules;
 }
 
+RuleBytes ArcadeRules()
+{
+    RuleBytes rules = kDefaultRules;
+    rules[kNewMoves] = 0;
+    return rules;
+}
+
 std::string ValueWords(const Switch& s, uint8_t value)
 {
     std::string_view words = s.values ? s.values : "";

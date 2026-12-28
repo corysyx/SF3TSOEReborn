@@ -19,7 +19,7 @@ void DrawMenu(Canvas& canvas, const View& view)
     canvas.Box(-2000, -2000, 3280, 2720, IM_COL32(0, 0, 0, 205), IM_COL32(0, 0, 0, 205));
 
     canvas.Text(640, 102, 34, kText, view.in_settings ? "DIP SWITCHES" : "LOBBY DIP SWITCHES", 0.5f);
-    canvas.Text(640, 137, 18, kDim, "Settings and the online lobby share these. They count in Versus, in training and in matches you host.", 0.5f);
+    canvas.Text(640, 137, 18, kDim, "They count in Arcade, Local Match, training and player matches that you host. Not in ranked matches or tournaments.", 0.5f);
     canvas.Box(kLeft, kTop, kRight, kBottom, IM_COL32(30, 30, 30, 255), IM_COL32(4, 4, 4, 255));
     canvas.Frame(kLeft, kTop, kRight, kBottom, IM_COL32(70, 70, 70, 255));
 
@@ -59,7 +59,7 @@ void DrawMenu(Canvas& canvas, const View& view)
     float x = canvas.Button(168, 684, "B", kRed, "DONE");
     x = canvas.Button(x, 684, "LT", kGrey, "PAGE LEFT");
     x = canvas.Button(x, 684, "RT", kGrey, "PAGE RIGHT");
-    canvas.Button(x, 684, "Y", kYellow, "RESET DEFAULT");
+    canvas.Button(x, 684, "Y", kYellow, menu.AsksReset() ? "PRESS AGAIN TO RESET ALL" : "RESET ALL", menu.AsksReset() ? kSelected : kText);
 }
 
 }  // namespace

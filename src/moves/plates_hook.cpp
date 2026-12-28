@@ -73,6 +73,7 @@ std::vector<Plate> PlatesFor(const uint8_t* base, uint32_t player)
 }
 
 bool t_asked_by_plates = false;
+LastPicks g_last;  // only the game's own thread uses it, and every PC in an online match goes through the same picking
 
 bool NoArtToPick(PPCContext& ctx, uint8_t* base)
 {
@@ -101,12 +102,19 @@ Choosing Start(const uint8_t* base, uint32_t player)
 
 sf3tsoereborn::moves::Custom sf3tsoereborn::moves::ChosenBy(const uint8_t* base, int player)
 {
-    // Nobody chose for the computer's fighter, or in a fight without that screen: the original.
-    const uint8_t kept = base[kLastArtOf + uint32_t(player)];
-    const int custom = HasChoice(kept) ? ChoiceOf(kept) : 0;
+    // Nobody chose for the computer's fighter, or in a fight without that screen: the original. But versus, online and in training a fight
+    // without picking is a rematch, with what was picked before.
+    constexpr uint32_t kMode = 0x83435412;
+    constexpr uint8_t kVersus = 1, kTraining = 3;  // online is 2
+    const uint8_t kept = base[kLastArtOf + uint32_t(player)], mode = base[kMode];
+    const int fighter = base[kFighterOf + uint32_t(player)];
+    const bool rematches = base[kPlayed] && mode >= kVersus && mode <= kTraining;
+    const int custom = HasChoice(kept) ? ChoiceOf(kept) : rematches ? g_last.Of(player, fighter) : 0;
     if (custom < 1 || custom > kSlots) return {};
-    return CustomsOf(base, player, base[kFighterOf + uint32_t(player)])[size_t(custom - 1)];
+    return CustomsOf(base, player, fighter)[size_t(custom - 1)];
 }
+
+void sf3tsoereborn::moves::PicksAgain(int player) { g_last.Forget(player); }
 
 bool sf3tsoereborn::moves::PlatesAsk() { return t_asked_by_plates; }
 
@@ -164,6 +172,7 @@ REX_HOOK_RAW(sub_822DDF18)
     base[kArtOf + player] = uint8_t(now.art);
     const Plate& chosen = plates[size_t(now.plate) % plates.size()];
     base[kLastArtOf + player] = KeepChoice(now.art, chosen.custom);
+    g_last.Picked(int(player), base[kFighterOf + player], chosen.custom);
     REXLOG_INFO("[moves] player {} chose version {} of fighter {}", player + 1, chosen.custom, base[kFighterOf + player]);
 }
 

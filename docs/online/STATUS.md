@@ -408,3 +408,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): `new-moves` is merged into `online`, as corysyx asked, with version 23. Its moves still have to be tried in the real game.
 - 2026-12-28 (Track A): two controllers on one PC, and a full Controls page in the Esc menu ([controllers.md](../controllers.md)). Tried with made-up
   controllers in the engine's own input code. Not seen in the real game yet.
+- 2026-12-28 (Track A): **rematch, ranked and tournament rules, and Music Packs. `kOnlineVersion` is 24: both run Setup.bat.**
+  - A rematch starts without picking, and the game clears the picked version then, so edited moves went back to the original (seen in a log of an online
+    rematch). `LastPicks` (`src/moves/plates.h`) keeps it until somebody picks again.
+  - Ranked matches and tournaments have the arcade rules without new moves; the two PCs didn't agree there, nor in a player match with every switch at its
+    default ([dip-switches.md](dip-switches.md)). Y in the switch menu asks before it resets.
+  - Content > Music Packs: songs for each stage, the character select and the main menu, at once ([add-ons.md](../add-ons.md)).
+  - Tried with the host tests and the game's own code in an emulator. Not seen in the real game yet.

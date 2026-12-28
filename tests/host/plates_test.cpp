@@ -44,5 +44,11 @@ int main()
     CHECK(!IsOurs(0) && !IsOurs(2) && !IsOurs(0xFFFF) && !HasChoice(0) && !HasChoice(2) && !HasChoice(0xFF) && ArtOf(1) == 1);
     for (int art = 0; art < 3; ++art)
         for (int custom = 0; custom <= kSlots; ++custom) CHECK(HasChoice(KeepChoice(art, custom)) && ArtOf(KeepChoice(art, custom)) == art && ChoiceOf(KeepChoice(art, custom)) == custom);
+    LastPicks last;
+    CHECK(last.Of(0, 2) == 0);
+    last.Picked(0, 2, 1), last.Picked(1, 2, 3);
+    CHECK(last.Of(0, 2) == 1 && last.Of(1, 2) == 3 && last.Of(0, 2) == 1 && last.Of(0, 11) == 0);
+    last.Forget(0);
+    CHECK(last.Of(0, 2) == 0 && last.Of(1, 2) == 3);
     return failed;
 }

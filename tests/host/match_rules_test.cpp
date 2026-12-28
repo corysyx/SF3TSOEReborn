@@ -25,6 +25,7 @@ static void TestPlanExamples()
     CHECK(DefaultRules()[0] == 1);  // ground parry on
     CHECK(IsValid(DefaultRules()));
     CHECK(Changed(DefaultRules()).empty());
+    CHECK(Changed(ArcadeRules()).size() == 1 && !ArcadeRules()[kNewMoves] && FromText(ToText(ArcadeRules())) == ArcadeRules());
 
     RuleBytes r = DefaultRules();
     r[0] = 0;

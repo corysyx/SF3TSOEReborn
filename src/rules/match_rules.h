@@ -55,6 +55,8 @@ int BlockGauge(uint8_t value);
 
 // Arcade default rules: the first 72 bytes exactly as the game holds them.
 const RuleBytes& DefaultRules();
+// The fight as it was in the arcade: the defaults, and without the new moves. For ranked matches and tournaments.
+RuleBytes ArcadeRules();
 
 // True when every switch is within 0 to max and every other byte is the default.
 bool IsValid(const RuleBytes& r);

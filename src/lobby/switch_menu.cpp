@@ -61,8 +61,15 @@ size_t SwitchMenu::RowsOn(size_t page)
 
 SwitchMenu::Result SwitchMenu::Press(uint32_t buttons)
 {
+    if (!buttons) return Result::kNothing;
+    const bool asked = asks_reset_;
+    asks_reset_ = false;
     if (buttons & Presses::kBack) return Result::kDone;
     if (buttons & Presses::kReset) {
+        if (!asked && rules_ != rules::DefaultRules()) {  // one press by mistake would lose all of them
+            asks_reset_ = true;
+            return Result::kMoved;
+        }
         rules_ = rules::DefaultRules();
         return Result::kChanged;
     }

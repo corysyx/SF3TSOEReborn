@@ -130,7 +130,10 @@ bool sf3tsoereborn::moves::NewMovesAllowed(const uint8_t* base)
 {
     using namespace sf3tsoereborn::rules;
     if (base[kArcadeRules]) return false;
-    if (const auto agreed = base[kMode] == kOnline ? OnlineRules() : std::nullopt) return (*agreed)[kNewMoves] != 0;
+    if (base[kMode] == kOnline) {
+        const auto agreed = OnlineRules();
+        return agreed && (*agreed)[kNewMoves] != 0;
+    }
     return SavedExtras()[kNewMoves] != 0;
 }
 

@@ -43,6 +43,7 @@ public:
 
     const rules::RuleBytes& Rules() const { return rules_; }
     bool Changed() const { return rules_ != start_; }
+    bool AsksReset() const { return asks_reset_; }  // Y was pressed once; once more puts every switch back
     size_t Page() const { return page_; }
     size_t Row() const { return row_; }
     size_t Selected() const { return At(page_, row_); }
@@ -53,6 +54,7 @@ public:
 private:
     rules::RuleBytes start_, rules_;
     size_t page_ = 0, row_ = 0;
+    bool asks_reset_ = false;
 };
 
 // The game's words, in the player's language, as UTF-8.

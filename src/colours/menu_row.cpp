@@ -103,19 +103,24 @@ Bytes RowCode()
     };
     rows("mmArrXBOX", {"%exitGame", "CONTENT", "MOVE EDIT", "COLOUR & PROJECTILE", "%helpOptions", "%achievements", "%leaderboards", "%multiplayer",
                        "%singlePlayer"});
-    rows("dlArrayXBOX", {"MATCH PACKS", "DLC CONTENT"});
+    rows("dlArrayXBOX", {"MUSIC PACKS", "MATCH PACKS", "DLC CONTENT"});
     // Without "Join Xbox LIVE Party", which was the last row
     rows("multiplayerArrXBOX", {"%challenges", "%replays", "%tournament", "%playerMatch", "%rankedMatch", "%localMatch"});
 
-    Code later, main_menu, body;
-    later.Push("id").PushVariable("id").Push(2).Do({kSubtract, kSetVariable});
-    for (const auto& [place, message] : {std::pair{kPlace, kRowPicked}, std::pair{kPlace + 1, kMovesPicked}}) {
+    Code later, main_menu, content, body;
+    const auto tell = [](std::string_view message) {
         Code ours;
         ours.Push(message).Push(1).PushVariable("_global").Push("sendGameMessage").Do({kCallMethod, kReturn});
-        main_menu.PushVariable("id").Push(place).Do({kEquals, kNot}).SkipIf(ours);
+        return ours;
+    };
+    later.Push("id").PushVariable("id").Push(2).Do({kSubtract, kSetVariable});
+    for (const auto& [place, message] : {std::pair{kPlace, kRowPicked}, std::pair{kPlace + 1, kMovesPicked}}) {
+        main_menu.PushVariable("id").Push(place).Do({kEquals, kNot}).SkipIf(tell(message));
     }
     main_menu.Push(kPlace).PushVariable("id").Do({kLess, kNot}).SkipIf(later);
     body.PushVariable("menuID").Push("mainMenu").Do({kEquals, kNot}).SkipIf(main_menu);
+    content.PushVariable("id").Push(2).Do({kEquals, kNot}).SkipIf(tell(kMusicPicked));  // the third one in CONTENT, from the top
+    body.PushVariable("menuID").Push("downloadableContent").Do({kEquals, kNot}).SkipIf(content);
     body.PushVariable("id").Push(1).Push("menuCheckBefore").Do({kCallFunction, kPop});
     code.Push("menuCheckBefore").PushVariable("menuCheck").Do({kSetVariable});
     code.Function("menuCheck", "id", body);

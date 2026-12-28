@@ -507,7 +507,7 @@ Bytes WithPlayStationIcons(Bytes zip, std::span<const std::string_view> menus)
 }
 
 void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies,
-                  const std::filesystem::path& music)
+                  std::span<const std::filesystem::path> music)
 {
     {
         State& state = TheState();
@@ -573,7 +573,7 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
     constexpr const char* kPlace = "\\Device\\ColourEdit";
     auto layers = runtime.ModOverlayRoots("game");
     layers.push_back(copies);
-    if (!music.empty()) layers.push_back(music);
+    layers.insert(layers.end(), music.begin(), music.end());
     auto device = std::make_unique<rex::filesystem::HostPathDevice>(kPlace, std::filesystem::absolute(game_files), true);
     device->set_overlay_roots(std::move(layers));
     auto* const files = runtime.file_system();
@@ -592,7 +592,7 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
 
 bool OnScreenMessage(std::string_view) { return false; }
 std::array<Palette, 2> BuiltInSparks() { return {}; }
-void MountMenuRow(rex::Runtime&, const std::filesystem::path&, const std::filesystem::path&, const std::filesystem::path&) {}
+void MountMenuRow(rex::Runtime&, const std::filesystem::path&, const std::filesystem::path&, std::span<const std::filesystem::path>) {}
 
 #endif
 

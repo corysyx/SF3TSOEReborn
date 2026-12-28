@@ -110,6 +110,9 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/hd_progress.cpp
     src/menu/menu_pad.cpp
     src/menu/menu_pages.cpp
+    src/menu/music_choice.cpp
+    src/menu/music_draw.cpp
+    src/menu/music_screen.cpp
     src/menu/pad_players.cpp
     src/menu/pads.cpp
     src/menu/stats_overlay.cpp

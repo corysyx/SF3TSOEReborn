@@ -97,7 +97,7 @@ int main(int count, char** given)
         const Bytes tidy = TidyScreens(std::move(*rows), left);
         CHECK(left.empty());
         const auto menu = sf3tsoereborn::lobby::FromZip(tidy, "flash/mainMenu.gfx");
-        CHECK(menu && Has(*menu, "DLC CONTENT") && Has(*menu, "MATCH PACKS"));
+        CHECK(menu && Has(*menu, "DLC CONTENT") && Has(*menu, "MATCH PACKS") && Has(*menu, "MUSIC PACKS") && Has(*menu, "MusicPacks"));
     }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;

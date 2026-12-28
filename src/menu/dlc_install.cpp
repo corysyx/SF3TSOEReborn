@@ -22,10 +22,6 @@
 #endif
 #endif
 
-REXCVAR_DEFINE_STRING(music_pack, "original", "Game", "The music: the game's own, or that of music pack 1 or 2")
-    .allowed({"original", "1", "2"})
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
-
 namespace sf3tsoereborn::menu {
 namespace {
 
@@ -167,27 +163,6 @@ void SetDlcFolder(const fs::path& data)
     Work& work = TheWork();
     const std::lock_guard lock(work.mutex);
     work.data = fs::absolute(data);
-}
-
-fs::path ChosenMusic(const fs::path& game_files)
-{
-    const std::string chosen = REXCVAR_GET(music_pack);
-    if (chosen != "1" && chosen != "2") return {};
-    fs::path data;
-    {
-        Work& work = TheWork();
-        const std::lock_guard lock(work.mutex);
-        data = work.data;
-    }
-    fs::path folder;
-    try {
-        folder = MusicFolder(data, game_files, chosen == "1" ? 1 : 2);
-    } catch (const std::exception& problem) {
-        REXLOG_WARN("[music] {}", problem.what());
-    }
-    if (folder.empty()) REXLOG_WARN("[music] music pack {} isn't installed, or isn't complete; the game's own music plays", chosen);
-    else REXLOG_INFO("[music] music pack {} plays", chosen);
-    return folder;
 }
 
 DlcWork DlcProgress()

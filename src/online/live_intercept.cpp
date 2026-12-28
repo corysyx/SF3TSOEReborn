@@ -37,6 +37,7 @@
 #include "lobby/lobby_rules.h"
 #include "menu/menu_pad.h"
 #include "menu/menu_pages.h"
+#include "menu/music_screen.h"
 #include "menu/pad_players.h"
 
 #ifdef _WIN32
@@ -275,6 +276,7 @@ REX_HOOK_RAW(__imp__XNotifyGetNext) {
   sf3tsoereborn::online::SignalIfDue(ctx.r3.u32);
   sf3tsoereborn::online::TickSessions();  // the game makes this call every frame
   sf3tsoereborn::lobby::OnFrame(ctx, base);
+  sf3tsoereborn::menu::OnMusicFrame(ctx, base);
   sf3tsoereborn::online::Call(original, nullptr, "XNotifyGetNext", 4, sf3tsoereborn::online::Extra::kNotify, ctx,
                               base);
 }
@@ -380,6 +382,7 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
     const lobby::Pad now{out.buttons, out.left_trigger, out.right_trigger, out.left_x, out.left_y};
     taken = player == 0 ? colours::TakePad(now) : colours::PadTaken();
     if (!taken) taken = player == 0 ? moves::TakePad(now) : moves::PadTaken();
+    if (!taken) taken = player == 0 ? menu::TakeMusicPad(now) : menu::MusicPadTaken();
     if (!taken) taken = player == 0 ? lobby::TakePad(now) : lobby::PadTaken();
     if (taken) out = {};
   }
@@ -409,5 +412,6 @@ REX_HOOK_RAW(__imp__XamInputGetKeystrokeEx) {
   static PPCFunc* const original = sf3tsoereborn::online::OriginalImport("__imp__XamInputGetKeystrokeEx");
   if (!original) return sf3tsoereborn::online::Unknown(ctx, base);
   original(ctx, base);
-  if (sf3tsoereborn::menu::TheGate().Taken() || sf3tsoereborn::colours::PadTaken() || sf3tsoereborn::moves::PadTaken() || sf3tsoereborn::lobby::PadTaken()) ctx.r3.u64 = 4306;  // ERROR_EMPTY
+  if (sf3tsoereborn::menu::TheGate().Taken() || sf3tsoereborn::colours::PadTaken() || sf3tsoereborn::moves::PadTaken() || sf3tsoereborn::menu::MusicPadTaken() ||
+      sf3tsoereborn::lobby::PadTaken()) ctx.r3.u64 = 4306;  // ERROR_EMPTY
 }

@@ -11,6 +11,9 @@ void UseNewMoves(uint8_t* base, bool on);
 bool HasNewMoves(int player, uint32_t choice);  // 0 or 1, and bits of Choice (plates.h): whether he picked any of these
 Custom ChosenBy(const uint8_t* base, int player);    // the version of his fighter that he plays (plates_hook.cpp)
 
+// He's picking a fighter once more, so what he picked last is over (plates_hook.cpp).
+void PicksAgain(int player);
+
 // True while the game asks whether to show the plates for somebody who has new moves to choose (plates_hook.cpp).
 bool PlatesAsk();
 

@@ -222,3 +222,18 @@ update, so these are only for later.
 
 - Confirm in the game that the hook changes an offline match, then an online one.
 - Check whether replays of a match with custom rules play back correctly. They store their own rule set.
+
+## Where they count (2026-12-28)
+
+| Match | Rules |
+|---|---|
+| Arcade, Local Match (first fight and rematch), training | this player's switches |
+| Player match | the host's |
+| Ranked, tournament | arcade, without the new moves (`ArcadeRules`) |
+
+- Local Match starts at `0x821F5FA0` and its rematch at `0x821F6BA0`. Both copy the player's switches to the rule sets (`0x8222BF40`), and `0x822D3D90`
+  then takes set 1 and block 1. Checked by running those functions in an emulator.
+- To Xbox Live a tournament is a player match (context `0x800A` = 1). The game's own settings of the match (`*0x83358604`, +0x24) say 1 player, 2
+  ranked, 3 tournament, 4 the replay channel.
+- With every switch at its default the host had no rules at all and the friend had the defaults, where "New Moves" is on: the two PCs didn't agree. Now both read them from the same text.
+- Y in the menu asks once more before it puts all switches back. In one log all of them had gone back to normal that way.

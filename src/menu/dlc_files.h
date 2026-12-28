@@ -1,6 +1,6 @@
 // The add-ons (DLC) that a player owns: finds the packages of this game in a folder, unpacks them to where the game looks for them, and
-// makes a music pack play. The game has no code for music packs without its title update, so those go to a folder of ours, and a changed
-// copy of the game's own list of songs has the pack's songs in it (docs/add-ons.md). Standard library only.
+// reads their songs. The game has no code for music packs without its title update, so those go to a folder of ours, and music_screen.h
+// makes them play (docs/add-ons.md). Standard library only.
 #pragma once
 
 #include <cstdint>
@@ -29,8 +29,8 @@ std::vector<std::string> InstalledDlc(const std::filesystem::path& data);
 
 // The music packs that are installed: 1, 2 or both.
 std::vector<int> MusicPacks(const std::filesystem::path& data);
-// A folder that goes on top of the game's own files, to make the pack play; empty when it can't.
-std::filesystem::path MusicFolder(const std::filesystem::path& data, const std::filesystem::path& game_files, int pack);
+// The folder of one, which goes on top of the game's own files.
+std::filesystem::path MusicFolder(const std::filesystem::path& data, int pack);
 
 // The game's list of songs (Sound/MusicTable/Original.bin) and a pack's (DLC_MP_01.bin) are the same kind of file.
 struct Song {
@@ -42,6 +42,8 @@ struct Song {
     bool operator==(const Song&) const = default;
 };
 std::optional<std::vector<Song>> ReadSongs(std::span<const uint8_t> file);
+std::vector<Song> GameSongs(const std::filesystem::path& game_files);  // empty when they can't be read
+std::optional<std::vector<Song>> MusicPack(const std::filesystem::path& data, int pack);  // nothing when a song of it isn't there
 std::vector<uint8_t> WriteSongs(std::span<const Song> songs);
 // The game's songs with the pack's in their places. Each stage has three, one for each part of a match.
 std::vector<Song> WithPack(std::vector<Song> game, std::span<const Song> pack);

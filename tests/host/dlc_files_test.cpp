@@ -142,19 +142,20 @@ int main(int count, char** words)
     CHECK(InstallDlc(from / "music" / "CCCC", data).kind == DlcResult::kInstalled);
     CHECK(MusicPacks(data) == std::vector<int>{1} && InstalledDlc(data).size() == 2);
     CHECK(!fs::exists(place.parent_path() / "CCCC"));    // the game itself mustn't see it
-    CHECK(MusicFolder(data, game, 1).empty());           // P_MENU.xma isn't there
-    CHECK(MusicFolder(data, game, 2).empty());
+    CHECK(!MusicPack(data, 1) && !MusicPack(data, 2));   // P_MENU.xma isn't there; and no second pack
+    CHECK(sf3tsoereborn::menu::GameSongs(game) == songs && sf3tsoereborn::menu::GameSongs(from).empty());
     music.push_back({"P_MENU.xma", small});
     Save(from / "music" / "CCCC", Make(music, "Music Pack 1"));
     CHECK(InstallDlc(from / "music" / "CCCC", data).kind == DlcResult::kInstalled);
-    const fs::path folder = MusicFolder(data, game, 1);
-    CHECK(!folder.empty() && ReadSongs(Load(folder / "Sound" / "MusicTable" / "Original.bin")) == mixed);
+    const fs::path folder = MusicFolder(data, 1), old = folder / "Sound" / "MusicTable" / "Original.bin";
+    Save(old, small);  // an older build's
+    CHECK(MusicPack(data, 1) == pack && !fs::exists(old));
     CHECK(Load(folder / "Sound" / "BGM" / "P_B_01.xma") == small);
     CHECK(InstallDlc(from / "music" / "CCCC", data).kind == DlcResult::kThere);
 
     if (count > 2) {
         for (const auto& package : FindDlc(words[1])) CHECK(InstallDlc(package, root / "real").kind == DlcResult::kInstalled);
-        CHECK(MusicPacks(root / "real").size() == 2 && !MusicFolder(root / "real", words[2], 1).empty() && !MusicFolder(root / "real", words[2], 2).empty());
+        CHECK(MusicPacks(root / "real").size() == 2 && MusicPack(root / "real", 1) && MusicPack(root / "real", 2));
     }
     fs::remove_all(root);
     if (!g_failed) std::printf("ok\n");

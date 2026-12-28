@@ -35,7 +35,7 @@ bool ShowsOther();
 
 // Before the game starts: from now on it sees its files with the changed main menu among them. The copy goes in `copies`.
 void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies,
-                  const std::filesystem::path& music = {});
+                  std::span<const std::filesystem::path> music = {});
 std::unique_ptr<rex::ui::ImGuiDialog> CreateColourOverlay(rex::ui::ImGuiDrawer* drawer);
 
 // Everything the menus tell the game (0x822734A8). True: it was our row, which the game doesn't know.

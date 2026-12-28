@@ -85,7 +85,7 @@ class Sessions {
     if (hosted_) hosted_->properties[id] = value;
   }
   // The host's dip switches go with the session; only the lobby's menu changes them after this. A friend can't find the session without also
-  // getting them, so both PCs always have the same rules. Player matches only: ranked ones keep the arcade rules.
+  // getting them, so both PCs always have the same rules. Player matches only: ranked ones and tournaments have the arcade rules.
   void Host(const HostRequest& request, const std::optional<rules::RuleBytes>& chosen, uint8_t* base) {
     const std::lock_guard lock(mutex_);
     HostedSession session;
@@ -98,10 +98,14 @@ class Sessions {
     Write64(base, request.nonce, Random64());
     hosted_ = std::move(session);
     chosen_ = chosen;
+    // What kind of match the menus are making: 1 a player match, 2 ranked, 3 a tournament. To Xbox Live a tournament is a player match too.
+    constexpr uint32_t kMatchSettings = 0x83358604, kKind = 0x24, kTournament = 3;
+    const uint32_t settings = Read(base, kMatchSettings);
+    tournament_ = settings && Read(base, settings + kKind) == kTournament;
     joined_.reset();
     SetJoined(false);
-    rules::SetOnlineRules(std::nullopt);
-    UseChosenRules();
+    hosted_->rules = RulesText();
+    TakeOwnRules();
     Publish();
     REXLOG_INFO("[online] hosting a session for {} players", hosted_->public_slots + hosted_->private_slots);
   }
@@ -123,7 +127,7 @@ class Sessions {
     PickSession(info);
     if (session == known.end()) {
       REXLOG_WARN("[rules] joining a match that no search found; using the arcade rules");
-      rules::SetOnlineRules(std::nullopt);
+      rules::SetOnlineRules(rules::ArcadeRules());
       return;
     }
     rules::SetOnlineRules(rules::FromText(session->rules));
@@ -206,15 +210,20 @@ class Sessions {
  private:
   bool PlayerMatch() const {
     const auto type = hosted_->contexts.find(kGameTypeContext);
-    return type != hosted_->contexts.end() && type->second == 1;
+    return !tournament_ && type != hosted_->contexts.end() && type->second == 1;
   }
-  // Gives our session the chosen rules when it's a player match, and none otherwise. True when that changed something.
+  std::string RulesText() const { return rules::ToText(PlayerMatch() ? chosen_.value_or(rules::DefaultRules()) : rules::ArcadeRules()); }
+  // From the text, as the friend's PC does it, so that both have the same
+  void TakeOwnRules() {
+    rules::SetOnlineRules(rules::FromText(hosted_->rules));
+    REXLOG_INFO("[rules] our match{} has changed switches: {}", PlayerMatch() ? "" : " (ranked or a tournament)", hosted_->rules.empty() ? "none" : hosted_->rules);
+  }
+  // Gives our session the chosen rules when it's a player match, and those of the arcade otherwise. True when that changed something.
   bool UseChosenRules() {
-    const std::string text = PlayerMatch() && chosen_ ? rules::ToText(*chosen_) : std::string();
+    const std::string text = RulesText();
     if (text == hosted_->rules) return false;
     hosted_->rules = text;
-    rules::SetOnlineRules(rules::FromText(text));
-    REXLOG_INFO("[rules] our match has changed switches: {}", text.empty() ? "none" : text);
+    TakeOwnRules();
     return true;
   }
   // Made on first use, when the settings have been read.
@@ -231,6 +240,7 @@ class Sessions {
   std::map<uint32_t, uint32_t> contexts_, properties_;
   std::optional<HostedSession> hosted_;
   std::optional<rules::RuleBytes> chosen_;  // the dip switches when hosted_ was made
+  bool tournament_ = false;  // hosted_ is one
   std::vector<HostedSession> found_;  // by the last search
   std::optional<SessionInfo> joined_;  // the match we joined
   std::string joined_rules_;

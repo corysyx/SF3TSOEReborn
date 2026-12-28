@@ -11,8 +11,6 @@ namespace sf3tsoereborn::menu {
 
 // The game's data folder. As the game starts, and before anything else here.
 void SetDlcFolder(const std::filesystem::path& data);
-// The songs of the pack that the setting music_pack asks for, as a folder on top of the game's files; empty for the game's own.
-std::filesystem::path ChosenMusic(const std::filesystem::path& game_files);
 
 struct DlcWork {
     enum State { kNothing, kPicking, kLooking, kInstalling, kDone } state = kNothing;

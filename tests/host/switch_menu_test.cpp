@@ -55,11 +55,18 @@ void Menu()
         one.Press(Presses::kLeft);
         CHECK(one.Changed() && rules::IsValid(one.Rules()));
         one.Press(Presses::kReset);
-        CHECK(!one.Changed());
+        CHECK(one.Changed() && one.AsksReset());  // asks first
+        one.Press(Presses::kReset);
+        CHECK(!one.Changed() && !one.AsksReset());
     }
     rules::RuleBytes start = rules::DefaultRules();
     start[0] = 0;
     SwitchMenu again(start);
+    CHECK(!again.Changed());
+    again.Press(Presses::kReset);
+    CHECK(!again.Changed() && again.Press(0) == Result::kNothing && again.AsksReset());
+    again.Press(Presses::kPageRight);  // anything else means no
+    again.Press(Presses::kReset);
     CHECK(!again.Changed());
     again.Press(Presses::kReset);
     CHECK(again.Changed() && again.Rules() == rules::DefaultRules());

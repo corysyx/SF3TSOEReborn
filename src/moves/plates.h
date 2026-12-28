@@ -44,6 +44,24 @@ uint8_t KeepChoice(int art, int custom);
 int ArtOf(uint8_t kept);
 int ChoiceOf(uint8_t kept);  // Plate::custom
 
+// What each player picked last. A rematch starts over without picking, and the game has cleared the byte above by then.
+class LastPicks {
+public:
+    void Picked(int player, int fighter, int custom) { picks_[size_t(player & 1)] = {fighter, custom}; }
+    void Forget(int player) { picks_[size_t(player & 1)] = {}; }
+    int Of(int player, int fighter) const  // 0, the original, when that's not who he picked
+    {
+        const Pick& pick = picks_[size_t(player & 1)];
+        return pick.fighter == fighter ? pick.custom : 0;
+    }
+
+private:
+    struct Pick {
+        int fighter = -1, custom = 0;
+    };
+    std::array<Pick, 2> picks_;
+};
+
 void Moved(Choosing& now, int row, int plates);        // the game went to this row; `plates`: how many there are
 int PlateAt(const Choosing& now, int row, int plates);  // which one is on one of the game's three
 

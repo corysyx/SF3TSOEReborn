@@ -12,7 +12,8 @@
 namespace sf3tsoereborn::colours {
 
 // What the menu tells the game when the row is picked. The game itself doesn't know it: colour_screen.cpp takes it.
-inline constexpr std::string_view kRowPicked = "ColourEdit", kMovesPicked = "MoveEdit";  // moves/move_screen.cpp takes the second
+inline constexpr std::string_view kRowPicked = "ColourEdit", kMovesPicked = "MoveEdit",  // moves/move_screen.cpp takes the second
+                                  kMusicPicked = "MusicPacks";  // and menu/music_screen.cpp this one, in CONTENT
 
 std::optional<std::vector<uint8_t>> AddMenuRow(std::span<const uint8_t> flash);
 // The last steps of a menu are init(), which draws it. Puts others before them, in the part of the file that has the word `marker` in it.

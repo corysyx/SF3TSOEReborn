@@ -10,6 +10,7 @@
 #include "menu/hd_pictures.h"
 #include "menu/menu_pad.h"
 #include "menu/menu_pages.h"
+#include "menu/music_screen.h"
 #include "menu/pad_players.h"
 #include "menu/pads.h"
 #include "online/live_intercept.h"
@@ -134,11 +135,11 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 23> kBasicCvarNames = {
+constexpr std::array<const char*, 22> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
-    "show_game_fps", "button_icons", "music_pack", "show_online_ping", "online_friends",
+    "show_game_fps", "button_icons", "show_online_ping", "online_friends",
     "online_friends_only", "crt_filter", "crt_strength", "fullscreen_in_front"};
 
 
@@ -629,7 +630,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     if (dlc_round_ != work.round) {  // looked up once for each time the menu opens, and after installing
       dlc_round_ = work.round;
       dlc_ = menu::InstalledDlc(user_settings_path_.parent_path());
-      music_ = menu::MusicPacks(user_settings_path_.parent_path());
+      music_ = menu::MusicReady();
     }
     ImGui::SeparatorText("DLC");
     if (dlc_.empty()) {
@@ -667,13 +668,20 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     }
   }
 
+  // All of it at once. One stage at a time is in the game's own menu, under Content.
   void DrawMusic() {
     if (music_.empty()) return;
     ImGui::SeparatorText("Music");
-    std::vector<std::pair<const char*, const char*>> choices = {{"original", "The game's own"}};
-    for (const int pack : music_) choices.push_back(pack == 1 ? std::pair{"1", "Music Pack 1"} : std::pair{"2", "Music Pack 2"});
-    DrawChoice("music_pack", "Songs", choices);
-    Note("It changes after a restart. A stage that the pack has no song for keeps its own.");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("All songs");
+    ImGui::SameLine(Px(kLabelWidth));
+    const int used = menu::MusicForAll();
+    if (ImGui::RadioButton("The game's own", used == 0)) menu::UseMusicForAll(0);
+    for (const int pack : music_) {
+      ImGui::SameLine();
+      if (ImGui::RadioButton(("Music Pack " + std::to_string(pack)).c_str(), used == pack)) menu::UseMusicForAll(pack);
+    }
+    Note("It changes at once. A stage that the pack has no song for keeps its own. For one stage at a time: Content > Music Packs on the main menu.");
   }
 
   void DrawExtrasTab() {
@@ -1670,7 +1678,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   int to_first_ = -1;
   int open_at_ = -1;                // the page to begin with; -1 = the first
   std::vector<std::string> dlc_;    // the installed ones
-  std::vector<int> music_;          // the installed music packs
+  std::vector<int> music_;          // the music packs that were there as the game started
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged
   const char* picking_ = nullptr;  // the keyboard setting that waits for a key

@@ -18,6 +18,7 @@
 #include "colours/fighters.h"
 #include "colours/pack_looks.h"
 #include "colours/pick_look.h"
+#include "moves/new_moves_hook.h"
 #include "online/play_online.h"
 
 REX_EXTERN(__imp__sub_822DC5C0);  // one frame of picking, for the player in kPlayerNow
@@ -185,6 +186,7 @@ REX_HOOK_RAW(sub_822DC5C0)
     if (player > 1) return __imp__sub_822DC5C0(ctx, base);
     const uint32_t step_at = kStepOf + 4 * player, row_at = kRowOf + 2 * player;
     const uint8_t step = base[step_at];
+    if (step == kPicksFighter) sf3tsoereborn::moves::PicksAgain(int(player));
     if (!base[kPlayed] || !base[kHumanOf + kEachFighter * player] || step < kPicksFighter || !IsPickingLook(uint16_t(Half(base, row_at)))) {
         __imp__sub_822DC5C0(ctx, base);
         if (base[kPlayed] && base[kHumanOf + kEachFighter * player] && step == kPicksFighter && base[step_at] == kPicksFighter + 1) Start(base, player, row_at);

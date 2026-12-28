@@ -41,6 +41,7 @@
 #include "menu/button_icons.h"
 #include "menu/dlc_install.h"
 #include "menu/menu_pages.h"
+#include "menu/music_screen.h"
 #include "menu/pad_players.h"
 #include "settings.h"
 #include "video/crt_filter.h"
@@ -135,10 +136,10 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     sf3tsoereborn::video::Prepare(user_settings_path());
 
     // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
-    // With it the songs of a music pack, when the player has picked one.
+    // With it the songs of the music packs. Which of them play is for the player to say (music_screen.h).
     sf3tsoereborn::menu::SetDlcFolder(user_data_root());
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit",
-                                         sf3tsoereborn::menu::ChosenMusic(game_data_root()));
+                                         sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root()));
 
     if (sf3tsoereborn::online::SeveralCopies())
       window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
@@ -189,6 +190,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     stats_overlay_.reset();
     colour_overlay_.reset();
     move_overlay_.reset();
+    music_overlay_.reset();
     lobby_overlay_.reset();
     sf3tsoereborn::online::EndMeeting();
     sf3tsoereborn::online::StopOnline(std::chrono::milliseconds(2000));
@@ -201,6 +203,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     colour_overlay_ = sf3tsoereborn::colours::CreateColourOverlay(drawer);
     move_overlay_ = sf3tsoereborn::moves::CreateMoveOverlay(drawer);
+    music_overlay_ = sf3tsoereborn::menu::CreateMusicOverlay(drawer);
     lobby_overlay_ = sf3tsoereborn::lobby::CreateOverlay(drawer);
     stats_overlay_ = sf3tsoereborn::menu::CreateStatsOverlay(
         drawer, [this] { return guest_frame_count_.load(std::memory_order_relaxed); });
@@ -225,7 +228,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
   // void OnConfigurePaths(rex::PathConfig& paths) override {}
 
  private:
-  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, move_overlay_, stats_overlay_;
+  std::unique_ptr<rex::ui::ImGuiDialog> lobby_overlay_, colour_overlay_, move_overlay_, music_overlay_, stats_overlay_;
   std::atomic<uint64_t> guest_frame_count_{0};
   std::chrono::steady_clock::time_point fps_poll_time_ = std::chrono::steady_clock::now();
   uint64_t fps_poll_frame_count_ = 0;

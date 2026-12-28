@@ -383,22 +383,27 @@ std::vector<int> MusicPacks(const fs::path& data)
     return packs;
 }
 
-fs::path MusicFolder(const fs::path& data, const fs::path& game_files, int pack)
+fs::path MusicFolder(const fs::path& data, int pack) { return Music(data, pack); }
+
+std::optional<std::vector<Song>> MusicPack(const fs::path& data, int pack)
 {
-    const fs::path folder = Music(data, pack), list = fs::path("Sound") / "MusicTable" / "Original.bin";
-    const auto game = ReadSongs(ReadFile(game_files / list)), own = ReadSongs(ReadFile(folder / kList));
-    if (!game || !own) return {};
-    // A song whose files aren't there would leave a stage silent, or worse.
+    const fs::path folder = Music(data, pack);
     std::error_code error;
+    // From when one pack played at a time: a changed copy of the game's list, which would still take the place of the game's own.
+    fs::remove_all(folder / "Sound" / "MusicTable", error);
+    auto own = ReadSongs(ReadFile(folder / kList));
+    if (!own) return {};
+    // A song whose files aren't there would leave a stage silent, or worse.
     const auto there = [&](const std::string& name) { return fs::is_regular_file(folder / "Sound" / "BGM" / (name + ".xma"), error); };
     for (const Song& song : *own) {
         if (song.kind != 1 && !there(song.name)) return {};
         for (uint32_t piece = 0; song.kind == 1 && piece <= song.last; ++piece)
             if ((!piece || piece >= song.first) && !there(song.name + (piece < 10 ? "_0" : "_") + std::to_string(piece))) return {};
     }
-    fs::create_directories((folder / list).parent_path(), error);
-    return WriteFile(folder / list, WriteSongs(WithPack(*game, *own))) ? folder : fs::path();
+    return own;
 }
+
+std::vector<Song> GameSongs(const fs::path& game_files) { return ReadSongs(ReadFile(game_files / "Sound" / "MusicTable" / "Original.bin")).value_or(std::vector<Song>()); }
 
 std::optional<std::vector<Song>> ReadSongs(View file)
 {
