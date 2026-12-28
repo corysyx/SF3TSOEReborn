@@ -96,6 +96,7 @@ set(SF3TSOEREBORN_SOURCES
     src/lobby/lobby_rules.cpp
     src/lobby/switch_menu.cpp
     src/lobby/switch_menu_draw.cpp
+    src/menu/add_ons_hook.cpp
     src/menu/button_icons.cpp
     src/menu/clean_pictures.cpp
     src/menu/hd_pictures.cpp

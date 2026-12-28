@@ -18,6 +18,31 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 TITLE_ID, TITLE = 0x58410B16, "58410B16"
 CONTENT_TYPE, CONTENT = 2, "00000002"
 SHARED = "0" * 16  # content every player on the PC can use
+MUSIC = "4"  # VersionMajor in DLCPackInfo.inf: 1 Gill, 2 dip switches, 3 colours, 4 music, 5 matches
+
+
+class NeedsUpdate(Exception):
+    """The game without its title update has no code for this kind."""
+
+
+def kind_of(folder):
+    """The pack's VersionMajor, or "" when it has none."""
+    try:
+        with open(os.path.join(folder, "DLCPackInfo.inf"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                name, _, value = line.partition("=")
+                if name.strip() == "VersionMajor":
+                    return value.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def remove(data_dir, file_name):
+    shutil.rmtree(os.path.join(data_dir, SHARED, TITLE, CONTENT, file_name), ignore_errors=True)
+    header = os.path.join(data_dir, SHARED, TITLE, "Headers", CONTENT, file_name + ".header")
+    if os.path.exists(header):
+        os.remove(header)
 
 
 def package_name(path):
@@ -51,6 +76,9 @@ def install(path, data_dir):
         got = sum(os.path.getsize(os.path.join(w, n)) for w, _, names in os.walk(temp) for n in names)
         if not count or got != want:
             raise RuntimeError("the file is incomplete; download or copy it again")
+        if kind_of(temp) == MUSIC:
+            remove(data_dir, file_name)  # from an earlier version of this script
+            raise NeedsUpdate
     except Exception:
         shutil.rmtree(temp, ignore_errors=True)
         raise
@@ -62,22 +90,27 @@ def install(path, data_dir):
 
 def main(folders, data_dir=os.path.join(ROOT, "data")):
     folders = folders or [os.path.join(os.path.expanduser("~"), "Downloads")]
-    done, failed = set(), 0
+    done, failed, music = set(), 0, set()
     for folder in folders:
         for where, _, files in os.walk(folder):
             for name in files:
                 path = os.path.join(where, name)
-                title = package_name(path) if name not in done else None
+                title = package_name(path) if name not in done | music else None
                 if title is None:
                     continue
                 try:
                     count = install(path, data_dir)
                     done.add(name)
                     print(f"  installed  {title} ({count} files)")
+                except NeedsUpdate:
+                    music.add(name)
+                    print(f"  left out   {title}: the music packs need the title update, which this version is built without")
                 except Exception as e:  # one bad package must not stop the rest
                     failed += 1
                     print(f"  FAILED     {title}: {e}")
     print(f"\n{len(done)} DLC installed" + (f", {failed} failed." if failed else "."))
+    if done:
+        print("Start the game to use them.")
     if not done and not failed:
         print("No DLC for this game was found in: " + ", ".join(folders))
     return 0 if done and not failed else 1
