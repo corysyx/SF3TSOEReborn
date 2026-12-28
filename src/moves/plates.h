@@ -18,7 +18,10 @@ namespace sf3tsoereborn::moves {
 enum Choice : uint32_t { kFirstMove = 1, kSecondMove = 2, kAirSuper = 4, kSpin = 8, kEveryMove = 15,
                          kRyusExMoves = 1, kKensExMoves = 2,  // Akuma's, who has none of his own
                          kDiveFlip = 16, kTornado = 32, kRyuubikyaku = 64, kDragonSmash = 128,  // somebody else's, see Taken in versions.h
-                         kSpinKick = 32, kTwoFireballs = 16 };                                  // Sean's Tatsumaki; Akuma's, two in the air
+                         kSpinKick = 32, kTwoFireballs = 16,
+                         // Super Arts of the four, for the other three; the same bit for all of them. kShinSmash is new, and Sean's.
+                         kShinShoryuken = 1 << 8, kDenjin = 1 << 9, kShoryuReppa = 1 << 10, kHadouBurst = 1 << 11, kShoryuCannon = 1 << 12,
+                         kGoushoryu = 1 << 13, kShinSmash = 1 << 14, kShinkuu = 1 << 15, kShinryuKen = 1 << 16, kGouhadou = 1 << 17, kGourasen = 1 << 18 };
 
 // The plates of a fighter: his original self, then each version of him that the player made (move_list.h).
 struct Plate {

@@ -158,3 +158,26 @@ Sean's **Tornado** for Ryu, Ken and Akuma; his **Ryuubikyaku** and **Dragon Smas
 
 **Checked** in the emulator, from the buttons on, against the real one: every strength and EX of each, alone, hitting and blocked, and all four ends of the Dive Flip. 153 comparisons:
 151 the same in every frame (3 dots sideways allowed). In the other two (Ken's and Sean's hard flip with the palm, passing over the opponent) the opponent's own standing move changes a frame apart. The two fireballs: both ways round, hitting, blocked, and past the opponent. **Not checked: the running game.**
+
+## Super Arts of the others, and Sean's new one (`IsShared`, `LentSuper`, `StepSmash` in `src/moves/versions.*`)
+
+What can be added in Move Edit, to whichever of Ryu, Ken, Sean and Akuma hasn't got it: Shinkuu Hadouken, Shin Shoryuken, Denjin Hadouken, Shoryu-Reppa, Shinryu-Ken, Hadou-Burst, Shoryu-Cannon,
+Messatsu-Gouhadou, Messatsu-Goushoryu and Messatsu-Gourasen. Sean also gets the **Shin Dragon Smash**, which nobody had.
+
+- Each costs one stock of the gauge that the player picked. Up to four can be added, as there are four inputs: twice forward or twice back, punch or kick. An added one starts with the first
+  that no other added one has. When one of his own has the same input, the added one comes out: it's looked for first.
+- `sub_82358658(fighter)` asks whether a Super Art comes out, `sub_82358718` whether the one that the gauge has does. Places 20 to 27 are for them. `LentSuper` gives the gauge the added one's place for that
+  one question; those kept at a place of 28 or more (`kTaken`) trade with 23 for as long. After that it's a borrowed version: line, tables and code of the other one.
+- `sub_822F77E0` goes on in an animation when the stop of a hit is over. It isn't called from the move's code either, so it's a third place that needs the other one's tables.
+- Ryu's scripts (list 8) hold the poses of a charged Denjin Hadoken, so `AnimationOwner` has their range too.
+- The Shin Shoryuken has other poses when it hits, and only Ryu has those (815, 843 to 847). `LookOf` has the stand-ins, and those for the Shinkuu Hadouken's glow, Akuma's ways to get ready and the turning Shinryu-Ken.
+- Gouhadou's fireball is in Akuma's picture file. `PrepareProjectiles` lends it, with his colours, to the other three.
+
+**The Shin Dragon Smash** is Ryu's Shin Shoryuken up to its last hit, with Sean's own poses (`SmashPicture`). It's told from it by the fourth of the four lines, which are the same and of which the game never uses
+the last. When the last hit lands, `StepSmash` makes it Sean's own Dragon Smash in the air: 38 frames up with the opponent at his side, then a hit of the EX one, and the opponent goes down at 14 dots a frame. It's all in the game's own
+memory, and is worked out again each frame from the speed that he has. When the Shin Shoryuken would miss or be blocked, it goes on as that one does. It takes 63 where the Shin Shoryuken takes 58 (of 160, on Alex).
+
+**Checked** in the emulator, from the buttons on, against the real ones: 186 comparisons, near, middle and far, hitting and blocked. 154 are the same in every frame, with the same damage. The others are only at the edge of the
+screen, 2 dots apart, as each fighter has his own width there. Then fights with random inputs on both sides and up to four added each. **Not checked: the running game.**
+
+Not in: Hyper-Tornado, Shippu-Jinrai-Kyaku, Raging Demon, Ground Smash. Too many of their poses are missing for the others.

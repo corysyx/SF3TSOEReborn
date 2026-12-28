@@ -463,6 +463,15 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
         REXLOG_INFO("[projectiles] player {}: {} looks like {}, {}%{}", player + 1, AllThrown()[size_t(thrown)].name, look.FullName(),
                     ready.swaps.back().size, ready.swaps.back().turn ? ", turned" : "");
     }
+    // The Messatsu-Gouhadou as one of the other three throws it. Its pictures are in Akuma's file and its colours are his.
+    static const Thrown kGouhadou{14, "SUPER HADOKEN", 5, {0x6B}};
+    const ProjectileLook& akumas = ProjectileLooks()[size_t(kGouhadou.looks)];
+    const int needs = akumas.to_rows - akumas.rows + 1;
+    if ((fighter != 2 && fighter != 11 && fighter != 12) || used + needs > kSwapRows || !HavePictures(base, akumas.file)) return;
+    const int first = kFreeRows + kFreeForPlayer * player + used - akumas.rows;
+    const auto file = ColoursOf(akumas.fighter);
+    for (int i = akumas.rows; i <= akumas.to_rows; ++i) PaintRow(ctx, base, first + i, file, 19 + i, nullptr);
+    ready.swaps.push_back({&kGouhadou, &akumas, first, 100, nullptr});
 }
 
 }  // namespace sf3tsoereborn::colours

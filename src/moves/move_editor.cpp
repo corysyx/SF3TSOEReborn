@@ -140,7 +140,7 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
         return Store();
     }
     if (buttons & Pad::kBack) {
-        now_.off = 0, now_.added = 0, now_.inputs = 0, now_.versions = 0, row_ = 0;
+        now_.off = 0, now_.added = 0, now_.inputs = 0, now_.super_inputs = 0, now_.versions = 0, row_ = 0;
         notice_ = "ALL ORIGINAL";
         return Wish::kNothing;
     }
@@ -162,13 +162,13 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
         else if (buttons & Pad::kY) {
             if (OwnerOf(fighter_, now_, move)) NextVersion(fighter_, now_, move);
             else notice_ = "THERE IS ONLY ONE VERSION OF IT";
-        } else if (CanMove(fighter_, move)) {
+        } else if (CanChange(fighter_, move)) {
             const Input now = InputOf(fighter_, now_, move);
             changing_ = &move, clash_ = nullptr, kick_ = now.kick;
-            input_row_ = HasOwnInput(fighter_, now_, move) ? 0 : now.motion + 1;
+            input_row_ = HasOwnInput(fighter_, now_, move) ? 0 : now.motion - FirstMotion() + 1;
             screen_ = Screen::kInput;
         } else {
-            notice_ = move.kind == Move::kSpecial ? "THIS ONE KEEPS ITS INPUT" : "ONLY SPECIAL MOVES CAN HAVE ANOTHER INPUT";
+            notice_ = move.kind == Move::kSpecial ? "THIS ONE KEEPS ITS INPUT" : "HIS OWN SUPER ARTS KEEP THEIR INPUTS";
         }
         return Wish::kNothing;
     }

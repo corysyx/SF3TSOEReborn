@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "moves/move_list.h"
@@ -23,6 +24,12 @@ struct Plan {
     };
     uint64_t off = 0;  // places of commands whose motion does nothing
     std::vector<Change> changes;
+    struct Super {  // somebody else's, looked for before his own
+        int place = 0;
+        Input input{};
+        bool operator==(const Super&) const = default;
+    };
+    std::vector<Super> supers;
     bool two_fireballs = false;  // Akuma's, in the air: as he has them as Shin Akuma
     bool operator==(const Plan&) const = default;
 };
@@ -71,9 +78,32 @@ void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan);
 // After it: one came out, so its line has to be that of the move and not of the motion.
 void Settle(uint8_t* base, uint32_t fighter, const Plan& plan);
 
+// The same for one of the Super Arts that he has from somebody else. While it's there, the game finds it at a place where it takes one from,
+// and that's the one that his gauge has.
+class LentSuper {
+public:
+    LentSuper(uint8_t* base, uint32_t fighter, const Plan::Super& super);
+    ~LentSuper();
+    LentSuper(const LentSuper&) = delete;
+    LentSuper& operator=(const LentSuper&) = delete;
+    void CameOut();  // right after the game began it: it's the other one's, and nothing else that was asked for comes out after it
+
+private:
+    void Swap();
+    uint8_t* base_;
+    uint32_t fighter_, input_, gauge_;
+    int place_, at_;
+    uint8_t own_;
+};
+
 // Whose move a fighter is in the middle of, or 0 for one of his own. It's in what the game saves with its state, so it's right again when
 // an online fight is wound back.
 int DonorNow(const uint8_t* base, uint32_t fighter);
+
+// Sean's new Super Art. It's the Shin Shoryuken up to its last hit, with the poses of his Dragon Smash. From there on it's one of his own
+// attacks: he carries the other one up and smashes him down again. Each frame, right after his inputs are read. `go` makes the game go to a
+// step, counted from 1, of one of his own animations.
+void StepSmash(uint8_t* base, uint32_t fighter, const std::function<void(int animation, int step)>& go);
 
 // Whose animation a fighter is in, or 0 for one of his own. Longer than DonorNow: also while the game holds both for a moment after a hit,
 // and as he gets up from the landing, which it does outside of the move.

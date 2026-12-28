@@ -27,7 +27,7 @@ static void List()
     CHECK(MovesOf(-1).empty() && MovesOf(20).empty());
     for (int fighter = 0; fighter < kFighterCount; ++fighter) {
         const auto moves = MovesOf(fighter);
-        CHECK(moves.size() >= 6 && moves.size() <= 17);
+        CHECK(moves.size() >= 6 && moves.size() <= 26);
         uint64_t places = 0;
         int supers = 0;
         for (const Move& move : moves) {
@@ -82,7 +82,7 @@ static void Keeping()
     Customs nameless = all;
     for (auto& fighter : nameless)
         for (Custom& each : fighter) each.name.clear();
-    CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 11 * 5);
+    CHECK(Unpack(Pack(all)) == nameless && Pack(all).size() == 11 * 5 + 7 * 4);
     for (auto& fighter : all)
         for (Custom& each : fighter) each.used = true;
     CHECK(Pack(all).size() <= 1300);  // of what fits a greeting
@@ -247,7 +247,7 @@ static void Others()
     Custom ken;
     const Move &smash = Named(kKen, "DRAGON SMASH"), &dive = Named(kKen, "DIVE FLIP"), &kick = Named(kKen, "RYUUBIKYAKU"), &tornado = Named(kKen, "TORNADO");
     Toggle(kKen, ken, smash);
-    CHECK(Has(ken, smash) && !Has(ken, Named(kKen, "SHORYUKEN")) && PlanOf(kKen, ken).changes == std::vector<Plan::Change>{{34, 34, 0, 0, {}}});
+    CHECK(Has(ken, smash) && !Has(ken, Named(kKen, "SHORYUKEN")) && PlanOf(kKen, ken).changes == std::vector<Plan::Change>({{29, 34, 0, 0, {}}, {34, 29, 0, 0, {}}}));  // looked for before his Hadouken, whose motion is in it
     SetInput(kKen, ken, smash, {kBackDragon, false}, false);
     Toggle(kKen, ken, Named(kKen, "SHORYUKEN"));
     CHECK(Has(ken, smash) && Has(ken, Named(kKen, "SHORYUKEN")));
@@ -267,6 +267,71 @@ static void Others()
                 for (const Shot& shot : ShotsOf(fighter, {}, move)) CHECK(shot.picture < 1000 || shot.picture >= kRedrawnShot);
 }
 
+// Super Arts of the other three, and Sean's new one
+static void Supers()
+{
+    constexpr Input kForwardPunch{kDoubleForward, false}, kForwardKick{kDoubleForward, true}, kBackPunch{kDoubleBack, false}, kBackKick{kDoubleBack, true};
+    Custom sean;
+    const Move &smash = Named(kSean, "SHIN DRAGON SMASH"), &shin = Named(kSean, "SHIN SHORYUKEN"), &burst = Named(kSean, "HADOU-BURST");
+    CHECK(IsShared(smash) && !IsShared(burst) && !CanMove(kSean, smash) && CanChange(kSean, smash) && !CanChange(kSean, burst) && !IsShared(Named(kRyu, "SUPER TATSUMAKI")));
+    Toggle(kSean, sean, smash);
+    CHECK(Has(sean, smash) && InputOf(kSean, sean, smash) == kBackKick && HasOwnInput(kSean, sean, smash) && sean.super_inputs == 0);
+    Toggle(kSean, sean, shin);  // each its own input, without asking
+    CHECK(Has(sean, smash) && Has(sean, shin) && InputOf(kSean, sean, shin) == kBackPunch && MotionOf(kSean, sean, shin) == "d db b d db b P");
+    CHECK(PlanOf(kSean, sean).supers.size() == 2 && PlanOf(kSean, sean).changes.empty());
+    // His own ones stay in the list: with the same input the added one comes out, and only on the ground.
+    SetInput(kSean, sean, smash, kForwardPunch, false);
+    CHECK(Has(sean, burst) && MotionOf(kSean, sean, smash) == "d df f d df f P" && sean.off == 0);
+    // Two added ones never have the same: swapped, or the other one goes.
+    CHECK(UserOf(kSean, sean, shin, kForwardPunch) == &smash);
+    SetInput(kSean, sean, shin, kForwardPunch, true);
+    CHECK(InputOf(kSean, sean, shin) == kForwardPunch && InputOf(kSean, sean, smash) == kBackPunch);
+    SetInput(kSean, sean, shin, kBackPunch, false);
+    CHECK(!Has(sean, smash) && Has(sean, shin) && !(sean.super_inputs >> 18));
+    // Not another motion, and not for his own ones.
+    const Custom before = sean;
+    SetInput(kSean, sean, shin, {kQuarterForward, false}, false), SetInput(kSean, sean, burst, kForwardKick, false);
+    CHECK(sean == before);
+
+    // Ryu's Super Tatsumaki has one of the four too.
+    Custom ryu;
+    Toggle(kRyu, ryu, Named(kRyu, "SUPER TATSUMAKI")), Toggle(kRyu, ryu, Named(kRyu, "SHORYU-REPPA"));
+    CHECK(Has(ryu, Named(kRyu, "SUPER TATSUMAKI")) && InputOf(kRyu, ryu, Named(kRyu, "SHORYU-REPPA")) == kBackPunch);
+
+    // No more than four inputs, so no more than four at a time; nobody loses one by adding until then.
+    for (const int fighter : {kRyu, kKen, kSean, kAkuma}) {
+        Custom custom;
+        custom.used = true;
+        size_t added = 0;
+        for (const Move& move : MovesOf(fighter)) {
+            if (!IsShared(move)) continue;
+            Toggle(fighter, custom, move);
+            const Plan plan = PlanOf(fighter, custom);
+            CHECK(Has(custom, move) && plan.supers.size() == std::min(++added, size_t(4)));
+            uint64_t places = 0;
+            std::vector<std::pair<int, bool>> inputs;
+            for (const Plan::Super& super : plan.supers) {
+                const Taken* const taken = TakenAt(fighter, super.place);
+                CHECK(taken && taken->donor != fighter && taken->own >= 20 && taken->own < 23 && !(places >> super.place & 1));
+                places |= uint64_t(1) << super.place, inputs.push_back({super.input.motion, super.input.kick});
+            }
+            for (const Move& own : MovesOf(fighter)) CHECK(!(places & own.places));
+            std::ranges::sort(inputs);
+            CHECK(std::ranges::adjacent_find(inputs) == inputs.end());
+            Customs all;
+            all[size_t(fighter)][2] = custom, all[size_t(fighter)][4] = custom, all[19][4].used = true;
+            CHECK(Unpack(Pack(all)) == all && PlanOf(fighter, FromText(ToText(all))[size_t(fighter)][2]) == plan);
+        }
+        CHECK(added == (fighter == kKen ? 8 : fighter == kSean ? 9 : 7));
+    }
+    // The poses that only Ryu has, and Sean's own for the new one
+    CHECK(PictureOf(kKen, kRyu, 845) == 515 && PictureOf(kSean, kRyu, 847) == 692 && PictureOf(kAkuma, kRyu, 815) == 690 && PictureOf(kKen, kSean, 444) == 811);
+    CHECK(ShotsOf(kSean, {}, smash)[0].picture == 960);
+    // Cut off in the middle, or with nonsense
+    CHECK(Unpack(std::string(1, char(kRyu * kSlots)) + std::string(12, '\x7F')) == Customs{});
+    CHECK(!IsShared(*std::ranges::find(MovesOf(kRyu), uint32_t(kAirSuper), &Move::choice)));
+}
+
 static void Menu()
 {
     using Screen = MoveEditor::Screen;
@@ -278,7 +343,7 @@ static void Menu()
     press({P::kUp});
     CHECK(menu.Fighter() == 19);
     press({P::kDown, P::kDown, P::kDown, P::kA, P::kDown, P::kA});
-    CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 9 && menu.New().size() == 5);
+    CHECK(menu.Fighter() == kRyu && menu.Slot() == 1 && menu.On() == Screen::kMoves && menu.Rows().size() == 9 && menu.New().size() == 12);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kSlots && !menu.At(1).used);  // nothing done, nothing made
     press({P::kA, P::kA});  // his Hadouken off
     CHECK(!Has(menu.Now(), Named(kRyu, "HADOUKEN")) && menu.Rows().size() == 9);
@@ -287,7 +352,7 @@ static void Menu()
     press({P::kA});
     CHECK(menu.On() == Screen::kAdd && menu.Shown() == &Named(kRyu, "AIR HADOUKEN"));
     press({P::kA});
-    CHECK(menu.On() == Screen::kMoves && menu.Shown() == &Named(kRyu, "AIR HADOUKEN") && menu.Rows().size() == 10 && menu.New().size() == 4);
+    CHECK(menu.On() == Screen::kMoves && menu.Shown() == &Named(kRyu, "AIR HADOUKEN") && menu.Rows().size() == 10 && menu.New().size() == 11);
     CHECK(press({P::kB}) == Wish::kNothing && menu.On() == Screen::kName);
     press({P::kA, P::kRight, P::kA, P::kY, P::kA, P::kX, P::kA});
     CHECK(menu.Typed() == "AB B");
@@ -389,7 +454,7 @@ static void Owners()
 int main()
 {
     Owners();
-    List(), Changing(), Motions(), Versions(), Keeping(), Menu();
+    List(), Changing(), Motions(), Versions(), Others(), Supers(), Keeping(), Menu();
     std::puts(failed ? "FAILED" : "ok");
     return failed != 0;
 }

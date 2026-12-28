@@ -64,6 +64,10 @@ void Choose(uint8_t* base)
                     if (std::ranges::any_of(colours::AllRedrawn(), [&](const auto& each) { return each.fighter == fighters[i] && each.from == taken->donor; }))
                         colours::PrepareRedrawn(base, fighters[i], taken->donor);
                 }
+            for (const auto& super : g_plans[i].supers) {
+                const auto* taken = moves::TakenAt(fighters[i], super.place);
+                REXLOG_INFO("[moves] fighter {}: Super Art {} of fighter {} at {}, input {}{}{}", fighters[i], taken->own, taken->donor, super.place, super.input.motion, super.input.kick ? "K" : "P", taken->choice == moves::kShinSmash ? ", the new one" : "");
+            }
             REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], g_plans[i].off);
             for (const auto& change : g_plans[i].changes)
                 REXLOG_INFO("[moves] fighter {}: move {} read at {}, input {}{}, version {}", fighters[i], change.place, change.slot, change.input.motion, change.input.kick ? "K" : "P", change.donor);
@@ -142,6 +146,7 @@ void TakeOff(uint8_t* base, uint64_t off)
 // it sets him up, and turns the rest off; so the one that we added is made ready here, as soon as it's found turned off.
 REX_EXTERN(__imp__sub_8233AA40);
 REX_EXTERN(sub_8233A768);  // (place): starts to read the command at kReading
+REX_EXTERN(sub_822F6D50);  // (object, which list, animation, step, 0): goes there
 
 REX_HOOK_RAW(sub_8233AA40)
 {
@@ -151,7 +156,7 @@ REX_HOOK_RAW(sub_8233AA40)
     const uint64_t off = plan.off;
     TakeOff(base, off);
     std::optional<sf3tsoereborn::moves::OwnInputs> inputs;
-    if (!plan.changes.empty()) inputs.emplace(base, reads, plan);
+    if (!plan.changes.empty() || !plan.supers.empty()) inputs.emplace(base, reads, plan);
     const auto start = [&](int place, uint32_t command) {
         const uint32_t state = Word(base, reads + kInput) + kState + 2 * uint32_t(place);
         base[state] = base[state + 1] = 0;
@@ -170,7 +175,15 @@ REX_HOOK_RAW(sub_8233AA40)
     }
     if (inputs)
         for (const auto& each : inputs->ToStart()) start(each.place, each.command);
+    const PPCContext before = ctx;
     __imp__sub_8233AA40(ctx, base);
+    if (IsFighter(reads))
+        sf3tsoereborn::moves::StepSmash(base, reads, [&](int animation, int step) {
+            constexpr uint32_t kAttacks = 5;  // which of a fighter's lists of animations
+            PPCContext call = before;
+            call.r3.u64 = reads, call.r4.u64 = kAttacks, call.r5.u64 = uint32_t(animation), call.r6.u64 = uint32_t(step), call.r7.u64 = 0;
+            sub_822F6D50(call, base);
+        });
 }
 
 // Fireballs. Gives something the hit that its animation asks for, by its number (negative: for the first time).
@@ -299,18 +312,27 @@ REX_EXTERN(__imp__sub_822FBCF0);
 
 // (object): goes to another animation, as a button during a move asks for: a punch or a kick after the Dive Flip.
 REX_EXTERN(__imp__sub_822F75D8);
+// (object): the same for a hit that landed, as soon as the stop of it is over: the third one of the Shin Shoryuken.
+REX_EXTERN(__imp__sub_822F77E0);
 
-REX_HOOK_RAW(sub_822F75D8)
+namespace {
+
+void GoOn(PPCContext& ctx, uint8_t* base, PPCFunc* own)
 {
     using namespace sf3tsoereborn::moves;
     const uint32_t object = ctx.r3.u32;
     const int donor = IsFighter(object) && t_borrows != object ? DonorNow(base, object) : 0;
-    if (!donor) return __imp__sub_822F75D8(ctx, base);
+    if (!donor) return own(ctx, base);
     const Borrowed his(base, object, donor);
     t_borrows = object;
-    __imp__sub_822F75D8(ctx, base);
+    own(ctx, base);
     t_borrows = 0;
 }
+
+}  // namespace
+
+REX_HOOK_RAW(sub_822F75D8) { GoOn(ctx, base, __imp__sub_822F75D8); }
+REX_HOOK_RAW(sub_822F77E0) { GoOn(ctx, base, __imp__sub_822F77E0); }
 
 REX_HOOK_RAW(sub_822F7888)
 {
@@ -435,7 +457,7 @@ REX_HOOK_RAW(sub_82463350)
 }
 
 // Whether one of a fighter's Super Arts comes out now: the one on the ground or the one in the air that his gauge has. With all of them
-// available it tries one after the other. Ryu's new ones come after his own, with the same gauge.
+// available it tries one after the other. Ryu's new ones come after his own, and those of somebody else before them, with the same gauge.
 REX_EXTERN(__imp__sub_82358658);
 REX_EXTERN(__imp__sub_82358718);
 
@@ -445,6 +467,16 @@ REX_HOOK_RAW(sub_82358658)
     constexpr uint32_t kGauge = 0x3CC, kHeight = 0x68, kOnTheGround = 2, kInTheAir = 5, kReady = 0x0A;  // the first two of a fighter
     const uint32_t fighter = ctx.r3.u32;
     PPCContext again = ctx;
+    if (IsFighter(fighter) && int16_t(Half(base, fighter + kHeight)) <= 0)
+        for (const Plan::Super& super : PlanFor(fighter).supers) {
+            LentSuper lent(base, fighter, super);
+            PPCContext now = again;
+            __imp__sub_82358718(now, base);
+            if (!int16_t(now.r3.u32)) continue;
+            lent.CameOut();
+            ctx.r3 = now.r3;
+            return;
+        }
     __imp__sub_82358658(ctx, base);
     if (!g_on || int16_t(ctx.r3.u32) || !IsFighter(fighter)) return;
     const bool air = int16_t(Half(base, fighter + kHeight)) > 0;

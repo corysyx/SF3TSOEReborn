@@ -1,6 +1,18 @@
 // Made by reading the game: which commands each move has, and the numbers of the pictures in its animation with their times. The names of the
 // Super Arts are the game's own.
 // Moves that are taken from somebody else (versions.h). Their pictures are his; ShotsOf makes them the fighter's own.
+// Super Arts that the four can have from each other, and a new one, by the numbers of whoever's it is
+constexpr Shot kShinShoryukenShots[]{{687, 16}, {688, 3}, {689, 2}, {815, 4}, {690, 4}, {815, 16}, {843, 4}, {844, 4}, {845, 16}, {846, 7}, {847, 16}, {698, 16}, {715, 4}, {699, 2}, {486, 3}, {487, 2}, {147, 2}};
+constexpr Shot kDenjinShots[]{{672, 2}, {684, 2}, {673, 2}, {674, 16}, {675, 2}, {676, 4}, {677, 3}, {678, 4}, {679, 5}, {680, 5}, {681, 5}, {685, 16}, {682, 5}, {683, 2}, {47, 2}};
+constexpr Shot kShoryuReppaShots[]{{686, 3}, {687, 3}, {688, 16}, {689, 1}, {690, 2}, {693, 3}, {695, 3}, {696, 3}, {699, 2}, {688, 1}, {689, 1}, {690, 2}, {692, 5}, {693, 4}, {695, 4}, {696, 4}, {699, 2}, {688, 1}, {689, 2}, {690, 2}, {691, 3}, {692, 6}, {693, 7}, {694, 5}, {695, 5}, {696, 3}, {697, 3}, {698, 4}, {715, 4}, {698, 4}, {715, 2}, {699, 4}, {811, 4}, {812, 2}, {147, 1}, {11, 1}};
+constexpr Shot kHadouBurstShots[]{{672, 2}, {684, 2}, {673, 3}, {674, 16}, {675, 1}, {676, 4}, {677, 4}, {680, 4}, {681, 4}, {680, 6}, {681, 7}, {680, 7}, {681, 7}, {680, 7}, {681, 8}, {682, 7}, {683, 2}};
+constexpr Shot kShoryuCannonShots[]{{686, 5}, {687, 3}, {688, 3}, {689, 16}, {690, 2}, {693, 7}, {694, 2}, {695, 1}, {696, 10}, {688, 5}, {689, 2}, {690, 2}, {691, 2}, {692, 9}, {693, 12}, {694, 4}, {695, 4}, {696, 2}, {697, 3}, {698, 4}, {715, 4}, {698, 2}, {699, 5}, {444, 3}, {454, 4}, {147, 2}};
+constexpr Shot kGoushoryuShots[]{{686, 5}, {687, 4}, {688, 16}, {689, 2}, {690, 2}, {693, 2}, {694, 3}, {695, 3}, {696, 3}, {699, 2}, {688, 2}, {689, 2}, {690, 2}, {693, 2}, {694, 3}, {695, 3}, {696, 3}, {697, 2}, {699, 2}, {688, 2}, {689, 2}, {690, 2}, {691, 2}, {692, 6}, {693, 6}, {694, 5}, {695, 5}, {696, 3}, {697, 3}, {698, 4}, {715, 4}, {699, 1}, {486, 2}, {487, 3}, {147, 2}};
+constexpr Shot kShinkuuShots[]{{672, 4}, {684, 3}, {835, 2}, {836, 2}, {837, 2}, {838, 2}, {839, 2}, {840, 2}, {841, 2}, {842, 2}, {673, 16}, {674, 2}, {675, 2}, {676, 2}, {677, 2}, {678, 3}, {679, 4}, {680, 5}, {681, 10}, {685, 10}, {682, 6}, {683, 5}, {47, 2}};
+constexpr Shot kShinryuKenShots[]{{686, 4}, {687, 3}, {688, 16}, {689, 2}, {690, 2}, {806, 4}, {807, 2}, {808, 2}, {809, 2}, {810, 2}, {806, 2}, {807, 2}, {808, 2}, {809, 2}, {810, 2}, {806, 2}, {807, 2}, {808, 2}, {809, 2}, {810, 2}, {813, 3}, {694, 4}, {695, 6}, {696, 3}, {697, 3}, {698, 4}, {715, 4}, {698, 4}, {715, 4}, {698, 4}, {715, 4}, {698, 4}, {715, 3}, {699, 4}, {811, 4}, {812, 2}, {147, 2}};
+constexpr Shot kGouhadouShots[]{{448, 2}, {456, 3}, {762, 4}, {763, 6}, {764, 3}, {816, 2}, {817, 2}, {818, 2}, {819, 2}, {820, 2}, {821, 2}, {822, 2}, {823, 2}, {816, 2}, {817, 2}, {818, 2}, {819, 2}, {820, 2}, {821, 2}, {822, 2}, {823, 2}, {816, 2}, {817, 2}, {673, 2}, {674, 2}, {675, 3}, {676, 1}, {677, 2}, {676, 2}, {677, 3}, {678, 3}, {679, 4}, {680, 5}, {681, 8}, {685, 9}, {682, 5}, {683, 4}, {47, 2}};
+constexpr Shot kGourasenShots[]{{448, 4}, {456, 4}, {762, 5}, {763, 5}, {764, 3}, {136, 16}, {375, 3}, {700, 4}, {701, 2}, {702, 1}, {703, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {801, 1}, {803, 1}, {804, 1}, {800, 1}, {621, 1}, {623, 1}, {627, 1}, {628, 1}, {629, 1}, {630, 2}, {631, 2}, {632, 3}, {711, 2}, {73, 3}, {74, 3}, {73, 3}, {74, 3}, {73, 3}, {74, 3}, {73, 3}, {74, 3}, {73, 3}, {74, 3}, {73, 3}, {713, 2}, {714, 2}, {41, 4}, {329, 2}};
+constexpr Shot kShinSmashShots[]{{960, 6}, {961, 6}, {962, 16}, {963, 4}, {964, 4}, {965, 8}, {966, 16}, {963, 4}, {964, 4}, {967, 16}, {968, 7}, {970, 16}, {971, 9}, {972, 9}, {973, 12}, {974, 16}, {975, 3}, {976, 4}, {977, 14}, {978, 10}, {979, 8}};
 constexpr Shot kDiveFlipShots[]{{76, 3}, {77, 3}, {78, 3}, {79, 3}, {80, 3}, {81, 3}, {82, 3}, {83, 3}, {956, 4}, {957, 1}, {958, 1}, {960, 1}, {961, 1}, {962, 1}, {963, 1}, {964, 1}, {982, 1}, {983, 3}, {984, 3}, {983, 1}};
 constexpr Shot kRyuubikyakuShots[]{{448, 3}, {473, 3}, {474, 2}, {475, 2}, {476, 2}, {477, 2}, {484, 8}, {478, 3}, {479, 2}, {485, 2}, {481, 2}, {483, 4}};
 constexpr Shot kDragonSmashShots[]{{960, 1}, {961, 2}, {962, 2}, {963, 2}, {964, 2}, {965, 2}, {967, 1}, {968, 2}, {970, 4}, {971, 5}, {972, 5}, {973, 6}, {974, 12}, {975, 2}, {976, 3}, {977, 4}, {978, 4}, {979, 2}};
@@ -68,6 +80,13 @@ constexpr Move kMoves2[] = {
     {"ELECTRICITY", "", 0, 2, Move::kEffect, "EX AND SHINKUU HADOUKEN", k2_11},
     {"DIVE FLIP", "f d df K", 0, kDiveFlip, Move::kSpecial, "AKUMA", kDiveFlipShots},
     {"TORNADO", "d db b K", 0, kTornado, Move::kSpecial, "SEAN", kTornadoShots},
+    {"SHORYU-REPPA", "d db b d db b K", 0, kShoryuReppa, Move::kSuper, "KEN", kShoryuReppaShots},
+    {"HADOU-BURST", "d db b d db b K", 0, kHadouBurst, Move::kSuper, "SEAN", kHadouBurstShots},
+    {"SHORYU-CANNON", "d db b d db b K", 0, kShoryuCannon, Move::kSuper, "SEAN", kShoryuCannonShots},
+    {"MESSATSU-GOUSHORYU", "d db b d db b K", 0, kGoushoryu, Move::kSuper, "AKUMA", kGoushoryuShots},
+    {"SHINRYU-KEN", "d db b d db b K", 0, kShinryuKen, Move::kSuper, "KEN", kShinryuKenShots},
+    {"MESSATSU-GOUHADOU", "d db b d db b K", 0, kGouhadou, Move::kSuper, "AKUMA", kGouhadouShots},
+    {"MESSATSU-GOURASEN", "d db b d db b K", 0, kGourasen, Move::kSuper, "AKUMA", kGourasenShots},
 };
 constexpr Shot k3_0[]{{832, 2}, {833, 2}, {834, 2}, {835, 3}, {836, 5}, {837, 2}, {838, 2}, {839, 4}, {840, 5}, {841, 5}, {842, 5}, {843, 16}};
 constexpr Shot k3_1[]{{736, 2}, {737, 3}, {738, 3}, {739, 4}, {740, 2}, {741, 2}, {742, 2}, {743, 2}, {744, 2}, {745, 2}, {746, 2}, {747, 2}, {748, 6}, {749, 3}, {750, 3}, {751, 3}, {54, 4}, {55, 4}, {56, 16}};
@@ -248,6 +267,14 @@ constexpr Move kMoves11[] = {
     {"TORNADO", "d db b K", 0, kTornado, Move::kSpecial, "SEAN", kTornadoShots},
     {"RYUUBIKYAKU", "d df f K", 0, kRyuubikyaku, Move::kSpecial, "SEAN", kRyuubikyakuShots},
     {"DRAGON SMASH", "f d df P", 0, kDragonSmash, Move::kSpecial, "SEAN", kDragonSmashShots},
+    {"SHIN SHORYUKEN", "d db b d db b P", 0, kShinShoryuken, Move::kSuper, "RYU", kShinShoryukenShots},
+    {"DENJIN HADOUKEN", "d db b d db b P", 0, kDenjin, Move::kSuper, "RYU", kDenjinShots},
+    {"HADOU-BURST", "d db b d db b P", 0, kHadouBurst, Move::kSuper, "SEAN", kHadouBurstShots},
+    {"SHORYU-CANNON", "d db b d db b P", 0, kShoryuCannon, Move::kSuper, "SEAN", kShoryuCannonShots},
+    {"MESSATSU-GOUSHORYU", "d db b d db b P", 0, kGoushoryu, Move::kSuper, "AKUMA", kGoushoryuShots},
+    {"SHINKUU HADOUKEN", "d db b d db b P", 0, kShinkuu, Move::kSuper, "RYU", kShinkuuShots},
+    {"MESSATSU-GOUHADOU", "d db b d db b P", 0, kGouhadou, Move::kSuper, "AKUMA", kGouhadouShots},
+    {"MESSATSU-GOURASEN", "d db b d db b P", 0, kGourasen, Move::kSuper, "AKUMA", kGourasenShots},
 };
 constexpr Shot k12_0[]{{41, 8}, {819, 8}, {820, 8}, {822, 2}, {823, 6}, {824, 5}, {827, 14}, {828, 4}, {821, 4}, {42, 3}, {43, 16}};
 constexpr Shot k12_1[]{{960, 2}, {961, 2}, {962, 2}, {963, 2}, {964, 2}, {965, 2}, {967, 2}, {968, 2}, {970, 4}, {971, 5}, {972, 5}, {973, 6}, {974, 16}};
@@ -272,6 +299,15 @@ constexpr Move kMoves12[] = {
     {"HYPER-TORNADO", "d df f d df f P", At(22), 0, Move::kSuper, "", k12_9},
     {"DIVE FLIP", "f d df K", 0, kDiveFlip, Move::kSpecial, "AKUMA", kDiveFlipShots},
     {"TATSUMAKI", "d db b K", 0, kSpinKick, Move::kSpecial, "RYU", kSpinKickShots},
+    {"SHIN DRAGON SMASH", "d db b d db b K", 0, kShinSmash, Move::kSuper, "NEW, ONLY SEAN HAS IT", kShinSmashShots},
+    {"SHIN SHORYUKEN", "d db b d db b K", 0, kShinShoryuken, Move::kSuper, "RYU", kShinShoryukenShots},
+    {"DENJIN HADOUKEN", "d db b d db b K", 0, kDenjin, Move::kSuper, "RYU", kDenjinShots},
+    {"SHORYU-REPPA", "d db b d db b K", 0, kShoryuReppa, Move::kSuper, "KEN", kShoryuReppaShots},
+    {"MESSATSU-GOUSHORYU", "d db b d db b K", 0, kGoushoryu, Move::kSuper, "AKUMA", kGoushoryuShots},
+    {"SHINKUU HADOUKEN", "d db b d db b K", 0, kShinkuu, Move::kSuper, "RYU", kShinkuuShots},
+    {"SHINRYU-KEN", "d db b d db b K", 0, kShinryuKen, Move::kSuper, "KEN", kShinryuKenShots},
+    {"MESSATSU-GOUHADOU", "d db b d db b K", 0, kGouhadou, Move::kSuper, "AKUMA", kGouhadouShots},
+    {"MESSATSU-GOURASEN", "d db b d db b K", 0, kGourasen, Move::kSuper, "AKUMA", kGourasenShots},
 };
 constexpr Shot k13_0[]{{560, 2}, {561, 2}, {562, 2}, {563, 2}, {564, 2}, {585, 2}, {586, 8}, {587, 8}, {586, 8}, {585, 8}, {586, 8}, {587, 8}, {586, 8}, {585, 8}, {586, 4}, {587, 4}, {586, 4}, {585, 4}, {586, 4}, {587, 4}, {586, 4}, {585, 4}, {586, 4}, {587, 4}};
 constexpr Shot k13_1[]{{1188, 6}, {1193, 3}, {1194, 4}, {1195, 3}, {1196, 3}, {1197, 5}, {1198, 5}, {1199, 4}, {1200, 4}, {1201, 8}, {1202, 4}, {1203, 3}, {1198, 2}, {1199, 3}, {1200, 3}, {1201, 5}, {1202, 3}, {1203, 2}, {1198, 2}, {1199, 4}, {1200, 4}, {1201, 9}, {1202, 4}, {1203, 3}};
@@ -320,6 +356,13 @@ constexpr Move kMoves14[] = {
     {"KEN'S EX MOVES", "", 0, 2, Move::kEffect, "TWO PUNCHES OR TWO KICKS", k14_3},
     {"TWO AIR HADOUKENS", "", 0, kTwoFireballs, Move::kEffect, "SHIN AKUMA", k14_2},
     {"TORNADO", "d db b K", 0, kTornado, Move::kSpecial, "SEAN", kTornadoShots},
+    {"SHIN SHORYUKEN", "d db b d db b P", 0, kShinShoryuken, Move::kSuper, "RYU", kShinShoryukenShots},
+    {"DENJIN HADOUKEN", "d db b d db b P", 0, kDenjin, Move::kSuper, "RYU", kDenjinShots},
+    {"SHORYU-REPPA", "d db b d db b P", 0, kShoryuReppa, Move::kSuper, "KEN", kShoryuReppaShots},
+    {"HADOU-BURST", "d db b d db b P", 0, kHadouBurst, Move::kSuper, "SEAN", kHadouBurstShots},
+    {"SHORYU-CANNON", "d db b d db b P", 0, kShoryuCannon, Move::kSuper, "SEAN", kShoryuCannonShots},
+    {"SHINKUU HADOUKEN", "d db b d db b P", 0, kShinkuu, Move::kSuper, "RYU", kShinkuuShots},
+    {"SHINRYU-KEN", "d db b d db b P", 0, kShinryuKen, Move::kSuper, "KEN", kShinryuKenShots},
 };
 constexpr Shot k15_0[]{{1488, 2}, {1489, 2}, {1490, 2}, {1491, 2}, {1492, 2}, {1493, 2}, {1494, 2}, {1495, 2}, {1496, 2}, {1497, 3}, {1499, 2}, {1500, 2}, {1501, 2}, {1502, 2}, {1503, 3}, {1504, 4}, {1505, 5}, {1506, 2}, {1507, 2}, {1508, 2}, {1509, 2}, {855, 3}, {856, 3}, {857, 3}};
 constexpr Shot k15_1[]{{1341, 2}, {1340, 2}, {1338, 4}, {1339, 3}, {1340, 2}, {1341, 2}, {1342, 3}, {790, 3}, {858, 16}};

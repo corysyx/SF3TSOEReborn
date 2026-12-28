@@ -32,6 +32,7 @@ struct Custom {
     uint64_t off = 0;    // places of commands that are taken off
     uint32_t added = 0;  // bits of Choice
     uint64_t inputs = 0;  // five bits for each of his moves that can change (Movable): 0 its own, or 1 + 2 * motion + kick
+    uint64_t super_inputs = 0;  // three bits for each Super Art of somebody else's (IsShared): 0 its own, or 1 + 2 * (motion - kDoubleForward) + kick
     uint8_t versions = 0;  // two bits for each Version: 0 his own, 1 Ryu's, 2 Ken's, 3 Akuma's
     std::string name;    // may be empty: then it's called by its number
     bool operator==(const Custom&) const = default;
@@ -50,9 +51,14 @@ Changed ChangesOf(int fighter, const Custom& custom);
 // Inputs. Any special move can have any of these, whoever's it was; Super Arts keep theirs. Each is a motion, and punch or kick.
 int PlaceOf(int fighter, const Move& move);  // of its command
 bool CanMove(int fighter, const Move& move);
+bool IsShared(const Move& move);     // a Super Art of somebody else's. Those can have four inputs
+bool CanChange(int fighter, const Move& move);  // its input: one of the two above
+bool CanHave(int fighter, const Move& move, int motion);
 std::vector<const Move*> Movable(int fighter);
 inline constexpr int kMotions = 9, kAirMotions = 6;  // the first six are for the air too
-enum MotionId : int { kQuarterForward, kQuarterBack, kDragon, kBackDragon, kHalfForward, kHalfBack, kChargeForward, kChargeUp, kFullCircle };
+enum MotionId : int { kQuarterForward, kQuarterBack, kDragon, kBackDragon, kHalfForward, kHalfBack, kChargeForward, kChargeUp, kFullCircle,
+                      kDoubleForward, kDoubleBack };  // the last two are for the Super Arts of the others
+inline constexpr int kAllMotions = 11;
 struct Input {
     int motion = -1;  // -1: one that isn't in the list, like pressing a button fast
     bool kick = false;

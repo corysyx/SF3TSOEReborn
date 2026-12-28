@@ -43,8 +43,9 @@ public:
 
     // kInput: the inputs that a move can have, as rows; the first one is its own.
     const Move* Changing() const { return changing_; }
-    int InputRows() const { return 1 + (InTheAir(fighter_, *changing_) ? kAirMotions : kMotions); }
-    Input InputAt(int row) const { return row ? Input{row - 1, kick_} : OwnInput(*changing_); }
+    int InputRows() const { return 1 + (IsShared(*changing_) ? kAllMotions - kDoubleForward : InTheAir(fighter_, *changing_) ? kAirMotions : kMotions); }
+    int FirstMotion() const { return IsShared(*changing_) ? int(kDoubleForward) : 0; }
+    Input InputAt(int row) const { return row ? Input{FirstMotion() + row - 1, kick_} : OwnInput(*changing_); }
     int InputRow() const { return input_row_; }
     bool Kick() const { return kick_; }
     const Move* Clash() const { return clash_; }  // who has the picked one, while it asks what to do about that

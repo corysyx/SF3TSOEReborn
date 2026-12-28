@@ -12,6 +12,7 @@
 #include "lobby/canvas.h"
 #include "moves/move_editor.h"
 #include "moves/new_moves.h"
+#include "moves/plates.h"
 
 namespace sf3tsoereborn::moves {
 namespace {
@@ -213,7 +214,7 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
     if (move && move->kind == Move::kEffect) canvas.Text(1030, 638, 17, kText, move->from, 0.5f);
     if (!owner.empty()) canvas.Text(1030, 638, 17, kText, owner + " VERSION:   " + AboutVersion(editor.Fighter(), editor.Now(), *move), 0.5f);
     float x = canvas.Button(60, 660, "A", kGreen, editor.OnAdd() ? "SEE WHAT THERE IS" : move->kind == Move::kEffect ? (has ? "TURN IT OFF" : "TURN IT ON") : has ? "TAKE IT OFF" : "PUT IT BACK", kSelected);
-    if (has && CanMove(editor.Fighter(), *move)) x = canvas.Button(x, 660, "X", kBlue, "CHANGE INPUT");
+    if (has && CanChange(editor.Fighter(), *move)) x = canvas.Button(x, 660, "X", kBlue, "CHANGE INPUT");
     if (!owner.empty()) canvas.Button(x, 660, "Y", kYellow, "OTHER VERSION");
     x = canvas.Button(60, 694, "B", kRed, "SAVE AND GO BACK");
     canvas.Button(x, 694, "BACK", kGrey, "ALL ORIGINAL");
@@ -267,11 +268,11 @@ void DrawAdd(Canvas& canvas, const MoveEditor& editor)
         if (!any) canvas.Text(440, 396, 18, kDim, "RYU, KEN AND SEAN HAVE THE FIRST ONES", 0.5f);
     }
     for (size_t i = 0; i < rows.size(); ++i) {
-        const float y = 176 + 76 * float(i);
+        const float step = std::min(76.0f, 490.0f / float(std::max(rows.size(), size_t(1)))), y = kTop + step * 0.6f + step * float(i);
         const bool at = int(i) == editor.Row();
-        if (at) Bar(canvas, 60, 820, y, 68);
-        canvas.Text(92, y - 13, 25, at ? kSelected : kText, rows[i]->name);
-        canvas.Text(92, y + 15, 16, kDim, std::string("FROM:  ") + rows[i]->from);
+        if (at) Bar(canvas, 60, 820, y, step * 0.9f);
+        canvas.Text(92, y - step * 0.17f, std::min(25.0f, step * 0.42f), at ? kSelected : kText, rows[i]->name);
+        canvas.Text(92, y + step * 0.22f, std::min(16.0f, step * 0.32f), kDim, rows[i]->choice == kShinSmash ? rows[i]->from : std::string("FROM:  ") + rows[i]->from);
         Motion(canvas, 804, y, rows[i]->motion, at ? kSelected : kText);
     }
     if (const Move* const move = editor.Shown()) canvas.Text(1030, 584, 22, kSelected, move->name, 0.5f);

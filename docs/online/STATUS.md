@@ -415,3 +415,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
     default ([dip-switches.md](dip-switches.md)). Y in the switch menu asks before it resets.
   - Content > Music Packs: songs for each stage, the character select and the main menu, at once ([add-ons.md](../add-ons.md)).
   - Tried with the host tests and the game's own code in an emulator. Not seen in the real game yet.
+- 2026-12-28 (Track A): Super Arts of each other for Ryu, Ken, Sean and Akuma in Move Edit, ten of them, and Sean's new Shin Dragon Smash. `kOnlineVersion` 25: both PCs need this build.
+  - Each added one can have one of four inputs (X in Move Edit). With the input of one of his own, the added one comes out.
+  - Tried in the emulator against the real ones ([new-moves.md](../new-moves.md)). Not seen in the real game yet.

@@ -20,30 +20,11 @@ blocked, online too, with both PCs on this version. If it crashes: the last line
 
 ### 1. Supers between Akuma, Ken, Ryu and Sean
 
-Any of the four can add another's super in Move Edit. **He has seen previews ("Supers 1", "Supers 2") but hasn't said yes yet: ask.**
+**Done, with a yes to the previews**: ten of them, see [new-moves.md](new-moves.md). Left, as many poses would have to be made: Hyper-Tornado, Shippu-Jinrai-Kyaku, Raging Demon, Ground Smash. Preview and ask first.
 
-- First, nearly every pose is there: Shin Shoryuken, Denjin Hadouken, Shoryu-Reppa, Hadou-Burst, Shoryu-Cannon, Messatsu-Goushoryu.
-- Second, a few poses missing: Shinkuu Hadouken, Shinryu-Ken, Gouhadou, Gourasen, Raging Demon, Hyper-Tornado. Most work: Shippu-Jinrai-Kyaku, Ground Smash.
-- `kTaken` and `Borrowed` do specials now. A super also needs its gauge, its stop and flash, and its number: those go by the Super Art that was picked. Ryu's super in the air and Sean's Hadoken in
-  `new_moves.cpp` show how a super gets a place. A few poses are stand-ins in the previews: 762-764 and 816-823 for those who don't have them, 835-842 for all but Ryu.
+### 2. Sean's own super
 
-### 2. Sean's own super: Dragon Smash like Ryu's Shin Shoryuken
-
-**Preview made ("Sean new super"), waiting for his yes.** Only poses that Sean has. Frames, on the Shin Shoryuken's own timing:
-
-| Frames | Sean | What happens |
-|---|---|---|
-| 0-43 | 960, 961, 962 | powers up |
-| 43-51 | 963, 964 | steps in |
-| 51-59 | 965 | hit 1 |
-| 59-111 | 966 | hit 2, the long stop |
-| 111-119 | 963, 964 | steps in again |
-| 119-173 | 967 | hit 3, both fists up, the long stop |
-| 173-228 | 968, 970, 971, 972, 973 | rises 165 dots with the opponent |
-| 228-252 | 974 | smashes him down and falls |
-| 252-291 | 975 to 979 | lands |
-
-The steps for hit and stop are the Shin Shoryuken's (Ryu, animation of move 20); the smash down is new. If the opponent is too far for hit 1, do what the Shin Shoryuken does then. One bar rule as his other supers.
+**Done**: the Shin Dragon Smash. The previews showed the Shin Shoryuken missing; the poses for when it hits were picked afterwards.
 
 ### 3. Remy's new super
 
@@ -85,7 +66,7 @@ Asked for earlier. See what `src/colours/pick_look*` does by now, then ask him w
 
 ## Easy to get wrong
 
-- Whatever goes on **outside the move's own code** needs the other fighter's tables too: `sub_822F7888`, `sub_822FB778`, `sub_822FBD60`, and `sub_822F75D8` for a button in the middle of a move.
+- Whatever goes on **outside the move's own code** needs the other fighter's tables too: `sub_822F7888`, `sub_822FB778`, `sub_822FBD60`, `sub_822F75D8` for a button in the middle of a move, and `sub_822F77E0` after the stop of a hit.
 - Everything that changes the fight has to come out of the guest's memory, or two PCs drift apart. Raise `kOnlineVersion` with each such change.
 - One hook for each address. `tests/host` before each push.
 - Moves of the others stay last in `move_table.inc`: what players saved counts from the top.
