@@ -38,8 +38,30 @@ buffer, then call the original. Otherwise change nothing.
 | `0x83435412` | Mode: 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay |
 | `0x820FF828` | Default rules |
 
-Life, gauge and timer options are separate. They sit at `+0x54` in the 0x208-byte settings blocks at `0x83437C40`, and
-online reads block 2. The first version leaves them alone.
+Life, gauge and timer options are separate: see "The extra switches" below.
+
+## The extra switches
+
+A fight also has 0x208 bytes of settings. `0x8222BF40` makes them (the start values are at `0x82103D40`), and `0x82306690` copies
+them to the blocks at `0x83437C40`; online reads block 2. The game shows no menu for most of them. Our extra switches go in just
+before that copy (`ApplyExtras`), so all code after it is the game's own. What the fight works out from them is part of the state
+its rollback saves (`0x821F8128`). **Read from the code; not yet checked in the game.**
+
+| Ours | Switch | Setting | Values, and what they do |
+|---|---|---|---|
+| 72 | Round timer | `+0x19` | seconds; `0xFF` = no limit |
+| 73 | Rounds to win | `+0x1A`, `+0x1B` | rounds needed, less one |
+| 74 | Health | `+0x55`, `+0x56` | 0 to 6: -450 to +450 on the fighter's own (about 1100) |
+| 75 | S.A. gauge speed | `+0x62` | 0 to 3: 0, 24, 32, 44 of 32 |
+| 76 | S.A. gauge length | `+0x60`, `+0x61` | 0 to 16: -8 to +8 steps of 8 |
+| 77 | S.A. stocks | `+0x5E`, `+0x5F` | 0 to 10: -2 to +8, always 1 to 9 in all |
+| 78 | Stun damage | `+0x66` | 0 to 3: 0, 24, 32, 44 of 32 |
+| 79 | Stun gauge length | `+0x64`, `+0x65` | 0 to 4: -16 to +16, always 56 to 72 in all |
+| 80 | Stun recovery | `+0x67` | 0 to 3: 0, 20, 32, 44 of 32 |
+
+Where there are two places, they're player 1 and player 2; we set both the same. Different ones would make a handicap.
+Not used: `+0x54`, `+0x57`, `+0x5C`, `+0x5D` and `+0x6C` to `+0x70` (unclear), and the damage level at `+0x1C` (does nearly the
+same as health).
 
 ## The 72 bytes
 

@@ -41,14 +41,22 @@ bool Presses::Free(const Pad& pad)
            std::abs(int(pad.stick_y)) < kStickFree;
 }
 
+// The game's own switches on its own five pages, then ours on theirs.
+constexpr size_t kGamePages = (rules::kGameSwitches + SwitchMenu::kRows - 1) / SwitchMenu::kRows;
+
 size_t SwitchMenu::Pages()
 {
-    return (rules::Switches().size() + kRows - 1) / kRows;
+    return kGamePages + (rules::Switches().size() - rules::kGameSwitches + kRows - 1) / kRows;
+}
+
+size_t SwitchMenu::At(size_t page, size_t row)
+{
+    return page < kGamePages ? page * kRows + row : rules::kGameSwitches + (page - kGamePages) * kRows + row;
 }
 
 size_t SwitchMenu::RowsOn(size_t page)
 {
-    return std::min(kRows, rules::Switches().size() - page * kRows);
+    return std::min(kRows, (page < kGamePages ? rules::kGameSwitches : rules::Switches().size()) - At(page, 0));
 }
 
 SwitchMenu::Result SwitchMenu::Press(uint32_t buttons)
@@ -59,17 +67,17 @@ SwitchMenu::Result SwitchMenu::Press(uint32_t buttons)
         return Result::kChanged;
     }
     if (buttons & (Presses::kPageLeft | Presses::kPageRight)) {
-        const size_t page = (Page() + (buttons & Presses::kPageRight ? 1 : Pages() - 1)) % Pages();
-        at_ = page * kRows + std::min(Row(), RowsOn(page) - 1);
+        page_ = (page_ + (buttons & Presses::kPageRight ? 1 : Pages() - 1)) % Pages();
+        row_ = std::min(row_, RowsOn(page_) - 1);
         return Result::kMoved;
     }
     if (buttons & (Presses::kUp | Presses::kDown)) {
-        const size_t rows = RowsOn(Page());
-        at_ = Page() * kRows + (Row() + (buttons & Presses::kDown ? 1 : rows - 1)) % rows;
+        const size_t rows = RowsOn(page_);
+        row_ = (row_ + (buttons & Presses::kDown ? 1 : rows - 1)) % rows;
         return Result::kMoved;
     }
     if (buttons & (Presses::kLeft | Presses::kRight)) {
-        const rules::Switch& s = rules::Switches()[at_];
+        const rules::Switch& s = rules::Switches()[Selected()];
         const int count = s.max + 1;
         rules_[s.byte] = uint8_t((rules_[s.byte] + (buttons & Presses::kRight ? 1 : s.max)) % count);
         return Result::kChanged;

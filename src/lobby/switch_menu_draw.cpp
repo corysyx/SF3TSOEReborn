@@ -25,7 +25,7 @@ void DrawMenu(Canvas& canvas, const View& view)
 
     const auto switches = rules::Switches();
     for (size_t row = 0; row < SwitchMenu::RowsOn(menu.Page()); ++row) {
-        const size_t index = menu.Page() * SwitchMenu::kRows + row;
+        const size_t index = SwitchMenu::At(menu.Page(), row);
         const rules::Switch& s = switches[index];
         const uint8_t value = menu.Rules()[s.byte];
         const float y = kFirst + kStep * float(row);
@@ -36,7 +36,7 @@ void DrawMenu(Canvas& canvas, const View& view)
             canvas.Triangle(kLeft + 2, y - 20, kLeft + 12, y, kLeft + 2, y + 20, kSelected);
         }
         canvas.Text(kLeft + 20, y, 24, selected ? kSelected : kText, view.words.names[index]);
-        const std::string text = view.words.Value(index, value);
+        const std::string text = view.words.values[index][value];
         const float right = kRight - 42;
         canvas.Text(right, y, 24, selected ? kSelected : value != s.def ? kChanged : kText, text, 1);
         if (selected) {
@@ -45,6 +45,7 @@ void DrawMenu(Canvas& canvas, const View& view)
             canvas.Triangle(right + 14, y - 9, right + 26, y, right + 14, y + 9, kWhite);
         }
     }
+    if (menu.Selected() >= rules::kGameSwitches) canvas.Text(kLeft + 20, 535, 18, kChanged, "EXTRA SWITCHES");
     canvas.Text(635, 535, 22, kDim, std::to_string(menu.Page() + 1) + "/" + std::to_string(SwitchMenu::Pages()), 0.5f);
 
     canvas.Box(-2000, 560, 3280, 2720, IM_COL32(6, 6, 6, 255), IM_COL32(6, 6, 6, 255));  // hides the lobby's own buttons

@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "colours/colour_set.h"
 #include "lobby/switch_menu.h"
@@ -25,6 +26,8 @@ Changes LoadChanges(int fighter);
 void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies);
 std::unique_ptr<rex::ui::ImGuiDialog> CreateColourOverlay(rex::ui::ImGuiDrawer* drawer);
 
+// Everything the menus tell the game (0x822734A8). True: it was our row, which the game doesn't know.
+bool OnScreenMessage(std::string_view name);
 // Every time the game reads the controller. True: the game must see an untouched one.
 bool TakePad(const lobby::Pad& pad);
 bool PadTaken();

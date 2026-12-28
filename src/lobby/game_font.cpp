@@ -365,9 +365,9 @@ std::optional<Bytes> Inflate(std::span<const uint8_t> packed, size_t most)
             }
             if (symbol > 285) return std::nullopt;
             const size_t size = kLength[symbol - 257] + bits.Next(kLengthMore[symbol - 257]);
-            const int far = back.Read(bits);
-            if (!bits.ok || far > 29) return std::nullopt;
-            const size_t distance = kBack[far] + bits.Next(kBackMore[far]);
+            const int reach = back.Read(bits);
+            if (!bits.ok || reach > 29) return std::nullopt;
+            const size_t distance = kBack[reach] + bits.Next(kBackMore[reach]);
             if (!bits.ok || distance > out.size() || out.size() + size > most) return std::nullopt;
             for (size_t i = 0; i < size; ++i) out.push_back(out[out.size() - distance]);
         }

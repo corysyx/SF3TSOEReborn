@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstdio>
-#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -14,10 +13,8 @@
 #include <rex/filesystem.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/vfs.h>
-#include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/runtime.h>
-#include <rex/system/xmemory.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 
@@ -178,14 +175,17 @@ bool PadTaken()
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
-void Open()
+// The game doesn't know our row's message, so it mustn't see it.
+bool OnScreenMessage(std::string_view name)
 {
+    if (name != kRowPicked) return false;
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    if (state.editor) return;
+    if (state.editor) return true;
     REXLOG_INFO("[colours] the colour menu was opened");
     state.editor.emplace(state.last_fighter);
     state.editor->Loaded(Load(state.game_files, state.last_fighter));
+    return true;
 }
 
 void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files, const std::filesystem::path& copies)
@@ -231,23 +231,9 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
 
 #else
 
+bool OnScreenMessage(std::string_view) { return false; }
 void MountMenuRow(rex::Runtime&, const std::filesystem::path&, const std::filesystem::path&) {}
 
 #endif
 
 }  // namespace sf3tsoereborn::colours
-
-#ifndef SF3TSOEREBORN_TU
-
-// What the main menu tells the game: (the menu, the message's name, ...). Ours is a message that the game doesn't know.
-REX_EXTERN(__imp__sub_822734A8);
-
-REX_HOOK_RAW(sub_822734A8)
-{
-    using namespace sf3tsoereborn::colours;
-    const char* const name = ctx.r4.u32 ? rex::memory::GuestPtr<const char*>(base, ctx.r4.u32) : nullptr;
-    if (name && std::string_view(name, strnlen(name, kRowPicked.size() + 1)) == kRowPicked) return Open();
-    __imp__sub_822734A8(ctx, base);
-}
-
-#endif

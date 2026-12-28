@@ -10,7 +10,7 @@
 
 namespace sf3tsoereborn::colours {
 
-// What the menu tells the game when the row is picked. The game itself doesn't know it: 0x822734A8 is hooked for it.
+// What the menu tells the game when the row is picked. The game itself doesn't know it: colour_screen.cpp takes it.
 inline constexpr std::string_view kRowPicked = "ColourEdit";
 
 std::optional<std::vector<uint8_t>> AddMenuRow(std::span<const uint8_t> flash);

@@ -32,11 +32,11 @@ void Buttons()
 void Menu()
 {
     SwitchMenu menu(rules::DefaultRules());
-    CHECK(SwitchMenu::Pages() == 5 && SwitchMenu::RowsOn(0) == 10 && SwitchMenu::RowsOn(4) == 8);
+    CHECK(SwitchMenu::Pages() == 6 && SwitchMenu::RowsOn(0) == 10 && SwitchMenu::RowsOn(4) == 8 && SwitchMenu::RowsOn(5) == 9);
     CHECK(menu.Press(Presses::kRight) == Result::kChanged && menu.Changed() && rules::ToText(menu.Rules()) == "0=0");
     CHECK(menu.Press(Presses::kLeft) == Result::kChanged && !menu.Changed());
     CHECK(menu.Press(Presses::kUp) == Result::kMoved && menu.Row() == 9);
-    CHECK(menu.Press(Presses::kPageLeft) == Result::kMoved && menu.Page() == 4 && menu.Row() == 7);  // that page is shorter
+    CHECK(menu.Press(Presses::kPageLeft) == Result::kMoved && menu.Page() == 5 && menu.Row() == 8);  // that page is shorter
     CHECK(menu.Press(Presses::kPageRight) == Result::kMoved && menu.Page() == 0);
     CHECK(menu.Press(0) == Result::kNothing && menu.Press(Presses::kBack) == Result::kDone);
 
@@ -44,8 +44,9 @@ void Menu()
     for (size_t i = 0; i < rules::Switches().size(); ++i) {
         const auto& s = rules::Switches()[i];
         SwitchMenu one(rules::DefaultRules());
-        for (size_t page = 0; page < i / 10; ++page) one.Press(Presses::kPageRight);
-        for (size_t row = 0; row < i % 10; ++row) one.Press(Presses::kDown);
+        const size_t page = i < 48 ? i / 10 : 5, row = i < 48 ? i % 10 : i - 48;  // ours have a page of their own
+        for (size_t k = 0; k < page; ++k) one.Press(Presses::kPageRight);
+        for (size_t k = 0; k < row; ++k) one.Press(Presses::kDown);
         CHECK(one.Selected() == i);
         for (int step = 1; step <= s.max + 1; ++step) {
             one.Press(Presses::kRight);
