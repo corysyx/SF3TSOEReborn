@@ -98,6 +98,8 @@ set(SF3TSOEREBORN_SOURCES
     src/lobby/switch_menu_draw.cpp
     src/menu/button_icons.cpp
     src/menu/clean_pictures.cpp
+    src/menu/hd_pictures.cpp
+    src/menu/hd_progress.cpp
     src/menu/menu_pad.cpp
     src/menu/stats_overlay.cpp
     src/video/crt_filter.cpp

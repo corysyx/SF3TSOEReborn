@@ -6,6 +6,7 @@
 #include "lobby/lobby_overlay.h"
 #include "lobby/switch_menu_draw.h"
 #include "menu/button_icons.h"
+#include "menu/hd_pictures.h"
 #include "menu/menu_pad.h"
 #include "online/live_intercept.h"
 #include "online/play_online.h"
@@ -383,15 +384,24 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
           const ImGuiTabItemFlags flags = next == number ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
           if (!ImGui::BeginTabItem(name, nullptr, flags)) return;
           if (next < 0) tab_ = number;
-          if (ImGui::BeginChild("##page", ImVec2(0, -below), ImGuiChildFlags_NavFlattened)) draw();
+          if (ImGui::BeginChild("##page", ImVec2(0, -below), ImGuiChildFlags_NavFlattened)) {
+            // From LB or RB the cursor goes on the page's first thing; it would go on the next tab otherwise.
+            if (to_first_ == number && next < 0) {
+              ImGui::SetKeyboardFocusHere();
+              ImGui::SetNavCursorVisible(true);  // without it A does nothing
+              to_first_ = -1;
+            }
+            draw();
+          }
           ImGui::EndChild();
           ImGui::EndTabItem();
         };
         page(0, "Game", [this] { DrawGameTab(); });
         page(1, "Controls", [this] { DrawControlsTab(); });
         page(2, "Online", [this] { DrawOnlineTab(); });
-        page(3, "Achievements", [this] { DrawAchievementsTab(); });
-        if (next >= 0) tab_ = next;
+        page(3, "Extras", [this] { DrawExtrasTab(); });
+        page(4, "Achievements", [this] { DrawAchievementsTab(); });
+        if (next >= 0) tab_ = to_first_ = next;
         ImGui::EndTabBar();
       }
       ImGui::Separator();
@@ -423,7 +433,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   }
 
  private:
-  static constexpr int kTabs = 4, kLookVars = 5;
+  static constexpr int kTabs = 5, kLookVars = 5;
   static constexpr float kLabelWidth = 250.0f, kItemWidth = 330.0f;
   static constexpr size_t kInputOrder = 65;
 
@@ -563,30 +573,65 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::PopID();
   }
 
-  // The pictures scripts/hd_menus.py makes are a mod, which the engine loads as the game starts.
-  void DrawHdMenus() {
+  // The pictures are a mod, which the engine loads as the game starts. menu/hd_pictures.h makes them.
+  void DrawHdTick() {
     using rex::system::ModState;
     constexpr const char* kId = "hd-menus";
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("AI pictures");
-    ImGui::SameLine(Px(kLabelWidth));
-    if (!hd_menus_) {  // looked up once for each time the menu opens
-      const auto mods = ModState::ResolveModsRoot();
-      std::error_code error;
-      hd_menus_ = HdMenus{.made = std::filesystem::is_directory(mods / kId / "textures", error)};
-      for (const auto& mod : ModState::LoadReconciled(mods))
+    if (!hd_menus_) {  // looked up once for each time the menu opens, and when they're done
+      hd_menus_ = HdMenus{.found = menu::FindHdPictures()};
+      for (const auto& mod : ModState::LoadReconciled(ModState::ResolveModsRoot()))
         if (mod.id == kId) hd_menus_->on = mod.enabled;
     }
-    if (!hd_menus_->made) {
-      ImGui::TextDisabled("Not made yet: close the game and run HD-Menus.bat.");
-      return;
-    }
-    if (!ImGui::Checkbox("Sharper pictures in the menus and fights (after a restart)##hd", &hd_menus_->on)) return;
+    if (hd_menus_->found == menu::HdPictures::kNone) return;
+    if (!ImGui::Checkbox("Use them (after a restart)##hd", &hd_menus_->on)) return;
     const auto mods = ModState::ResolveModsRoot();
     auto list = ModState::LoadReconciled(mods);
     for (auto& mod : list)
       if (mod.id == kId) mod.enabled = hd_menus_->on;
     ModState::Save(mods, list);
+  }
+
+  void DrawExtrasTab() {
+    using menu::HdProgress;
+    ImGui::SeparatorText("HD pictures");
+    ImGui::TextWrapped("Sharp pictures for the menus, character select and the fight screen.");
+    ImGui::Spacing();
+    const HdProgress progress = menu::HdPicturesProgress();
+    if (progress.state == HdProgress::kDone && hd_state_ != HdProgress::kDone) hd_menus_.reset();
+    hd_state_ = progress.state;
+    DrawHdTick();
+    const auto found = hd_menus_->found;
+
+    if (progress.state == HdProgress::kBusy) {
+      ImGui::TextUnformatted(progress.text.c_str());
+      const float part = progress.total > 0 ? float(progress.done) / float(progress.total) : 0.0f;
+      const std::string words = progress.total > 0 ? std::to_string(progress.done) + " of " + std::to_string(progress.total) : "...";
+      ImGui::ProgressBar(part, ImVec2(-FLT_MIN, 0), words.c_str());
+      if (ImGui::Button("Stop")) menu::StopHdPictures();
+      Note("You can close this menu and play on; the game may be slower meanwhile. If you stop or close the game, it goes on from there "
+           "next time.");
+      return;
+    }
+    if (progress.state == HdProgress::kDone) {
+      ImGui::TextUnformatted("Done. They show after a restart.");
+      if (ImGui::Button("Restart now##hd") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
+      return;
+    }
+    if (progress.state == HdProgress::kNoPython) {
+      ImGui::TextWrapped("This needs Python, which is free. Install it from python.org with \"Add python.exe to PATH\" ticked, then try again.");
+      if (ImGui::Button("Open python.org")) menu::OpenPythonPage();
+      ImGui::SameLine();
+    }
+    if (progress.state == HdProgress::kFailed) ImGui::TextWrapped("%s", progress.text.c_str());
+    if (found == menu::HdPictures::kReady && progress.state == HdProgress::kNothing) {
+      ImGui::TextDisabled("Ready, and up to date.");
+      return;
+    }
+    if (found == menu::HdPictures::kOld) ImGui::TextWrapped("There's an update for your pictures. It stops arrows and buttons from swapping.");
+    if (ImGui::Button(found == menu::HdPictures::kOld ? "Update" : "Download and make them")) menu::StartHdPictures();
+    if (found == menu::HdPictures::kNone)
+      Note("Downloads a free AI tool (45 MB) and makes the pictures from your own game files with your graphics card. It needs about 5 GB, "
+           "and can take a while on a slower card.");
   }
 
   // The same setting as CRT FILTER on the game's own options screen
@@ -639,7 +684,6 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     // The game draws for 1280x720 whatever the window's size. This makes the graphics card draw it all in more detail.
     static constexpr std::pair<const char*, const char*> kDrawing[] = {{"1", "Normal (720p)"}, {"2", "1440p"}, {"3", "4K"}};
     DrawChoice("resolution_scale", "Drawing size", kDrawing);
-    DrawHdMenus();
     DrawFilter();
     static constexpr std::pair<const char*, const char*> kSmoothing[] = {
         {"none", "Off"}, {"fxaa", "FXAA"}, {"fxaa_extreme", "FXAA Extreme"}};
@@ -1225,10 +1269,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   menu::PadReader pad_;
   float scale_ = 1.0f;
   struct HdMenus {
-    bool made = false, on = false;
+    menu::HdPictures found = menu::HdPictures::kNone;
+    bool on = false;
   };
   std::optional<HdMenus> hd_menus_;
+  menu::HdProgress::State hd_state_ = menu::HdProgress::kNothing;
   int tab_ = 0;
+  int to_first_ = -1;
   bool busy_ = false;               // something is open on top, or being typed or dragged
   const char* picking_ = nullptr;  // the keyboard setting that waits for a key
   std::unique_ptr<rex::ui::SettingsDialog> dev_settings_overlay_;

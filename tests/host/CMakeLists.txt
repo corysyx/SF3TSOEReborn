@@ -66,6 +66,7 @@ add_host_test(game_font_test game_font_test.cpp ${REPO_SRC}/lobby/game_font.cpp)
 # The Esc menu's controller (Track A)
 add_host_test(menu_pad_test menu_pad_test.cpp ${REPO_SRC}/menu/menu_pad.cpp)
 add_host_test(clean_pictures_test clean_pictures_test.cpp)
+add_host_test(hd_progress_test hd_progress_test.cpp ${REPO_SRC}/menu/hd_progress.cpp)
 add_host_test(button_icons_test button_icons_test.cpp ${REPO_SRC}/menu/button_icons.cpp ${REPO_SRC}/colours/menu_row.cpp
               ${REPO_SRC}/lobby/game_font.cpp)
 
