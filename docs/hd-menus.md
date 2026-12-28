@@ -22,10 +22,15 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
   has a strong edge: letters, icons, faces. The rest is the original, enlarged. A picture without any edges isn't made at all.
 - **Size:** 3 times, for 4K. Short animations are 2 times. All together about 3.6 GB on disk; the game loads only what it shows, but keeps it.
 - **How the engine knows a picture:** `textures/<16 hex digits>.dds`, the XXH3 of the picture as it is in the console's memory: DXT1 or DXT5,
-  tiled, the bytes of each half swapped (`guest_bytes()`; the same as the toolkit's `GetTiledOffset2D`, checked). The memory comes in areas of
-  128 by 128 dots, and what a picture didn't fill of them was left over from something else, so many were never found. `src/menu/clean_pictures.cpp`
+  the bytes of each half swapped (`guest_bytes()`). The menus' pictures (Flash, `0x824BDB88`) are tiled, in areas of 128 by 128 dots; those of the
+  character select and the fight (`0x824701A8`, all of `hirez*.wad.zip`) are in plain rows, each filled up to 128 dots. Checked row by row against
+  what the game's own loader writes. What a picture didn't fill was left over from something else, so `src/menu/clean_pictures.cpp`
   clears it: **these pictures need our build**. If one still isn't found, start the game with `texture_dump_enabled = true`, show it, and run
   `HD-Menus.bat` again: it reads the digits from the names under `dumps/`.
+- **Never clear more than `PictureMemory()`.** The first version took plain rows for tiles, and wiped the start of whatever came next in memory:
+  tops of pictures were missing all over. The sizes are checked against the game's own `D3DDevice_CreateTexture` for 8436 shapes.
+- **Small portraits** (command list, replays, life bars) are the big ones made small, so they're drawn again from those (`REDRAWN`). Q has no big one.
+  Lettered buttons (`KEPT`) stay as they are: the AI made up its own letters.
 - **Life bars** with the player's own colours are another picture, so they stay as they were.
 
 # Button icons

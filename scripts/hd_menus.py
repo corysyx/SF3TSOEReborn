@@ -46,6 +46,79 @@ EYES = {
     "204_twelve": (599, 400, 2.4), "204_urien": (751, 202, 2), "204_yang": (371, 210, 2), "204_yun": (422, 190, 1.6),
 }
 
+# Small portraits that are the big ones from character select, made small: they're drawn again from those, so nothing's made up.
+# (part of the picture: left, top, width, height, or zeros for all of it; the big one; mirrored; its size across and down; its place)
+REDRAWN = {
+    "commandList_I75": [((0, 0, 0, 0), "204_Akuma", True, 0.2556, 0.2561, -28.0714, -30.5793)],
+    "commandList_I77": [((0, 0, 0, 0), "204_Alex", True, 0.2792, 0.2793, -95.7726, -14.6215)],
+    "commandList_I79": [((0, 0, 0, 0), "204_Chun-Li", True, 0.2588, 0.263, -93.4071, -22.4865)],
+    "commandList_I7B": [((0, 0, 0, 0), "204_Dudley", True, 0.2654, 0.2686, -71.6867, -11.7928)],
+    "commandList_I7D": [((0, 0, 0, 0), "204_Elena", True, 0.2881, 0.2926, -132.5935, -26.9334)],
+    "commandList_I7F": [((0, 0, 0, 0), "204_Gill", True, 0.318, 0.3221, -81.1573, -22.7713)],
+    "commandList_I81": [((0, 0, 0, 0), "204_Hugo", True, 0.2263, 0.2291, -61.704, -10.4308)],
+    "commandList_I83": [((0, 0, 0, 0), "204_Ibuki", True, 0.3154, 0.3162, -74.0784, -31.7819)],
+    "commandList_I85": [((0, 0, 0, 0), "204_Ken", False, 0.2848, 0.2871, -77.7949, -16.3844)],
+    "commandList_I87": [((0, 0, 0, 0), "204_Makoto", True, 0.2775, 0.2809, -57.2118, -24.6713)],
+    "commandList_I89": [((0, 0, 0, 0), "204_Necro", True, 0.3156, 0.3215, -3.1126, -9.3983)],
+    "commandList_I8B": [((0, 0, 0, 0), "204_Oro", False, 0.2726, 0.277, -12.2183, -28.3086)],
+    "commandList_I8F": [((0, 0, 0, 0), "204_Remy", True, 0.3183, 0.3198, -71.0022, -36.7582)],
+    "commandList_I91": [((0, 0, 0, 0), "204_Ryu", True, 0.277, 0.2824, -97.6452, -20.42)],
+    "commandList_I93": [((0, 0, 0, 0), "204_Sean", True, 0.2896, 0.295, -13.3537, -25.6648)],
+    "commandList_I95": [((0, 0, 0, 0), "204_Twelve", True, 0.2477, 0.2492, -39.006, -26.5842)],
+    "commandList_I97": [((0, 0, 0, 0), "204_Urien", True, 0.3005, 0.3041, -46.3167, -14.6189)],
+    "commandList_I99": [((0, 0, 0, 0), "204_Yang", True, 0.3586, 0.3621, -126.8302, -33.8281)],
+    "commandList_I9B": [((0, 0, 0, 0), "204_Yun", True, 0.3275, 0.3323, -184.0374, -23.3582)],
+    "portraits": [
+        ((0, 0, 68, 68), "204_Akuma", True, 0.1338, 0.1336, -14.6504, -15.8607),
+        ((80, 0, 68, 68), "204_Alex", True, 0.1463, 0.1462, -50.2645, -7.667),
+        ((160, 0, 68, 68), "204_Chun-Li", True, 0.138, 0.1377, -49.9649, -11.7742),
+        ((240, 0, 68, 68), "204_Dudley", True, 0.1405, 0.1406, -37.8495, -6.228),
+        ((320, 0, 68, 68), "204_Elena", True, 0.1539, 0.153, -71.0249, -14.0553),
+        ((400, 0, 68, 68), "204_Gill", True, 0.1687, 0.1686, -43.0196, -11.9977),
+        ((480, 0, 68, 68), "204_Hugo", True, 0.1201, 0.1203, -32.7241, -5.5322),
+        ((560, 0, 68, 68), "204_Ibuki", True, 0.1668, 0.1666, -38.9817, -16.9375),
+        ((640, 0, 68, 68), "204_Ken", False, 0.1502, 0.1507, -40.8411, -8.7225),
+        ((720, 0, 68, 68), "204_Makoto", True, 0.1472, 0.1472, -30.277, -12.8998),
+        ((0, 80, 68, 68), "204_Necro", True, 0.1682, 0.1683, -1.7698, -4.9434),
+        ((80, 80, 68, 68), "204_Oro", False, 0.1451, 0.145, -6.6027, -14.8535),
+        ((240, 80, 68, 68), "204_Remy", True, 0.1672, 0.1675, -36.9026, -19.3389),
+        ((320, 80, 68, 68), "204_Ryu", True, 0.1477, 0.1476, -52.2661, -10.6133),
+        ((400, 80, 68, 68), "204_Sean", True, 0.1539, 0.1545, -7.1167, -13.5058),
+        ((480, 80, 68, 68), "204_Twelve", True, 0.1313, 0.1319, -20.5271, -14.5512),
+        ((560, 80, 68, 68), "204_Urien", True, 0.1593, 0.1598, -24.4028, -7.7719),
+        ((640, 80, 68, 68), "204_Yang", True, 0.1902, 0.1896, -67.1103, -17.7765),
+        ((720, 80, 68, 68), "204_Yun", True, 0.1729, 0.1736, -97.0244, -12.0407),
+    ],
+    "replaybrowser_I44": [((0, 0, 0, 0), "204_Akuma", True, 0.2495, 0.3355, -25.2724, -14.7067)],
+    "replaybrowser_I46": [((0, 0, 0, 0), "204_Alex", True, 0.276, 0.3708, -94.779, -19.4578)],
+    "replaybrowser_I48": [((0, 0, 0, 0), "204_Chun-Li", True, 0.2573, 0.3457, -92.869, -29.5342)],
+    "replaybrowser_I4A": [((0, 0, 0, 0), "204_Dudley", True, 0.2632, 0.3534, -70.9359, -15.681)],
+    "replaybrowser_I4C": [((0, 0, 0, 0), "204_Elena", True, 0.2885, 0.3876, -132.6802, -35.5266)],
+    "replaybrowser_I4E": [((0, 0, 0, 0), "204_Gill", True, 0.3173, 0.4255, -80.9009, -4.8127)],
+    "replaybrowser_I50": [((0, 0, 0, 0), "204_Hugo", True, 0.2247, 0.3025, -61.255, -1.4954)],
+    "replaybrowser_I52": [((0, 0, 0, 0), "204_Ibuki", True, 0.3115, 0.4178, -72.7465, -24.7095)],
+    "replaybrowser_I54": [((0, 0, 0, 0), "204_Ken", False, 0.2835, 0.376, -77.2027, -21.5097)],
+    "replaybrowser_I56": [((0, 0, 0, 0), "204_Makoto", True, 0.2758, 0.3703, -56.836, -32.6491)],
+    "replaybrowser_I58": [((0, 0, 0, 0), "204_Necro", True, 0.3125, 0.4209, -3.0651, -12.2559)],
+    "replaybrowser_I5A": [((0, 0, 0, 0), "204_Oro", False, 0.2723, 0.366, -12.2748, -37.4282)],
+    "replaybrowser_I5E": [((0, 0, 0, 0), "204_Remy", True, 0.315, 0.4228, -69.6887, -28.5556)],
+    "replaybrowser_I60": [((0, 0, 0, 0), "204_Ryu", True, 0.2834, 0.381, -100.1445, -27.5577)],
+    "replaybrowser_I62": [((0, 0, 0, 0), "204_Sean", True, 0.2895, 0.3909, -13.4163, -34.3789)],
+    "replaybrowser_I64": [((0, 0, 0, 0), "204_Twelve", True, 0.2477, 0.3316, -38.7199, -17.7826)],
+    "replaybrowser_I66": [((0, 0, 0, 0), "204_Urien", True, 0.2966, 0.3994, -45.4238, -19.4341)],
+    "replaybrowser_I68": [((0, 0, 0, 0), "204_Yang", True, 0.3582, 0.4816, -126.2862, -45.3692)],
+    "replaybrowser_I6A": [((0, 0, 0, 0), "204_Yun", True, 0.3244, 0.4361, -182.1046, -30.3178)],
+}
+
+# Other small or painted pictures of people. gentle() leaves ragged seams in faces, so these take the AI's whole picture.
+PEOPLE = {"commandList_I8D", "replaybrowser_I5C", "Thumbnail_atlas", "Thumbnail_gray_atlas", "StagePhotos_atlas", "upSell_I10", "upSell_IC",
+          "upSell_IE", "startscreen_I2D", "startscreen_I39", "startscreen_I3C", "startscreen_I3F", "startscreen_I42", "portraits"}
+
+# Lettered buttons so small that the AI made up its own letters. The game's own stay.
+KEPT = {"controlConfig_I14", "controlConfig_I16", "controlConfig_I18", "controlConfig_I1A", "controlConfig_I25", "controlConfig_I29", "ingame_IA1"}
+TINY = 64  # Up to this size, seams show too: these take the AI's whole picture as well.
+VERSION = 2  # of the ways. Pictures from an older one that would look different now are made again: outdated()
+
 # What there is: (name, zip in assets/zip, start of the names in it, way, times larger)
 #   painted    large paintings of characters: the AI's picture, with the eyes held close to the original (EYES)
 #   graphics   everything else: the AI draws edges, letters and faces; rough walls and soft shades stay as they were (gentle())
@@ -130,10 +203,17 @@ def tiled_offset(x, y, pitch, log2=4):
             + (((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (offset & 0x3F))
 
 
-def guest_bytes(blocks, width, height, block=16):
-    """DXT blocks of a file, as the game's loader leaves them in memory: tiled, with the bytes of each half swapped. What the
-    picture doesn't fill is zero; src/menu/clean_pictures.cpp sees to that."""
+def guest_bytes(blocks, width, height, block=16, tiled=True):
+    """DXT blocks of a file, as the game's loader leaves them in memory, with the bytes of each half swapped: tiled for the menus,
+    in plain rows for what's in hirez*.wad.zip. What the picture doesn't fill is zero; src/menu/clean_pictures.cpp sees to that."""
     import numpy as np
+    if not tiled:
+        columns, rows = (width + 3) // 4, (height + 3) // 4
+        pitch = ((columns + 31) & ~31) * block
+        memory = np.zeros((rows, pitch), np.uint8)
+        source = np.frombuffer(blocks, np.uint8, columns * rows * block).reshape(-1, 2)[:, ::-1]
+        memory[:, :columns * block] = source.reshape(rows, columns * block)
+        return memory.tobytes()[:(rows - 1) * pitch + columns * block]
     log2 = {8: 3, 16: 4}[block]
     columns, rows = (width + 3) // 4, (height + 3) // 4
     pitch = (columns + 31) & ~31
@@ -146,11 +226,11 @@ def guest_bytes(blocks, width, height, block=16):
     return memory.tobytes()[:size]
 
 
-def fingerprints(data, dumps):
+def fingerprints(data, dumps, tiled):
     import xxhash
     height, width = struct.unpack_from("<II", data, 12)
     blocks, block = data[128:], BLOCK[data[84:88]]
-    found = {xxhash.xxh3_64_hexdigest(guest_bytes(blocks, width, height, block))}
+    found = {xxhash.xxh3_64_hexdigest(guest_bytes(blocks, width, height, block, tiled))}
     # Pictures the game wrote out itself (texture_dump_enabled) carry the fingerprint in their name: a way out for a picture
     # that the game holds differently.
     found |= dumps.get((width, height, hashlib.sha1(blocks[:(width + 3) // 4 * ((height + 3) // 4) * block]).digest()), set())
@@ -273,13 +353,62 @@ def gentle(original, large):
     return np.clip(plain * (1 - edge) + hold_to(original, large, 0.6, 2, 0.8) * edge, 0, 255)
 
 
-def finish(title, way, rgba, colour, large, large_alpha):
+def placed(big, mirrored, across, down, left, top, width, height, scale):
+    """A big portrait, made small and put where it is in a small picture, `scale` times larger than there. Colours times alpha."""
+    import numpy as np
+    from PIL import Image
+    if mirrored:
+        big = big[:, ::-1]
+    big = big.astype(np.float32)
+    big[..., :3] *= big[..., 3:] / 255
+    # Room around it, so that the part to show is always inside
+    x, y = -left / across, -top / down
+    wide, high = width / across, height / down
+    room = int(max(0, -x, -y, x + wide - big.shape[1], y + high - big.shape[0])) + 8
+    big = np.pad(big, ((room, room), (room, room), (0, 0)))
+    box = (x + room, y + room, x + room + wide, y + room + high)
+    size = (width * scale, height * scale)
+    return np.clip(np.dstack([np.asarray(Image.fromarray(big[..., c]).resize(size, Image.Resampling.BICUBIC, box=box)) for c in range(4)]), 0, 255)
+
+
+def redrawn(small, other, big, mirrored, across, down, left, top):
+    """The small picture, with the person from the big one. `other` is the AI's, for what the big one doesn't have."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    height, width = small.shape[:2]
+    scale = other.shape[0] // height
+    person = placed(big, mirrored, across, down, left, top, width, height, scale)
+    here = person.reshape(height, scale, width, scale, 4).mean((1, 3))
+    # What's behind: the small picture without the person, and a little around them
+    near = np.asarray(Image.fromarray(here[..., 3].astype(np.uint8)).filter(ImageFilter.MaxFilter(5)))
+    behind = fill_clear_parts(np.dstack([small, np.where(near > 6, 0, 255).astype(np.uint8)]))
+    behind = larger(blur(behind.astype(np.float32), 0.7), width * scale, height * scale)
+    result = np.clip(person[..., :3] + behind * (1 - person[..., 3:] / 255), 0, 255)
+    result = hold_to(small, result, 2.5, 2, 1.0)  # the small ones have slightly other colours
+    # Where that isn't what the small picture shows, the big one ends or something else is in front.
+    wrong = np.abs(result.reshape(height, scale, width, scale, 3).mean((1, 3)) - small).max(2)
+    trust = np.clip((60 - blur(wrong, 1.5)) / 20, 0, 1)
+    whole = placed(np.full_like(big, 255), mirrored, across, down, left, top, width, height, 1)[..., 3] / 255
+    inside = np.clip(1 - blur(1 - whole, 2.0) * 2, 0, 1)  # over a few dots, so that no line shows
+    trust = trust * inside
+    trust = larger(trust[..., None].astype(np.float32), width * scale, height * scale, "BILINEAR").reshape(height * scale, width * scale, 1)
+    return result * trust + other * (1 - trust)
+
+
+def finish(title, way, rgba, colour, large, large_alpha, portraits=None):
     """Colours, and how solid each dot is, from the AI's two pictures."""
     import numpy as np
     alpha = rgba[..., 3:]
     if way == "painted":
         result = painted(title, colour, large)
         solid = large_alpha.astype(np.float32)
+    elif title in PEOPLE or title in REDRAWN or max(rgba.shape[:2]) <= TINY:
+        result, solid = painted(title, colour, large), gentle(alpha, large_alpha)
+        scale = large.shape[0] // colour.shape[0]
+        for (left, top, width, height), name, *how in REDRAWN.get(title, ()) if portraits else ():
+            width, height = width or colour.shape[1], height or colour.shape[0]
+            place = (slice(top * scale, (top + height) * scale), slice(left * scale, (left + width) * scale))
+            result[place] = redrawn(colour[top:top + height, left:left + width], result[place], portraits[name], *how)
     else:
         result = gentle(colour, large)
         solid = gentle(alpha, large_alpha)
@@ -330,7 +459,17 @@ def look_through(dumps, only):
                 data, title = archive.read(entry), Path(entry).stem
                 if data[:4] != b"DDS " or data[84:88] not in BLOCK or min(struct.unpack_from("<II", data, 12)) < SMALLEST:
                     continue
-                marks = sorted(fingerprints(data, dumps))
+                tiled = not archive_name.startswith("hirez")
+                marks = sorted(fingerprints(data, dumps, tiled))
+                if not tiled:
+                    # The first version of this script took all pictures for tiled. Those only need their right name.
+                    was = MOD / "textures" / f"{next(iter(fingerprints(data, {}, True)))}.dds"
+                    now = was.with_name(f"{marks[0]}.dds")
+                    if was != now and was.exists() and not now.exists():
+                        was.rename(now)
+                if title in KEPT:
+                    (MOD / "textures" / f"{marks[0]}.dds").unlink(missing_ok=True)
+                    continue
                 if marks[0] in seen or only and title not in only:
                     continue
                 seen.update(marks)
@@ -338,7 +477,23 @@ def look_through(dumps, only):
     return jobs
 
 
-def make(jobs, program, args, textures):
+def outdated(job):
+    return job[2] == "graphics" and (job[1] in PEOPLE or job[1] in REDRAWN or max(struct.unpack_from("<II", job[5], 12)) <= TINY)
+
+
+def big_portraits():
+    import numpy as np
+    from PIL import Image
+    wanted = {name for parts in REDRAWN.values() for _, name, *_ in parts}
+    found = {}
+    with zipfile.ZipFile(ROOT / "assets" / "zip" / "hirez.wad.zip") as archive:
+        for entry in archive.namelist():
+            if Path(entry).stem in wanted and entry.lower().endswith(".dds"):
+                found[Path(entry).stem] = np.asarray(Image.open(io.BytesIO(archive.read(entry))).convert("RGBA"))
+    return found
+
+
+def make(jobs, program, args, textures, portraits):
     import numpy as np
     from PIL import Image
     work = TOOLS / "work"
@@ -369,7 +524,7 @@ def make(jobs, program, args, textures):
         size = (rgba.shape[1] * scale, rgba.shape[0] * scale)
         read = lambda n, m: np.asarray(Image.open(out / f"{number}-{n}.png").convert(m).resize(size, Image.Resampling.LANCZOS))  # noqa: E731, B023
         alpha = read("alpha", "L")[..., None] if shaped else np.full((size[1], size[0], 1), rgba[0, 0, 3], np.uint8)
-        result = finish(title, way, rgba, colour, read("colour", "RGB"), alpha)
+        result = finish(title, way, rgba, colour, read("colour", "RGB"), alpha, portraits)
         for mark in marks:
             write_dds(textures / f"{mark}.dds", result)
     shutil.rmtree(work, ignore_errors=True)
@@ -408,11 +563,19 @@ def main():
     if args.again:
         (MOD / LEFT_ALONE).unlink(missing_ok=True)
     left = set((MOD / LEFT_ALONE).read_text(encoding="utf-8").split()) if (MOD / LEFT_ALONE).exists() else set()
+    stamp = MOD / "version.txt"
+    if not stamp.exists() or stamp.read_text(encoding="utf-8").strip() != str(VERSION):
+        for job in filter(outdated, jobs):
+            for mark in job[4]:
+                (textures / f"{mark}.dds").unlink(missing_ok=True)
+        if not args.only:
+            stamp.write_text(f"{VERSION}\n", encoding="utf-8")
     todo = [job for job in jobs if args.again or not all(mark in left or (textures / f"{mark}.dds").exists() for mark in job[4])]
     print(f"{len(jobs)} pictures, {len(todo)} still to make." + (" You can close this and go on later." if todo else ""), flush=True)
+    portraits = big_portraits() if any(job[1] in REDRAWN for job in todo) else {}
     done, begun = 0, time.monotonic()
     for batch in batches(todo):
-        make(batch, program, args, textures)
+        make(batch, program, args, textures, portraits)
         done += len(batch)
         print(f"  {done} of {len(todo)}  ({batch[0][0]}, {(time.monotonic() - begun) / 60:.0f} minutes so far)", flush=True)
     # The engine reads the list of mods from this file only. It adds what's new in the folder by itself.
