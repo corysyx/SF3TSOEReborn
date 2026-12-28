@@ -39,9 +39,12 @@ enum Extra : uint8_t {
     kRoundTime = kGameBytes, kRounds, kHealth, kGaugeSpeed, kGaugeLength, kStocks, kStunPower, kStunLength, kStunRecovery,
     kBlockGauge  // not a setting of the game: rules_hook.cpp adds it to a block
 };
-// Puts the extra switches into the 0x208 bytes of settings a fight starts with (0x82306690 takes them). Those at their
-// default leave the settings alone. For when they're not the game's own size, it does nothing.
-void ApplyExtras(const RuleBytes& r, std::span<uint8_t> settings);
+// Put the extra switches into the game's settings. Those at their default leave the settings alone, and so does a block of
+// another size than the game's own.
+inline constexpr size_t kFightSettings = 0x208;  // round timer and rounds, for 0x82306690
+inline constexpr size_t kFightOptions = 0x1D;    // all the others, for 0x822D3F30. Part of the settings, but not of the same copy
+void ApplyRounds(const RuleBytes& r, std::span<uint8_t> settings);
+void ApplyOptions(const RuleBytes& r, std::span<uint8_t> options);
 
 // What a blocked hit adds to the blocker's Super Arts Gauge, for each value of kBlockGauge. The game counts it like its own:
 // a parry is 3 or 4, and a hard hit up to about 15. The last one fills the gauge to its next stock.

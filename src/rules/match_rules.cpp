@@ -114,23 +114,27 @@ std::string ValueWords(const Switch& s, uint8_t value)
     return std::string(words.substr(0, words.find('|')));
 }
 
-void ApplyExtras(const RuleBytes& r, std::span<uint8_t> settings)
+void ApplyRounds(const RuleBytes& r, std::span<uint8_t> settings)
 {
-    // Where 0x82306690's settings keep each one; from +0x54 on they're what 0x822D3F30 turns into the fight's own values.
-    constexpr size_t kSize = 0x208, kTime = 0x19, kNeeded = 0x1A, kMore = 0x54;
-    if (settings.size() != kSize) return;
-    const auto changed = [&](Extra extra) { return r[extra] != kDefaultRules[extra]; };
-    const auto both = [&](size_t at, uint8_t value) { settings[at] = settings[at + 1] = value; };  // the two players
+    constexpr size_t kTime = 0x19, kNeeded = 0x1A;
     constexpr uint8_t kTimes[] = {0, 30, 60, 99, 0xFF};
-    if (changed(kRoundTime)) settings[kTime] = kTimes[r[kRoundTime]];
-    if (changed(kRounds)) both(kNeeded, uint8_t(r[kRounds] - 1));
-    if (changed(kHealth)) both(kMore + 1, r[kHealth]);                        // 0x82104040: -450 to +450
-    if (changed(kStocks)) both(kMore + 10, uint8_t(r[kStocks] + 1));          // 0x82104004: -2 to +8
-    if (changed(kGaugeLength)) both(kMore + 12, uint8_t(r[kGaugeLength] * 4));  // 0x8210401C: -8 to +8
-    if (changed(kGaugeSpeed)) settings[kMore + 14] = r[kGaugeSpeed];          // 0x82103FD0: 0, 24, 32, 44 of 32
-    if (changed(kStunLength)) both(kMore + 16, r[kStunLength]);               // 0x82103FE8: -16 to +16
-    if (changed(kStunPower)) settings[kMore + 18] = r[kStunPower];            // 0x82103FD8: 0, 24, 32, 44 of 32
-    if (changed(kStunRecovery)) settings[kMore + 19] = r[kStunRecovery];      // 0x82103FE0: 0, 20, 32, 44 of 32
+    if (settings.size() != kFightSettings) return;
+    if (r[kRoundTime]) settings[kTime] = kTimes[r[kRoundTime]];
+    if (r[kRounds]) settings[kNeeded] = settings[kNeeded + 1] = uint8_t(r[kRounds] - 1);
+}
+
+void ApplyOptions(const RuleBytes& r, std::span<uint8_t> options)
+{
+    if (options.size() != kFightOptions) return;
+    const auto changed = [&](Extra extra) { return r[extra] != kDefaultRules[extra]; };
+    const auto both = [&](size_t at, uint8_t value) { options[at] = options[at + 1] = value; };  // the two players
+    if (changed(kHealth)) both(1, r[kHealth]);                        // 0x82104040: -450 to +450
+    if (changed(kStocks)) both(10, uint8_t(r[kStocks] + 1));          // 0x82104004: -2 to +8
+    if (changed(kGaugeLength)) both(12, uint8_t(r[kGaugeLength] * 4));  // 0x8210401C: -8 to +8
+    if (changed(kGaugeSpeed)) options[14] = r[kGaugeSpeed];           // 0x82103FD0: 0, 24, 32, 44 of 32
+    if (changed(kStunLength)) both(16, r[kStunLength]);               // 0x82103FE8: -16 to +16
+    if (changed(kStunPower)) options[18] = r[kStunPower];             // 0x82103FD8: 0, 24, 32, 44 of 32
+    if (changed(kStunRecovery)) options[19] = r[kStunRecovery];       // 0x82103FE0: 0, 20, 32, 44 of 32
 }
 
 int BlockGauge(uint8_t value)

@@ -16,7 +16,9 @@ namespace sf3tsoereborn::online {
 
 // Two PCs only play together when this is the same on both. Raise it with every change that could make two builds run a
 // match differently or not understand each other: these packets, the match rules, anything that changes the fight.
-inline constexpr uint32_t kOnlineVersion = 6;  // 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block
+inline constexpr uint32_t kOnlineVersion = 7;
+// 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block;
+// 7: the extra switches for health, gauges and stun work
 
 struct Packet {
   enum class Type : uint8_t {

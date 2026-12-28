@@ -43,9 +43,16 @@ Life, gauge and timer options are separate: see "The extra switches" below.
 ## The extra switches
 
 A fight also has 0x208 bytes of settings. `0x8222BF40` makes them (the start values are at `0x82103D40`), and `0x82306690` copies
-them to the blocks at `0x83437C40`; online reads block 2. The game shows no menu for most of them. Our extra switches go in just
-before that copy (`ApplyExtras`), so all code after it is the game's own. What the fight works out from them is part of the state
-its rollback saves (`0x821F8128`). **Read from the code; not yet checked in the game.**
+them into the blocks at `0x83437C40`: block 0 or 1 (`0x83431072` says which), 1, 4 and 5. **Not block 2**, and an online fight reads
+its options, `+0x54` and on, from block 2 (`0x822D3D90`: `0x834380A4`). So there are two places:
+
+- Round timer and rounds go into the settings just before the copy (`ApplyRounds`).
+- The rest go into block 2 while `0x822D3F30` reads it, and out again after (`ApplyOptions`). Up to version 6 they went into the
+  copy as well and did nothing: with +3 stocks a fight still had 2 (user, 2026-12-28).
+
+What the fight works out from them is part of the state its rollback saves (`0x821F8128`). Checked by running the game's own
+`0x822D3F30` and `0x822C2090`: normal 2 stocks, then 1, 3, 4 and 5 for -1 to +3; length 64 to 128. With "All Super Arts available"
+every Super Art has the same gauge, 120 long with 2 stocks (`0x82105580`), instead of its own (`0x82105080`).
 
 | Ours | Switch | Setting | Values, and what they do |
 |---|---|---|---|

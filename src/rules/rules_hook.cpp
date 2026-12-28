@@ -222,9 +222,8 @@ REX_HOOK_RAW(sub_822D4188)
     if (online) std::memcpy(base + set, own.data(), kGameBytes);
 }
 
-// The other settings of a fight: rounds, timer, health and gauges, 0x208 bytes at r3. An online match sets mode 2 first
-// (0x821F6180), then makes them from the ruleset picked in Create Match, and this copies them to where the fight reads them.
-// The extra switches go in just before.
+// Rounds and the timer: 0x208 bytes of settings at r3. An online match sets mode 2 first (0x821F6180), then makes them from the
+// ruleset picked in Create Match, and this copies them to where the fight reads them. Ours go in just before.
 REX_EXTERN(__imp__sub_82306690);
 
 REX_HOOK_RAW(sub_82306690)
@@ -233,12 +232,31 @@ REX_HOOK_RAW(sub_82306690)
     int block_gauge = 0;
     if (base[kMode] == kOnline) {
         if (const auto online = OnlineRules()) {
-            ApplyExtras(*online, {base + ctx.r3.u32, 0x208});
+            ApplyRounds(*online, {base + ctx.r3.u32, kFightSettings});
             block_gauge = BlockGauge((*online)[kBlockGauge]);
         }
     }
     g_block_gauge = block_gauge;
     __imp__sub_82306690(ctx, base);
+}
+
+// Health, gauges and stun: 0x822D3F30 turns the options at r3 into what the fight uses. For an online fight they're in the third
+// of the settings blocks (0x834380A4), which the copy above doesn't write, so ours are put in while it reads them.
+REX_EXTERN(__imp__sub_822D3F30);
+
+REX_HOOK_RAW(sub_822D3F30)
+{
+    constexpr uint32_t kOnlineOptions = 0x834380A4;
+
+    using namespace sf3tsoereborn::rules;
+    const uint32_t options = ctx.r3.u32;
+    const auto online = options == kOnlineOptions && base[kMode] == kOnline ? OnlineRules() : std::nullopt;
+    if (!online) return __imp__sub_822D3F30(ctx, base);
+    uint8_t own[kFightOptions];
+    std::memcpy(own, base + options, sizeof(own));
+    ApplyOptions(*online, {base + options, sizeof(own)});
+    __imp__sub_822D3F30(ctx, base);
+    std::memcpy(base + options, own, sizeof(own));
 }
 
 // "S.A. Gauge on Block". Each hit is parried (0x822C8FA8), blocked (0x822C8EA8) or lands; 0x822C9F00 and 0x822C9BF0 decide.

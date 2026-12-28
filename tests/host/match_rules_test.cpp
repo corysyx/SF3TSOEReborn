@@ -123,23 +123,22 @@ void TestText()
 // The settings of an online "Standard" match, as 0x8222BF40 makes them: the bytes from +0x18 and from +0x54.
 void TestExtras()
 {
-    std::array<uint8_t, 0x208> start{};
+    std::array<uint8_t, kFightSettings> start{};
     const uint8_t first[] = {2, 99, 1, 1, 1}, more[] = {1, 3, 3, 0, 0, 1, 0, 0, 0, 0, 2, 2, 8, 8, 2, 0, 2, 2, 2, 2};
     std::copy(std::begin(first), std::end(first), start.begin() + 0x18);
     std::copy(std::begin(more), std::end(more), start.begin() + 0x54);
 
-    auto settings = start;
-    ApplyExtras(DefaultRules(), settings);
-    CHECK(settings == start);
-    ApplyExtras(*FromText("0=0,38=3"), settings);
-    CHECK(settings == start);
-
-    // Each default is what the game itself has there: going away from it and back gives the same settings again.
+    // Both parts, each on its own place in the settings.
     const auto with = [&](const char* text) {
         auto out = start;
-        ApplyExtras(*FromText(text), out);
+        ApplyRounds(*FromText(text), out);
+        ApplyOptions(*FromText(text), std::span(out).subspan(0x54, kFightOptions));
         return out;
     };
+    CHECK(with("") == start && with("0=0,38=3") == start);
+    auto other = start;
+    ApplyOptions(*FromText("74=0"), other);  // not the options
+    CHECK(other == start);
     const auto differs = [&](const char* text, std::initializer_list<std::pair<size_t, int>> expected) {
         auto want = start;
         for (const auto& [at, value] : expected) want[at] = uint8_t(value);
