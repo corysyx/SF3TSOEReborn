@@ -9,6 +9,8 @@
 #include <rex/input/input_system.h>
 #include <rex/logging/macros.h>
 
+#include "demo/demo.h"
+
 REXCVAR_DEFINE_STRING(pad_players, "1211", "Input", "The player of each controller, in the order they're connected; 0 for nobody");
 REXCVAR_DEFINE_STRING(keyboard_player, "1", "Input", "The player at the keyboard").allowed({"1", "2"});
 REXCVAR_DEFINE_STRING(pad_setup_1, "", "Input", "Player 1's buttons and sticks. Esc, Controls, changes them");
@@ -34,10 +36,15 @@ public:
     {
         out.clear();
         for (const auto& device : devices_)
-            if (int(user) == PlayerOf(device)) out.push_back(device.id);
+            if (int(user) == PlayerOf(device) || (user == 1 && IsDemosPlayer2(device))) out.push_back(device.id);
     }
 
 private:
+    // A Local Match needs a controller for each player, and a scene of Demo.bat has nobody at the second one: the stand-in is his too.
+    static bool IsDemosPlayer2(const rex::input::DeviceInfo& device)
+    {
+        return demo::On() && device.synthetic && device.kind != rex::input::DeviceKind::kKeyboardMouse && t_what != ReadOnly::What::kKeyboard;
+    }
     static int PlayerOf(const rex::input::DeviceInfo& device)
     {
         using Kind = rex::input::DeviceKind;
@@ -66,6 +73,16 @@ void ConnectPads(rex::input::InputSystem* input)
     for (size_t i = 0; i < g_players.size() && i < players.size(); ++i)
         if (players[i] >= '0' && players[i] <= '0' + kPlayers) g_players[i] = players[i] - '1';
     g_keyboard = rex::cvar::GetFlagByName("keyboard_player") == "2" ? 1 : 0;
+    if (demo::On()) {  // for this time only: whoever records is Player 1, with everything
+        for (auto& player : g_players) player = 0;
+        g_keyboard = 0;
+    } else if (g_players[0] != 0 && g_players[1] != 0 && g_keyboard != 0) {
+        // With all of them Player 2's, nobody gets past the title screen, which only listens to Player 1.
+        REXLOG_WARN("[pads] Player 1 had no controller and no keyboard; both are as they come again");
+        for (size_t i = 0; i < g_players.size(); ++i) g_players[i] = i == 1 ? 1 : 0;
+        SavePlayers();
+        GiveKeyboard(0);
+    }
     for (int i = 0; i < kPlayers; ++i) {
         const auto setup = PadSetupFrom(rex::cvar::GetFlagByName(kSetups[i]));
         if (!setup) REXLOG_WARN("[pads] {} isn't right; that player's controller is as it comes", kSetups[i]);

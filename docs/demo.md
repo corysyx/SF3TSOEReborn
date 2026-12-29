@@ -12,6 +12,9 @@
 - A scene has rules of its own (`Rules()`): the arcade's with New Moves, full gauges, no timer, four rounds. The saved switches, moves and colours aren't touched.
 - The scene is in the environment (`SF3_DEMO_SCENE`), so it can't end up in the settings. Only in a Local Match (mode 1): nothing online changes.
 
+A Local Match waits on a screen of its own until a second player presses Start. In demo mode `0x82265EA8` gets the answer that the screen's movie gives then, the engine's
+idle stand-in is Player 2's controller, and every real controller and the keyboard are Player 1's, whatever is set up in Esc, Controls (that isn't changed).
+
 ## Parries
 
 `0x822C9F00` asks whether the timer at +0x1C of a player's input (`fighter + 0x390`) is above 0. A tap forward sets it to 8 and it counts down, also while a parry holds both.

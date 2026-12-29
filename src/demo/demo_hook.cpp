@@ -53,8 +53,10 @@ void sf3tsoereborn::demo::Picking() {}
 
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/xmemory.h>
 
 REX_EXTERN(__imp__sub_822ADB10);  // runs a frame of everything, right after the pads were read
+REX_EXTERN(__imp__sub_82265EA8);  // (Local Match's screen) a frame of it: starts the match once both players are chosen
 REX_EXTERN(__imp__sub_822D46B8);  // (player) the buttons that he holds, for the fight
 
 namespace {
@@ -78,6 +80,9 @@ REX_HOOK_RAW(sub_822ADB10)
 {
     static Picker picker(Chosen());
     static Director director(Chosen());
+    static bool told = false;
+    if (!told && On()) REXLOG_INFO("[demo] scene {}", int(Chosen()));
+    told = true;
     g_pads = {};
     if (Plays(base) && base[kPaused] != kIsPaused) {
         if (g_picking > 0) {
@@ -91,6 +96,37 @@ REX_HOOK_RAW(sub_822ADB10)
         }
     }
     __imp__sub_822ADB10(ctx, base);
+}
+
+// The screen of a Local Match waits until Player 2 presses Start. Its movie then says who they are ("LocalPlayersSelected", 0x82265F58), and
+// this starts the match. Here it's said for them, after a moment in which the screen can come up.
+REX_HOOK_RAW(sub_82265EA8)
+{
+    constexpr uint32_t kGame = 0x82F043DC, kOwnUser = 0x44;                             // of the game: who signed in
+    constexpr uint32_t kChosen = 0x0C, kPlayer1 = 0x10, kPlayer2 = 0x14, kThere = 0x18;  // of the screen; the last is a list, filled while it's up
+    constexpr int kMoment = 40;
+    static int frames = 0;
+    if (On()) {
+        const uint32_t screen = ctx.r3.u32;
+        const auto read = [&](uint32_t at) {
+            const uint8_t* const b = rex::memory::GuestPtr<uint8_t*>(base, at);
+            return uint32_t(b[0]) << 24 | uint32_t(b[1]) << 16 | uint32_t(b[2]) << 8 | b[3];
+        };
+        const auto write = [&](uint32_t at, uint32_t value) {
+            uint8_t* const b = rex::memory::GuestPtr<uint8_t*>(base, at);
+            for (int i = 0; i < 4; ++i) b[i] = uint8_t(value >> (24 - 8 * i));
+        };
+        const uint32_t game = read(kGame);
+        const bool up = game && !read(screen + kChosen) && read(screen + kThere) != read(screen + kThere + 4);
+        frames = up ? frames + 1 : 0;
+        if (frames == kMoment) {
+            const uint32_t own = read(game + kOwnUser);
+            write(screen + kPlayer1, own), write(screen + kPlayer2, own == 0 ? 1 : 0), write(screen + kChosen, 1);
+            frames = 0;
+            REXLOG_INFO("[demo] Player 2 is in: the Local Match starts");
+        }
+    }
+    __imp__sub_82265EA8(ctx, base);
 }
 
 // What a fight gets, past the button setup, so a scene is the same for everybody. The pause menu still has the real pad.
