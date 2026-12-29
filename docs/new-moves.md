@@ -149,8 +149,8 @@ Sean's **Tornado** for Ryu, Ken and Akuma; his **Ryuubikyaku** and **Dragon Smas
 - The fighter gets the other one's command at a place of his that's free (`kTaken`). From there on it's a borrowed version, as above: line, 24 table addresses and move code are the
   other one's while it runs.
 - `sub_822F75D8` goes to another animation in the middle of a move, as a button after the Dive Flip asks for. It isn't called from the move's code, so it needs the other one's tables too.
-- **Pictures.** Ryu, Ken, Sean and Akuma are drawn over the same body, so most pictures are there already. 54 aren't. They're made on the player's PC as a fight starts, from the other one's
-  picture and his own head, hands and belt, with his own colours (`Redraw`; 0.23 s for all of them). Nothing of the game is in the repository.
+- **Pictures.** Ryu, Ken, Sean and Akuma are drawn over the same body, so most pictures are there already. 93 aren't. They're made on the player's PC as a fight starts, from the other one's
+  picture and his own head, hands and belt, with his own colours (`Redraw`; under half a second for all of them). Nothing of the game is in the repository.
 - Dragon Smash has the Shoryuken's input and Tornado the Tatsumaki's: adding one takes the other off, unless it gets its own input.
 
 **Two air Hadokens for Akuma**, as Shin Akuma has them. `sub_823B3020` makes a fireball, and is called twice. The second one flies at 6.25 across and 2.5 down for each frame, not 5 and 4.5
@@ -165,6 +165,12 @@ Sean's **Tornado** for Ryu, Ken and Akuma; his **Ryuubikyaku** and **Dragon Smas
   `TakenNow` also counts state 2 now, and `sub_8238F418` (a frame of a throw) has Akuma's tables. The line at `+0x3C8` is always the one of the move that's on, so his own throws stay his own.
 - *Ken's EX Ryuubikyaku with the air Hadoken added turned into his EX Tatsumaki and never landed.* Both are move number 25 (Sean's other strengths are 19), and `InAirHadoken` only looked at the
   number. The emulator didn't have the air Hadoken then, so it couldn't show.
+
+**The throw's own pictures** (2026-12-29, asked for by corysyx): the poses of Akuma's 989 to 1001, from his hands on the other one to the slam with the blur of the arm, for Ryu, Ken and Sean
+(`Throw` and `Slam` in `src/colours/redrawn.cpp`). For 988 they have their own (582). Only the movement is Akuma's: hair, beads, rope, sandals and torn cloth go, and `StrokesFor` draws a neck, the
+fighter's collar and lapels, clean hems and a plain belt. The head is his own from a flip in a jump, turned by quarters where he's upside down. `CloseGaps` closes what would show through him.
+`kBehind` and `kCuff` draw the far arm that Akuma's hair covers. `Ink` puts the edge round skin, gloves and jacket in the colours the game's own pictures use for it.
+Only the drawing changes, so the online version doesn't. There are 168 numbers for pictures of our own in one run of the game; when they're used up, what comes later is drawn with the close ones.
 
 The emulator now has the air Hadoken, and random fights check that nobody hangs in the air or stays in a move. With the old code they find the second mistake.
 

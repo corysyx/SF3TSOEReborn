@@ -286,7 +286,7 @@ const Turn* RedrawnPictures(uint8_t* base, int fighter, int from)
             ++wanted;
             auto picture = Redraw(each, file);
             if (!picture) break;
-            if (belt) OwnBelt(*picture);
+            if (belt) OwnBelt(*picture, each);
             pictures.push_back(std::move(*picture));
         }
         constexpr size_t kPunchInAJump = 582;

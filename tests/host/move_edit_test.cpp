@@ -326,6 +326,9 @@ static void Supers()
     }
     // The poses that only Ryu has, and Sean's own for the new one
     // The throw after the Dive Flip: over the other one, and down with him
+    for (const int fighter : {kRyu, kKen, kSean})
+        for (int picture = 989; picture <= 1001; ++picture) CHECK(LookOf(fighter, kAkuma, picture).redrawn);
+    CHECK(LookOf(kKen, kAkuma, 988).own == 582 && !LookOf(kKen, kAkuma, 988).redrawn && !LookOf(kKen, kAkuma, 1002).redrawn && !LookOf(kAkuma, kAkuma, 998).redrawn);
     CHECK(PictureOf(kKen, kAkuma, 989) == 77 && PictureOf(kRyu, kAkuma, 995) == 83 && PictureOf(kSean, kAkuma, 998) == 647 && PictureOf(kKen, kAkuma, 1004) == 652 && PictureOf(kKen, kAkuma, 1007) == 330);
     CHECK(PictureOf(kKen, kRyu, 845) == 515 && PictureOf(kSean, kRyu, 847) == 692 && PictureOf(kAkuma, kRyu, 815) == 690 && PictureOf(kKen, kSean, 444) == 811);
     CHECK(ShotsOf(kSean, {}, smash)[0].picture == 960);

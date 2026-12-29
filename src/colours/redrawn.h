@@ -21,6 +21,6 @@ int WhichRedrawn(int fighter, int from, int picture);  // among those, or -1
 std::optional<Picture> Redraw(const Redrawn& which, const std::function<std::span<const uint8_t>(int)>& file);
 
 // Ryu's belt in its own colour (kBelt), for when his own pictures have it too.
-void OwnBelt(Picture& picture);
+void OwnBelt(Picture& picture, const Redrawn& which);
 
 }  // namespace sf3tsoereborn::colours
