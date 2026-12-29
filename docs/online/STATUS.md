@@ -422,3 +422,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   EX Ryuubikyaku no longer gets stuck when he also has the air Hadoken ([new-moves.md](../new-moves.md)). Both seen in the emulator before and after. Not seen in the real game yet.
 - 2026-12-29 (Track A): the Dive Flip's throw as Ryu, Ken and Sean moves as Akuma's does, with the blur of the slam, in each fighter's own look ([new-moves.md](../new-moves.md)). Only
   the drawing, so `kOnlineVersion` stays 26. corysyx has seen the EX Ryuubikyaku fixed in the real game. The new poses aren't seen in it yet.
+- 2026-12-29 (Track A): **demo mode** for recording, see [demo.md](../demo.md): `Demo.bat`, pick a scene, open a Local Match, and both fighters play it by themselves. `kOnlineVersion`
+  stays 26, as it's only in Local Matches. New hooks `0x822ADB10` and `0x822D46B8`. **To check in the real game:** all of it; the character select has only been read, not run.

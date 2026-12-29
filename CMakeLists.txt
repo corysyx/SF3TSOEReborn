@@ -94,6 +94,8 @@ set(SF3TSOEREBORN_SOURCES
     src/colours/pick_look_hook.cpp
     src/colours/projectile_hook.cpp
     src/colours/redrawn.cpp
+    src/demo/demo_hook.cpp
+    src/demo/scenes.cpp
     src/colours/projectiles.cpp
     src/colours/tints.cpp
     src/lobby/game_font.cpp

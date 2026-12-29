@@ -4,6 +4,7 @@
 
 #include "rules/rules_hook.h"
 
+#include "demo/demo.h"
 #include "lobby/lobby_rules.h"
 #include "moves/new_moves_hook.h"
 #include "rules/custom_combo.h"
@@ -112,6 +113,7 @@ constexpr uint32_t kArcadeRules = 0x8335865B;  // set for trials: the game leave
 std::optional<sf3tsoereborn::rules::RuleBytes> FightExtras(const uint8_t* base)
 {
     if (base[kMode] == kOnline) return sf3tsoereborn::rules::OnlineRules();
+    if (sf3tsoereborn::demo::Plays(base)) return sf3tsoereborn::demo::Rules();
     if (!base[kArcadeRules] && (base[kMode] == kArcade || base[kMode] == kVersus || base[kMode] == kTraining)) return sf3tsoereborn::rules::SavedExtras();
     return std::nullopt;
 }
@@ -129,6 +131,7 @@ void SetFight(uint8_t* base, const std::optional<sf3tsoereborn::rules::RuleBytes
 bool sf3tsoereborn::moves::NewMovesAllowed(const uint8_t* base)
 {
     using namespace sf3tsoereborn::rules;
+    if (sf3tsoereborn::demo::Plays(base)) return true;
     if (base[kArcadeRules]) return false;
     if (base[kMode] == kOnline) {
         const auto agreed = OnlineRules();
@@ -226,6 +229,7 @@ REX_HOOK_RAW(sub_822D3CF8)
 {
     if (sf3tsoereborn::moves::PlatesAsk()) { ctx.r3.u64 = 0; return; }
     constexpr size_t kAllSuperArts = 63;
+    if (sf3tsoereborn::demo::Plays(base)) { ctx.r3.u64 = 0; return; }
     const auto online = base[kMode] == kOnline ? sf3tsoereborn::rules::OnlineRules() : std::nullopt;
     if (!online) return __imp__sub_822D3CF8(ctx, base);
     ctx.r3.u64 = (*online)[kAllSuperArts];
@@ -235,6 +239,7 @@ REX_HOOK_RAW(sub_822D3D40)
 {
     if (sf3tsoereborn::moves::PlatesAsk()) { ctx.r3.u64 = 0; return; }
     constexpr size_t kSuperArts = 35;
+    if (sf3tsoereborn::demo::Plays(base)) { ctx.r3.u64 = 0; return; }
     const auto online = base[kMode] == kOnline ? sf3tsoereborn::rules::OnlineRules() : std::nullopt;
     if (!online) return __imp__sub_822D3D40(ctx, base);
     ctx.r3.u64 = (*online)[kSuperArts] == 0;
@@ -312,7 +317,10 @@ REX_HOOK_RAW(sub_822D4188)
     const uint32_t set = ctx.r3.u32;
     RuleBytes own = DefaultRules();
     std::memcpy(own.data(), base + set, kGameBytes);
-    const auto online = set == kOnlineSet && base[kMode] == kOnline ? OnlineRules() : std::nullopt;
+    // A scene of Demo.bat has its own too, for as long as the game reads them
+    const auto online = sf3tsoereborn::demo::Plays(base)          ? std::optional(sf3tsoereborn::demo::Rules())
+                        : set == kOnlineSet && base[kMode] == kOnline ? OnlineRules()
+                                                                      : std::nullopt;
     const std::string changed = ToText(online ? *online : own);
     const auto extras = FightExtras(base);
     const std::string ours = extras ? ToText(ExtraPart(*extras)) : "";

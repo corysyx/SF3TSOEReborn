@@ -18,6 +18,7 @@
 #include "colours/fighters.h"
 #include "colours/pack_looks.h"
 #include "colours/pick_look.h"
+#include "demo/demo.h"
 #include "moves/new_moves_hook.h"
 #include "online/play_online.h"
 
@@ -184,6 +185,7 @@ REX_HOOK_RAW(sub_822DC5C0)
 {
     const uint32_t player = Half(base, kPlayerNow);
     if (player > 1) return __imp__sub_822DC5C0(ctx, base);
+    sf3tsoereborn::demo::Picking();
     const uint32_t step_at = kStepOf + 4 * player, row_at = kRowOf + 2 * player;
     const uint8_t step = base[step_at];
     if (step == kPicksFighter) sf3tsoereborn::moves::PicksAgain(int(player));

@@ -17,6 +17,7 @@
 #include <rex/logging.h>
 
 #include "colours/colour_screen.h"
+#include "demo/demo.h"
 #include "moves/move_screen.h"
 #include "moves/new_moves_hook.h"
 
@@ -68,7 +69,7 @@ bool InEnglish(const uint8_t* base) { return Word(base, 0x82E2F4A4) != 5; }
 
 std::vector<Plate> PlatesFor(const uint8_t* base, uint32_t player)
 {
-    if (!InEnglish(base) || !base[kPlayed] || !NewMovesAllowed(base)) return {};  // kPlayed: not a demonstration
+    if (sf3tsoereborn::demo::Plays(base) || !InEnglish(base) || !base[kPlayed] || !NewMovesAllowed(base)) return {};  // kPlayed: not a demonstration
     return PlatesOf(CustomsOf(base, int(player), base[kFighterOf + player]));
 }
 
@@ -102,6 +103,7 @@ Choosing Start(const uint8_t* base, uint32_t player)
 
 sf3tsoereborn::moves::Custom sf3tsoereborn::moves::ChosenBy(const uint8_t* base, int player)
 {
+    if (demo::Plays(base)) return demo::CustomOf(player);
     // Nobody chose for the computer's fighter, or in a fight without that screen: the original. But versus, online and in training a fight
     // without picking is a rematch, with what was picked before.
     constexpr uint32_t kMode = 0x83435412;
