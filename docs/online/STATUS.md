@@ -426,3 +426,4 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   stays 26, as it's only in Local Matches. New hooks `0x822ADB10` and `0x822D46B8`. **To check in the real game:** all of it; the character select has only been read, not run.
 - 2026-12-29 (Track A): demo mode in the real game picked both fighters, but nobody could join as Player 2 with one controller. Now it joins by itself (`0x82265EA8`). And a lock-out is
   gone, without the demo too: with every controller and the keyboard set to Player 2 in Esc, Controls, the title screen heard nobody, also after a restart. At the start that's put back to normal.
+- 2026-12-29 (Track A): a build that's closed while it writes `sf3tsoereborn_manifest.toml` left it empty, and every later build stopped with `KeyError: 'project'`. `build.py` now puts it back.

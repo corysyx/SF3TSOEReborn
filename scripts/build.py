@@ -68,12 +68,32 @@ def load_manifest(path):
 def blank_manifest_sdk_version(manifest_path):
     with open(manifest_path, "r") as f:
         lines = f.readlines()
-    with open(manifest_path, "w") as f:
+    # In a file of its own first: closing the window at this moment mustn't leave the manifest empty.
+    with open(manifest_path + ".new", "w") as f:
         for line in lines:
             if line.startswith("sdk_version"):
                 f.write('sdk_version = ""\n')
             else:
                 f.write(line)
+    os.replace(manifest_path + ".new", manifest_path)
+
+
+def repair_manifest(manifest_path):
+    """A build that was closed while it wrote the manifest leaves it empty or cut off, and then no build works. Git has it whole."""
+    try:
+        manifest = load_manifest(manifest_path)
+        if "name" in manifest["project"] and "file_path" in manifest["entrypoint"]:
+            return
+    except (KeyError, TypeError, ValueError):
+        pass
+    print(f"+ {manifest_path} was left unfinished by a build that was closed; putting it back")
+    if run(["git", "checkout", "HEAD", "--", manifest_path], check=False).returncode != 0:
+        print(f"error: couldn't put {manifest_path} back", file=sys.stderr)
+        sys.exit(1)
+    # The generated code may be cut off as well, so it's made again.
+    stamp = os.path.join("out", "codegen.stamp")
+    if os.path.exists(stamp):
+        os.remove(stamp)
 
 
 def compute_codegen_hash(manifest, manifest_path):
@@ -359,6 +379,7 @@ def main():
         )
         sys.exit(1)
     manifest_path = manifests[0]
+    repair_manifest(manifest_path)
     manifest = load_manifest(manifest_path)
     project_name = manifest["project"]["name"]
 
