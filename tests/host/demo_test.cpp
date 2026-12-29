@@ -37,6 +37,7 @@ int main()
 {
     CHECK(SceneFrom("1") == Scene::kParry && SceneFrom("4") == Scene::kFlipSean);
     CHECK(SceneFrom("") == Scene::kNone && SceneFrom("5") == Scene::kNone && SceneFrom("0") == Scene::kNone && SceneFrom("11") == Scene::kNone);
+    CHECK(StageOf(Scene::kParry) == 15 && StageOf(Scene::kFlipSean) == 12);
     CHECK(CastOf(Scene::kFlipKen)[0].added == sf3tsoereborn::moves::kDiveFlip && !CastOf(Scene::kParry)[0].added);
 
     {  // Character select: the cursor goes on the right two, and both press, never in the same frame

@@ -113,7 +113,7 @@ constexpr uint32_t kArcadeRules = 0x8335865B;  // set for trials: the game leave
 std::optional<sf3tsoereborn::rules::RuleBytes> FightExtras(const uint8_t* base)
 {
     if (base[kMode] == kOnline) return sf3tsoereborn::rules::OnlineRules();
-    if (sf3tsoereborn::demo::Plays(base)) return sf3tsoereborn::demo::Rules();
+    if (sf3tsoereborn::demo::HasRules(base)) return sf3tsoereborn::demo::Rules();
     if (!base[kArcadeRules] && (base[kMode] == kArcade || base[kMode] == kVersus || base[kMode] == kTraining)) return sf3tsoereborn::rules::SavedExtras();
     return std::nullopt;
 }

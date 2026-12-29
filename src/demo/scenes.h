@@ -26,6 +26,7 @@ struct Role {
     uint32_t added;    // moves::Choice: what he has from somebody else
 };
 const std::array<Role, 2>& CastOf(Scene scene);
+int StageOf(Scene scene);  // whose stage, by the same numbers
 
 // Choosing the fighters, for each frame of the character select. It puts the cursor on the right one and presses the buttons.
 class Picker {
@@ -44,6 +45,8 @@ public:
     explicit Director(Scene scene) : scene_(scene) {}
     Pads Step(uint8_t* base);
     int Parried() const { return parried_; }
+    enum class Part : uint8_t { kWaiting, kSetting, kGoing, kEnding, kOver };
+    Part Where() const { return part_; }
 
 private:
     struct Now;
@@ -55,7 +58,7 @@ private:
     Scene scene_;
     std::array<std::vector<uint16_t>, 2> queue_;  // what each still presses, the next one last
     Pads held_{};
-    enum class Part : uint8_t { kWaiting, kSetting, kGoing, kEnding, kOver } part_ = Part::kWaiting;
+    Part part_ = Part::kWaiting;
     int still_ = 0, since_ = 0, next_ = 0, ready_ = 0, parried_ = 0;
     bool pressed_ = false, knocked_out_ = false;
 };

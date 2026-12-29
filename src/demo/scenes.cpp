@@ -15,7 +15,7 @@ constexpr uint32_t kFacing = 0x0A, kStage = 0x24, kState = 0x26, kMove = 0x28, k
 constexpr uint32_t kMost = 0x20, kStocks = 0x22;  // of a gauge
 enum State { kNormal, kHurt, kThrows, kThrown, kSpecial };
 constexpr int kGrabs = 24;  // how near he has to be over the other one
-constexpr int kReacts = 9;  // frames after the other one begins his fireball
+constexpr int kThrowsAfter = 7;  // frames from the start of the flip to that of the fireball
 constexpr int kEnough = 600;  // frames for the end of a scene
 constexpr int kFighting = 4;  // of kStage
 
@@ -52,6 +52,12 @@ const std::array<Role, 2>& CastOf(Scene scene)
         {{{kSean, 2, 160, moves::kDiveFlip}, {kRyu, 0, 160, 0}}},
     };
     return kCasts[size_t(scene)];
+}
+
+int StageOf(Scene scene)
+{
+    constexpr int kStages[] = {kRyu, kChunLi, kRyu, kKen, kSean};
+    return kStages[size_t(scene)];
 }
 
 Pads Picker::Step(uint8_t* base)
@@ -157,11 +163,11 @@ void Director::Flip(const std::array<Now, 2>& now)
         if (!Come(now, 196, 204)) { still_ = 0; break; }
         if (++still_ < 50) break;
         still_ = 0, since_ = 0, part_ = Part::kGoing;
-        Press(1, {kDown, uint16_t(kDown | other.Forward()), uint16_t(other.Forward() | kLP)}, 3);
+        Press(0, {own.Forward(), kDown, uint16_t(kDown | own.Forward() | kHK)}, 3);
         break;
     case Part::kGoing:
-        // Over the fireball, as soon as it's on its way
-        if (since_ == kReacts) Press(0, {own.Forward(), kDown, uint16_t(kDown | own.Forward() | kHK)}, 3);
+        // The fireball goes under him. Begun any earlier, it would catch his legs on the way up
+        if (since_ == kThrowsAfter) Press(1, {kDown, uint16_t(kDown | other.Forward()), uint16_t(other.Forward() | kLP)}, 3);
         if (own.state == kHurt && since_ < 100) break;
         if (own.state == kThrows || other.state == kThrown || since_ > 100) { part_ = Part::kEnding; break; }
         // On the way down, right over him

@@ -21,5 +21,11 @@ idle stand-in is Player 2's controller, and every real controller and the keyboa
 So a tap 1 to 7 frames before the kick does it; the scenes tap 3 before. A second tap while the timer runs doesn't count.
 Chun-Li's kicks land at steps 72, 84, ... 156, 198, ... 282 and 360 of animation 50 (`fighter + 0x204`).
 
+After the fighters come handicap and stage (`0x822DEE48`), where each player has to press the button for yes twice; it reads `0x8343FDD0` to `0x8343FDD6`, not the words above. Stages
+(`0x8343650A`) have the numbers of the fighters they belong to, 20 is random. Every step of a scene goes to the log as `[demo]`.
+
+**The emulator needs all six lists of objects** (`0x822CB750`) for a fireball to hit: with only one, the Dive Flip went through a Hadoken that hits it in the real game. The flip has to begin
+3 to 12 frames before the fireball does, and the scenes take 7.
+
 **Checked** in the emulator with the game's own fight code, from 7 starting places and with the presses on time and a frame late: 15 to 17 parries and the K.O. each time, and every
-Dive Flip grab. **Not checked there:** the character select, the start of a round and rematches. Those need the real game.
+Dive Flip grab. In the real game the character select, the join and the start of a round work. **Not seen there yet:** a whole scene, handicap and stage, and rematches.
