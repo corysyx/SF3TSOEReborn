@@ -9,13 +9,14 @@
 namespace sf3tsoereborn::demo {
 namespace {
 
-constexpr int kRyu = 2, kKen = 11, kSean = 12, kChunLi = 15;
+constexpr int kRyu = 2, kKen = 11, kSean = 12, kAkuma = 14, kChunLi = 15, kMakoto = 16;
 constexpr uint32_t kFighters = 0x82F073C0, kFighterSize = 0x474;
 constexpr uint32_t kFacing = 0x0A, kStage = 0x24, kState = 0x26, kMove = 0x28, kStop = 0x44, kX = 0x64, kY = 0x68, kHealth = 0x9E, kStep = 0x204, kAnimation = 0x208, kGauge = 0x3CC;
 constexpr uint32_t kMost = 0x20, kStocks = 0x22;  // of a gauge
 enum State { kNormal, kHurt, kThrows, kThrown, kSpecial };
 constexpr int kGrabs = 24;  // how near he has to be over the other one
 constexpr int kThrowsAfter = 7;  // frames from the start of the flip to that of the fireball
+constexpr int kTapsAfter = 5;  // frames from the start of a kick to the tap that parries it. It lands after 8 to 12
 constexpr int kEnough = 600;  // frames for the end of a scene
 constexpr int kFighting = 4;  // of kStage
 
@@ -39,7 +40,7 @@ struct Director::Now {
 
 Scene SceneFrom(std::string_view number)
 {
-    return number.size() == 1 && number[0] >= '1' && number[0] <= '4' ? Scene(number[0] - '0') : Scene::kNone;
+    return number.size() == 1 && number[0] >= '1' && number[0] <= '8' ? Scene(number[0] - '0') : Scene::kNone;
 }
 
 const std::array<Role, 2>& CastOf(Scene scene)
@@ -50,13 +51,18 @@ const std::array<Role, 2>& CastOf(Scene scene)
         {{{kRyu, 0, 160, moves::kDiveFlip}, {kKen, 2, 160, 0}}},
         {{{kKen, 2, 160, moves::kDiveFlip}, {kRyu, 0, 160, 0}}},
         {{{kSean, 2, 160, moves::kDiveFlip}, {kRyu, 0, 160, 0}}},
+        // Life for a K.O. on the last hit. They take 83 from Akuma, 63 from Ken, and the new one 90 from Akuma, a little less when he is low
+        {{{kKen, 0, 160, moves::kShinShoryuken}, {kAkuma, 0, 74, 0}}},
+        {{{kSean, 0, 160, moves::kShinShoryuken}, {kKen, 0, 56, 0}}},
+        {{{kAkuma, 0, 160, moves::kShinShoryuken}, {kKen, 0, 56, 0}}},
+        {{{kSean, 0, 160, moves::kShinSmash}, {kAkuma, 0, 82, 0}}},
     };
     return kCasts[size_t(scene)];
 }
 
 int StageOf(Scene scene)
 {
-    constexpr int kStages[] = {kRyu, kChunLi, kRyu, kKen, kSean};
+    constexpr int kStages[] = {kRyu, kChunLi, kRyu, kKen, kSean, kKen, kSean, kAkuma, kMakoto};
     return kStages[size_t(scene)];
 }
 
@@ -181,6 +187,42 @@ void Director::Flip(const std::array<Now, 2>& now)
     }
 }
 
+// He parries a kick, and then comes a Super Art that he has from somebody else
+void Director::Lent(const std::array<Now, 2>& now)
+{
+    const Now &own = now[0], &other = now[1];
+    switch (part_) {
+    case Part::kSetting:
+        if (!own.Free() || !other.Free()) { still_ = 0; break; }
+        if (!Come(now, 90, 98)) { still_ = 0; break; }
+        if (++still_ < 40) break;
+        still_ = since_ = next_ = parried_ = 0, part_ = Part::kGoing;
+        Press(1, {kHK}, 3);
+        break;
+    case Part::kGoing: {
+        if (since_ == kTapsAfter) held_[0] = own.Forward();
+        if (since_ > 60 || own.state == kHurt) { part_ = Part::kOver; break; }
+        constexpr int kParries = 31, kParriesAgain = 32;  // his move while he does
+        if (own.state != kNormal || (own.move != kParries && own.move != kParriesAgain)) break;
+        ++parried_, part_ = Part::kEnding, since_ = 0;
+        const Role& role = CastOf(scene_)[0];
+        moves::Custom custom;
+        for (const auto& move : moves::MovesOf(role.fighter)) {
+            if (move.choice != role.added || move.kind != moves::Move::kSuper) continue;
+            custom.used = true, moves::Toggle(role.fighter, custom, move);
+            const moves::Input input = moves::InputOf(role.fighter, custom, move);
+            const uint16_t to = input.motion == moves::kDoubleBack ? own.Back() : own.Forward(), button = input.kick ? kHK : kHP;
+            Press(0, {kDown, uint16_t(kDown | to), to, kDown, uint16_t(kDown | to), uint16_t(to | button)}, 2);
+        }
+        break;
+    }
+    case Part::kEnding:
+        if (since_ > 60 && own.Free() && other.Free()) part_ = Part::kOver;  // still up: once more
+        break;
+    default: break;
+    }
+}
+
 Pads Director::Step(uint8_t* base)
 {
     if (scene_ == Scene::kNone) return {};
@@ -215,6 +257,7 @@ Pads Director::Step(uint8_t* base)
         return {};
     }
     if (scene_ == Scene::kParry) Parry(now);
+    else if (scene_ >= Scene::kShinKen) Lent(now);
     else Flip(now);
     for (size_t i = 0; i < 2; ++i)
         if (!queue_[i].empty()) held_[i] = queue_[i].back(), queue_[i].pop_back();

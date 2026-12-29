@@ -429,3 +429,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-29 (Track A): a build that's closed while it writes `sf3tsoereborn_manifest.toml` left it empty, and every later build stopped with `KeyError: 'project'`. `build.py` now puts it back.
 - 2026-12-29 (Track A): demo mode, after corysyx's recording: the Dive Flip starts before the fireball (it was hit on the way up each time), handicap and stage go by themselves, each scene has its
   stage, and its rules count from the start of the match (the timer still ran). `[demo]` lines in the log say what a scene does.
+- 2026-12-29 (Track A): demo mode has scenes 5 to 8: Ken, Sean and Akuma parry a kick and win with the Shin Shoryuken, and Sean does with his Shin Dragon Smash. Each ran to the K.O. from three
+  places on the test bench; none has been seen in the real game yet. Local Match only, so the online version stays 26.

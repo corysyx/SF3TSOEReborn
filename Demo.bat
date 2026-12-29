@@ -16,11 +16,15 @@ echo   1. Ken parries Chun-Li's super and wins with his own
 echo   2. Ryu: Dive Flip grab over a Hadoken
 echo   3. Ken: Dive Flip grab over a Hadoken
 echo   4. Sean: Dive Flip grab over a Hadoken
+echo   5. Ken: parry into Shin Shoryuken
+echo   6. Sean: parry into Shin Shoryuken
+echo   7. Akuma: parry into Shin Shoryuken
+echo   8. Sean: parry into his new Shin Dragon Smash
 echo.
 echo   When the game is open: Multiplayer, Local Match. The rest goes by itself.
 echo.
 set "SF3_DEMO_SCENE="
-choice /c 1234 /n /m "Press 1, 2, 3 or 4: "
+choice /c 12345678 /n /m "Press 1 to 8: "
 set "SF3_DEMO_SCENE=%errorlevel%"
 if "%SF3_DEMO_SCENE%"=="0" exit /b
 echo.

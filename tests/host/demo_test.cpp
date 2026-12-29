@@ -36,7 +36,7 @@ struct Memory {
 int main()
 {
     CHECK(SceneFrom("1") == Scene::kParry && SceneFrom("4") == Scene::kFlipSean);
-    CHECK(SceneFrom("") == Scene::kNone && SceneFrom("5") == Scene::kNone && SceneFrom("0") == Scene::kNone && SceneFrom("11") == Scene::kNone);
+    CHECK(SceneFrom("") == Scene::kNone && SceneFrom("8") == Scene::kSmashSean && SceneFrom("9") == Scene::kNone && SceneFrom("0") == Scene::kNone && SceneFrom("11") == Scene::kNone);
     CHECK(StageOf(Scene::kParry) == 15 && StageOf(Scene::kFlipSean) == 12);
     CHECK(CastOf(Scene::kFlipKen)[0].added == sf3tsoereborn::moves::kDiveFlip && !CastOf(Scene::kParry)[0].added);
 
@@ -95,6 +95,25 @@ int main()
         asked = false;
         for (int frame = 0; frame < 200 && !asked; ++frame) asked = director.Step(memory.base)[1] & kHK;
         CHECK(asked && memory.Get(0, 0x9E) == 6 && memory.Get(1, 0x9E) == 24);
+    }
+
+    // A borrowed Super Art: the other one kicks, one tap in time, and once it was parried the motion that Move Edit gives it
+    for (const Scene scene : {Scene::kShinKen, Scene::kShinSean, Scene::kShinAkuma, Scene::kSmashSean}) {
+        Memory memory;
+        memory.Fight(scene), memory.Set(0, 0x64, 506);
+        Director director(scene);
+        bool kicks = false;
+        for (int frame = 0; frame < 200 && !kicks; ++frame) kicks = director.Step(memory.base)[1] == kHK;
+        CHECK(kicks && memory.Get(1, 0x9E) == CastOf(scene)[1].health);
+        int taps = 0;
+        for (int frame = 0; frame < 9; ++frame) taps += director.Step(memory.base)[0] == kRight;
+        CHECK(taps == 1);
+        memory.Set(0, 0x28, 31), memory.Set(0, 0x44, 16);
+        uint16_t last = 0;
+        int frames = 0;
+        for (int frame = 0; frame < 30; ++frame)
+            if (const uint16_t now = director.Step(memory.base)[0]) last = now, ++frames;
+        CHECK(frames == 12 && (last & (kHP | kHK)) && (last & (kLeft | kRight)));
     }
 
     {  // Other fighters: it keeps out of it, also of their health

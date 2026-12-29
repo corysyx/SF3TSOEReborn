@@ -4,6 +4,7 @@
 
 1. Ken, nearly out, parries all of Chun-Li's Houyoku-Sen and wins with Shippu Jinrai-Kyaku.
 2. to 4. Ryu, Ken or Sean goes over a Hadoken with the Dive Flip and grabs.
+5. to 7. Ken, Sean or Akuma parries a kick and wins with the Shin Shoryuken. 8. The same with Sean's Shin Dragon Smash.
 
 - `src/demo/scenes.*` decides what each player presses, frame by frame, from the fight's memory: distance, state, step of the animation. Standard library only, tested in
   `tests/host/demo_test.cpp`. Hits and parries are the game's own. What it writes: the cursor on the character select, and health and stocks before a scene starts.

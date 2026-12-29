@@ -11,8 +11,8 @@
 
 namespace sf3tsoereborn::demo {
 
-enum class Scene : uint8_t { kNone, kParry, kFlipRyu, kFlipKen, kFlipSean };
-Scene SceneFrom(std::string_view number);  // as Demo.bat gives it: 1 to 4. Anything else is none
+enum class Scene : uint8_t { kNone, kParry, kFlipRyu, kFlipKen, kFlipSean, kShinKen, kShinSean, kShinAkuma, kSmashSean };
+Scene SceneFrom(std::string_view number);  // as Demo.bat gives it: 1 to 8. Anything else is none
 
 // Held buttons, as the game keeps them
 enum Button : uint16_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kLP = 0x10, kMP = 0x20, kHP = 0x40, kLK = 0x100, kMK = 0x200, kHK = 0x400, kStart = 0x4000 };
@@ -53,6 +53,7 @@ private:
     void Press(int player, std::vector<uint16_t> buttons, int frames);
     void Parry(const std::array<Now, 2>& now);
     void Flip(const std::array<Now, 2>& now);
+    void Lent(const std::array<Now, 2>& now);
     bool Come(const std::array<Now, 2>& now, int nearest, int furthest);
 
     Scene scene_;
