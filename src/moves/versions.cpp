@@ -17,7 +17,7 @@ void PutWord(uint8_t* base, uint32_t at, uint32_t value) { PutHalf(base, at, val
 
 // Of a fighter
 constexpr uint32_t kState = 0x26, kMove = 0x28, kOverlays = 0x1F0, kOverlay = 0x218, kPicture = 0x21A, kInput = 0x390, kNumber = 0x39C, kLine = 0x3C8;
-constexpr uint32_t kAttacking = 4;
+constexpr uint32_t kAttacking = 4, kThrowing = 2;
 // Of his inputs, by a command's place: what is done with four strengths, a byte each, and how it's asked for
 constexpr uint32_t kMoves = 0xF6, kFlags = 0x1D6;
 constexpr uint32_t kCommandMoves = 6, kCommandFlags = 14;  // the same in a command
@@ -91,10 +91,11 @@ constexpr uint32_t kAnimation = 0x200, kStep = 0x204, kStepSize = 0x20C, kLeftOf
 constexpr uint32_t kSeansAttacks = 0x82DC37D0, kSeansAttacksEnd = 0x82DC6260, kSeansLandings = 0x82D95980, kSeansLandingsEnd = 0x82D973A0;
 bool InSeansOwn(uint32_t animation) { return (animation >= kSeansAttacks && animation < kSeansAttacksEnd) || (animation >= kSeansLandings && animation < kSeansLandingsEnd); }
 
-// The one that a fighter is in the middle of, up to its landing: its line stays the same through all that can follow.
+// The one that a fighter is in the middle of, up to its landing: its line stays the same through all that can follow, also the throw that the
+// Dive Flip can become. A throw of his own has a line of its own.
 const Taken* TakenNow(const uint8_t* base, uint32_t fighter)
 {
-    if (Half(base, fighter + kState) != kAttacking) return nullptr;
+    if (const uint32_t state = Half(base, fighter + kState); state != kAttacking && state != kThrowing) return nullptr;
     const uint32_t line = Word(base, fighter + kLine), number = Half(base, fighter + kNumber);
     const auto found = std::ranges::find_if(kTaken, [&](const Taken& each) { return uint32_t(each.fighter) == number && line >= LineOf(each) && line < LineOf(each) + kLinesSize && (each.choice == kShinSmash) == (each.choice >= kShinShoryuken && line - LineOf(each) == kSmashLine); });
     return found == std::end(kTaken) ? nullptr : &*found;
@@ -353,7 +354,7 @@ int AnimationOwner(const uint8_t* base, uint32_t fighter)
     static constexpr Range kRanges[] = {  // attacks, landings; of Ryu's scripts, some have poses for the Denjin Hadoken
         {kRyu, 0x82D83880, 0x82D84380},
         {kRyu, 0x82DE69E0, 0x82DE9130}, {kRyu, 0x82D84670, 0x82D865A0}, {kKen, 0x82DD14D0, 0x82DD3B80}, {kKen, 0x82DE9130, 0x82DEA8E0},
-        {kAkuma, 0x82D79070, 0x82D7C5D0}, {kAkuma, 0x82CC1580, 0x82CC3AD0}, {kSean, kSeansAttacks, kSeansAttacksEnd}, {kSean, kSeansLandings, kSeansLandingsEnd}};
+        {kAkuma, 0x82D79070, 0x82D7C5D0}, {kAkuma, 0x82CC1580, 0x82CC3AD0}, {kAkuma, 0x82CE685C, 0x82CE6A8C}, {kSean, kSeansAttacks, kSeansAttacksEnd}, {kSean, kSeansLandings, kSeansLandingsEnd}};
     const uint32_t at = Word(base, fighter + kAnimation), number = Half(base, fighter + kNumber);
     if (!PicturesOf(int(number))) return 0;
     for (const Range& range : kRanges)
@@ -409,6 +410,9 @@ Look LookOf(int fighter, int donor, int picture)
         {kAnyone, kAkuma, 967, 968, 543}, {kAnyone, kAkuma, 969, 970, 548}, {kAnyone, kAkuma, 971, 971, 549}, {kAnyone, kAkuma, 973, 973, 626}, {kAnyone, kAkuma, 974, 975, 578},
         {kAnyone, kAkuma, 976, 977, 580}, {kAnyone, kAkuma, 978, 978, 582}, {kAnyone, kAkuma, 979, 979, 583}, {kAnyone, kAkuma, 980, 980, 86}, {kAnyone, kAkuma, 982, 984, 619},
         {kAnyone, kAkuma, 988, 988, 582}, {kAnyone, kAkuma, 944, 944, 549}, {kAnyone, kAkuma, 945, 946, 47},
+        // Its throw: over the other one as in a jump, and down with him as in a throw over the shoulder.
+        {kAnyone, kAkuma, 989, 995, kAdded - 912}, {kAnyone, kAkuma, 996, 996, 642}, {kAnyone, kAkuma, 997, 999, kAdded - 351}, {kAnyone, kAkuma, 1000, 1001, 649},
+        {kAnyone, kAkuma, 1002, 1004, kAdded - 352}, {kAnyone, kAkuma, 1005, 1005, 329}, {kAnyone, kAkuma, 1006, 1007, 330},
         // Sean's Tornado. Ryu has it all; Akuma has his Tatsumaki Senpukyaku.
         {kKen, kSean, 432, 432, 700}, {kKen, kSean, 704, 704, 703}, {kKen, kSean, 705, 706, 801}, {kKen, kSean, 707, 707, 803}, {kKen, kSean, 708, 709, 802},
         {kAkuma, kSean, 704, 704, 800}, {kAkuma, kSean, 705, 706, 801}, {kAkuma, kSean, 707, 707, 803}, {kAkuma, kSean, 708, 709, 802}, {kAkuma, kSean, 710, 710, 805},

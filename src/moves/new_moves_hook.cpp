@@ -334,6 +334,11 @@ void GoOn(PPCContext& ctx, uint8_t* base, PPCFunc* own)
 REX_HOOK_RAW(sub_822F75D8) { GoOn(ctx, base, __imp__sub_822F75D8); }
 REX_HOOK_RAW(sub_822F77E0) { GoOn(ctx, base, __imp__sub_822F77E0); }
 
+// (fighter): a frame of a throw. The Dive Flip becomes one as it gets hold of somebody: that's Akuma's too, and the others have none like it.
+REX_EXTERN(__imp__sub_8238F418);
+
+REX_HOOK_RAW(sub_8238F418) { GoOn(ctx, base, __imp__sub_8238F418); }
+
 REX_HOOK_RAW(sub_822F7888)
 {
     using namespace sf3tsoereborn::moves;

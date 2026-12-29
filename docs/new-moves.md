@@ -159,6 +159,15 @@ Sean's **Tornado** for Ryu, Ken and Akuma; his **Ryuubikyaku** and **Dragon Smas
 **Checked** in the emulator, from the buttons on, against the real one: every strength and EX of each, alone, hitting and blocked, and all four ends of the Dive Flip. 153 comparisons:
 151 the same in every frame (3 dots sideways allowed). In the other two (Ken's and Sean's hard flip with the palm, passing over the opponent) the opponent's own standing move changes a frame apart. The two fireballs: both ways round, hitting, blocked, and past the opponent. **Not checked: the running game.**
 
+**Two mistakes that corysyx filmed** (2026-12-28, fixed in version 26):
+
+- *The Dive Flip's throw as Ryu, Ken or Sean left him standing in the air.* A throw is state 2, not 4, so `TakenNow` didn't see it and the game looked for Akuma's throw among the fighter's own.
+  `TakenNow` also counts state 2 now, and `sub_8238F418` (a frame of a throw) has Akuma's tables. The line at `+0x3C8` is always the one of the move that's on, so his own throws stay his own.
+- *Ken's EX Ryuubikyaku with the air Hadoken added turned into his EX Tatsumaki and never landed.* Both are move number 25 (Sean's other strengths are 19), and `InAirHadoken` only looked at the
+  number. The emulator didn't have the air Hadoken then, so it couldn't show.
+
+The emulator now has the air Hadoken, and random fights check that nobody hangs in the air or stays in a move. With the old code they find the second mistake.
+
 ## Super Arts of the others, and Sean's new one (`IsShared`, `LentSuper`, `StepSmash` in `src/moves/versions.*`)
 
 What can be added in Move Edit, to whichever of Ryu, Ken, Sean and Akuma hasn't got it: Shinkuu Hadouken, Shin Shoryuken, Denjin Hadouken, Shoryu-Reppa, Shinryu-Ken, Hadou-Burst, Shoryu-Cannon,

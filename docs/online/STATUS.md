@@ -418,3 +418,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-28 (Track A): Super Arts of each other for Ryu, Ken, Sean and Akuma in Move Edit, ten of them, and Sean's new Shin Dragon Smash. `kOnlineVersion` 25: both PCs need this build.
   - Each added one can have one of four inputs (X in Move Edit). With the input of one of his own, the added one comes out.
   - Tried in the emulator against the real ones ([new-moves.md](../new-moves.md)). Not seen in the real game yet.
+- 2026-12-29 (Track A): two fixes in Move Edit, from corysyx's videos. `kOnlineVersion` 26: both PCs need this build. The throw after the Dive Flip works for Ryu, Ken and Sean, and Ken's
+  EX Ryuubikyaku no longer gets stuck when he also has the air Hadoken ([new-moves.md](../new-moves.md)). Both seen in the emulator before and after. Not seen in the real game yet.

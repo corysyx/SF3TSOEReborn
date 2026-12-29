@@ -496,7 +496,7 @@ uint32_t CommandAt(const uint8_t* base, int fighter, int place) { return Word(ba
 bool InAirHadoken(const uint8_t* base, uint32_t fighter)
 {
     constexpr uint32_t kMove = 0x28;
-    return Half(base, fighter + kMove) == kAirNumber;
+    return Half(base, fighter + kMove) == kAirNumber && !DonorNow(base, fighter);  // Sean's EX Ryuubikyaku has the same number
 }
 
 void HoldSpin(uint8_t* base, uint32_t fighter)

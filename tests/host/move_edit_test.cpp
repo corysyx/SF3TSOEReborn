@@ -325,6 +325,8 @@ static void Supers()
         CHECK(added == (fighter == kKen ? 8 : fighter == kSean ? 9 : 7));
     }
     // The poses that only Ryu has, and Sean's own for the new one
+    // The throw after the Dive Flip: over the other one, and down with him
+    CHECK(PictureOf(kKen, kAkuma, 989) == 77 && PictureOf(kRyu, kAkuma, 995) == 83 && PictureOf(kSean, kAkuma, 998) == 647 && PictureOf(kKen, kAkuma, 1004) == 652 && PictureOf(kKen, kAkuma, 1007) == 330);
     CHECK(PictureOf(kKen, kRyu, 845) == 515 && PictureOf(kSean, kRyu, 847) == 692 && PictureOf(kAkuma, kRyu, 815) == 690 && PictureOf(kKen, kSean, 444) == 811);
     CHECK(ShotsOf(kSean, {}, smash)[0].picture == 960);
     // Cut off in the middle, or with nonsense
@@ -451,8 +453,31 @@ static void Owners()
     CHECK(base[kPathList + 4 * kAkuma] == 0x82 && base[kPathList + 4 * kAkuma + 3] == 0x64 && base[kPathList + 4 * kKen + 3] == 0x04 && base[kPathList + 4 * kRyu] == 0);
 }
 
+// Whose move it is, from what the game keeps for a fighter
+void WhoseMove()
+{
+    using namespace sf3tsoereborn::moves;
+    std::vector<uint8_t> fighter(0x474);
+    const auto put = [&](uint32_t at, uint32_t value) { fighter[at] = uint8_t(value >> 8), fighter[at + 1] = uint8_t(value); };
+    const auto is = [&](int number, uint32_t state, uint32_t move, uint32_t line) { put(0x39C, uint32_t(number)), put(0x26, state), put(0x28, move), put(0x3C8, line >> 16), put(0x3CA, line); };
+    constexpr uint32_t kAirNumber = 25, kSeansExKick = 0x82DF428E, kDiveFlipLine = 0x82DF44AA, kOwnThrow = 0x82DF3820;
+    is(kKen, 4, kAirNumber, kSeansExKick);
+    CHECK(DonorNow(fighter.data(), 0) == kSean && !InAirHadoken(fighter.data(), 0));  // he hung in the air as this was taken for an air Hadoken
+    is(kKen, 4, kAirNumber, 0x8350F800);
+    CHECK(!DonorNow(fighter.data(), 0) && InAirHadoken(fighter.data(), 0));
+    for (const int number : {kRyu, kKen, kSean}) {
+        is(number, 2, 1, kDiveFlipLine);
+        CHECK(DonorNow(fighter.data(), 0) == kAkuma);  // the throw after the Dive Flip
+        is(number, 2, 1, kOwnThrow);
+        CHECK(!DonorNow(fighter.data(), 0));
+        is(number, 0, 1, kDiveFlipLine);
+        CHECK(!DonorNow(fighter.data(), 0));
+    }
+}
+
 int main()
 {
+    WhoseMove();
     Owners();
     List(), Changing(), Motions(), Versions(), Others(), Supers(), Keeping(), Menu();
     std::puts(failed ? "FAILED" : "ok");
