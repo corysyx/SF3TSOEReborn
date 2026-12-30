@@ -68,6 +68,7 @@ void Choose(uint8_t* base)
                 const auto* taken = moves::TakenAt(fighters[i], super.place);
                 REXLOG_INFO("[moves] fighter {}: Super Art {} of fighter {} at {}, input {}{}{}", fighters[i], taken->own, taken->donor, super.place, super.input.motion, super.input.kick ? "K" : "P", taken->choice == moves::kShinSmash ? ", the new one" : "");
             }
+            for (const auto& super : g_plans[i].own_supers) REXLOG_INFO("[moves] fighter {}: his own Super Art at {}, input {}{}", fighters[i], super.place, super.input.motion, super.input.kick ? "K" : "P");
             REXLOG_INFO("[moves] fighter {} goes without the commands {:x}", fighters[i], g_plans[i].off);
             for (const auto& change : g_plans[i].changes)
                 REXLOG_INFO("[moves] fighter {}: move {} read at {}, input {}{}, version {}", fighters[i], change.place, change.slot, change.input.motion, change.input.kick ? "K" : "P", change.donor);
@@ -156,7 +157,7 @@ REX_HOOK_RAW(sub_8233AA40)
     const uint64_t off = plan.off;
     TakeOff(base, off);
     std::optional<sf3tsoereborn::moves::OwnInputs> inputs;
-    if (!plan.changes.empty() || !plan.supers.empty()) inputs.emplace(base, reads, plan);
+    if (!plan.changes.empty() || !plan.supers.empty() || !plan.own_supers.empty()) inputs.emplace(base, reads, plan);
     const auto start = [&](int place, uint32_t command) {
         const uint32_t state = Word(base, reads + kInput) + kState + 2 * uint32_t(place);
         base[state] = base[state + 1] = 0;
@@ -257,6 +258,19 @@ namespace {
 // While the game runs a frame of somebody else's move for a fighter, he has the other one's data.
 thread_local uint32_t t_borrows = 0;
 
+// For a frame of a move: its buttons, when it goes by them and is done with others now.
+class Turned {
+public:
+    Turned(uint8_t* base, uint32_t fighter)
+    {
+        if (!IsFighter(fighter)) return;
+        if (const auto plan = PlanFor(fighter); plan.turned) buttons_.emplace(base, fighter, plan);
+    }
+
+private:
+    std::optional<sf3tsoereborn::moves::TurnedButtons> buttons_;
+};
+
 bool DidOthersVersion(PPCContext& ctx, uint8_t* base)
 {
     using namespace sf3tsoereborn::moves;
@@ -286,6 +300,7 @@ bool DidAirHadoken(PPCContext& ctx, uint8_t* base)
 
 REX_HOOK_RAW(sub_82462F08)
 {
+    const Turned buttons(base, ctx.r3.u32);
     if (DidAirHadoken(ctx, base) || DidOthersVersion(ctx, base)) return;
     if (const uint32_t fighter = ctx.r3.u32; IsFighter(fighter) && sf3tsoereborn::moves::HasNewMoves(fighter != kFighters, sf3tsoereborn::moves::kSpin))
         sf3tsoereborn::moves::HoldSpin(base, fighter);
@@ -294,13 +309,34 @@ REX_HOOK_RAW(sub_82462F08)
 
 REX_HOOK_RAW(sub_82467A50)
 {
+    const Turned buttons(base, ctx.r3.u32);
     if (!DidAirHadoken(ctx, base) && !DidOthersVersion(ctx, base)) __imp__sub_82467A50(ctx, base);
 }
 
 REX_HOOK_RAW(sub_824656C0)
 {
+    const Turned buttons(base, ctx.r3.u32);
     if (!DidOthersVersion(ctx, base)) __imp__sub_824656C0(ctx, base);
 }
+
+// The same for the others who have a move that goes by its buttons.
+#define SF3_TURNED_MOVES(name)                  \
+    REX_EXTERN(__imp__##name);                  \
+    REX_HOOK_RAW(name)                          \
+    {                                           \
+        const Turned buttons(base, ctx.r3.u32); \
+        __imp__##name(ctx, base);               \
+    }
+SF3_TURNED_MOVES(sub_824678C0)  // Dudley
+SF3_TURNED_MOVES(sub_824631F8)  // Necro
+SF3_TURNED_MOVES(sub_824610F8)  // Hugo
+SF3_TURNED_MOVES(sub_824618B8)  // Ibuki
+SF3_TURNED_MOVES(sub_82467358)  // Urien
+SF3_TURNED_MOVES(sub_82462D40)  // Chun-Li
+SF3_TURNED_MOVES(sub_82463798)  // Makoto
+SF3_TURNED_MOVES(sub_82466358)  // Q
+SF3_TURNED_MOVES(sub_82468038)  // Twelve
+#undef SF3_TURNED_MOVES
 
 // (object): goes on in its animation. Besides the moves' own code the game does this as a hit lands and as a fighter gets up from a landing.
 REX_EXTERN(__imp__sub_822F7888);
@@ -445,7 +481,9 @@ REX_HOOK_RAW(sub_82358F90)
     if (plan.changes.empty()) return __imp__sub_82358F90(ctx, base);
     sf3tsoereborn::moves::Arrange(base, fighter, plan);
     __imp__sub_82358F90(ctx, base);
-    if (int16_t(ctx.r3.u32)) sf3tsoereborn::moves::Settle(base, fighter, plan);
+    if (!int16_t(ctx.r3.u32)) return;
+    sf3tsoereborn::moves::Settle(base, fighter, plan);
+    sf3tsoereborn::moves::KeepButtons(base, fighter, plan);
 }
 
 // One frame of one of Sean's special moves, and the game's code for a Shoryuken.
@@ -454,6 +492,7 @@ REX_EXTERN(sub_82469AD8);
 
 REX_HOOK_RAW(sub_82463350)
 {
+    const Turned buttons(base, ctx.r3.u32);
     const uint32_t fighter = ctx.r3.u32;
     if (DidOthersVersion(ctx, base)) return;
     if (!g_on || !IsFighter(fighter) || !sf3tsoereborn::moves::InUppercut(base, fighter)) return __imp__sub_82463350(ctx, base);
@@ -472,6 +511,7 @@ REX_HOOK_RAW(sub_82358658)
     constexpr uint32_t kGauge = 0x3CC, kHeight = 0x68, kOnTheGround = 2, kInTheAir = 5, kReady = 0x0A;  // the first two of a fighter
     const uint32_t fighter = ctx.r3.u32;
     PPCContext again = ctx;
+    if (IsFighter(fighter)) ArrangeSupers(base, fighter, PlanFor(fighter));
     if (IsFighter(fighter) && int16_t(Half(base, fighter + kHeight)) <= 0)
         for (const Plan::Super& super : PlanFor(fighter).supers) {
             LentSuper lent(base, fighter, super);

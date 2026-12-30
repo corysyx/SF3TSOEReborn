@@ -33,6 +33,7 @@ struct Custom {
     uint32_t added = 0;  // bits of Choice
     uint64_t inputs = 0;  // five bits for each of his moves that can change (Movable): 0 its own, or 1 + 2 * motion + kick
     uint64_t super_inputs = 0;  // three bits for each Super Art of somebody else's (IsShared): 0 its own, or 1 + 2 * (motion - kDoubleForward) + kick
+    uint8_t own_supers = 0;  // two bits for each Super Art of his own that can change (CanChangeOwn): 1 with the other kind of button, 2 twice back
     uint8_t versions = 0;  // two bits for each Version: 0 his own, 1 Ryu's, 2 Ken's, 3 Akuma's
     std::string name;    // may be empty: then it's called by its number
     bool operator==(const Custom&) const = default;
@@ -48,17 +49,21 @@ int CountOf(int fighter, const Custom& custom);  // his moves, without the effec
 struct Changed { int added = 0, off = 0, motions = 0, versions = 0; };
 Changed ChangesOf(int fighter, const Custom& custom);
 
-// Inputs. Any special move can have any of these, whoever's it was; Super Arts keep theirs. Each is a motion, and punch or kick.
+// Inputs. Any special move can have any of these, whoever's it was. A Super Art can be done twice forward or twice back, or keeps its motion
+// (a full circle, in the air). All of them with a punch or a kick. Not Akuma's Teleport, Raging Demon and Ground Smash, which are several buttons.
 int PlaceOf(int fighter, const Move& move);  // of its command
 bool CanMove(int fighter, const Move& move);
 bool IsShared(const Move& move);     // a Super Art of somebody else's. Those can have four inputs
-bool CanChange(int fighter, const Move& move);  // its input: one of the two above
+bool CanChangeOwn(const Move& move);  // a Super Art of his own that can be done another way
+bool CanChange(int fighter, const Move& move);  // its input: one of the three above
+std::vector<int> MotionsOf(int fighter, const Move& move);  // that it can have
 bool CanHave(int fighter, const Move& move, int motion);
 std::vector<const Move*> Movable(int fighter);
 inline constexpr int kMotions = 9, kAirMotions = 6;  // the first six are for the air too
 enum MotionId : int { kQuarterForward, kQuarterBack, kDragon, kBackDragon, kHalfForward, kHalfBack, kChargeForward, kChargeUp, kFullCircle,
                       kDoubleForward, kDoubleBack };  // the last two are for the Super Arts of the others
 inline constexpr int kAllMotions = 11;
+inline constexpr int kOwnMotion = 14;  // its own, that isn't in the list, but with the other kind of button
 struct Input {
     int motion = -1;  // -1: one that isn't in the list, like pressing a button fast
     bool kick = false;
@@ -71,10 +76,19 @@ bool HasOwnInput(int fighter, const Custom& custom, const Move& move);
 std::string MotionOf(int fighter, const Custom& custom, const Move& move);  // the same in words, as Move::motion
 std::string WordsOf(const Input& input, bool air);
 std::string_view TitleOf(int motion);
-// Which of his moves that are on has this input already, other than this one
+// Which of his moves that are on has this input already, other than this one, so that not both would come out
 const Move* UserOf(int fighter, const Custom& custom, const Move& move, const Input& input);
-// Gives a move an input. Who had it is taken off, or with `swap` gets the one that this move had.
-void SetInput(int fighter, Custom& custom, const Move& move, const Input& input, bool swap);
+// Gives a move an input. Who had it is taken off.
+void SetInput(int fighter, Custom& custom, const Move& move, const Input& input);
+// What a change to one move does to the others.
+struct Clash {
+    const Move* off = nullptr;  // is taken off, as it had the same input
+    // Super Arts that stay on, of which only one comes out: his own that he picks for a fight, or one that was added. An added one goes first.
+    std::vector<const Move*> hidden;
+    const Move* wins = nullptr;
+    explicit operator bool() const { return off || wins; }
+};
+Clash ClashOf(int fighter, const Custom& before, const Custom& after, const Move& changed);
 
 // Whose version. The moves that Ryu, Ken and Akuma each have their own of; Sean has Ken's of the two that are new for him.
 enum class Version : uint8_t { kHadoken, kShoryuken, kTatsumaki, kAirTatsumaki };

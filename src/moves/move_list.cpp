@@ -15,6 +15,7 @@
 namespace sf3tsoereborn::moves {
 namespace {
 
+constexpr int kGill = 0;
 constexpr uint64_t At(int place) { return uint64_t(1) << place; }
 #include "moves/move_table.inc"
 
@@ -35,14 +36,42 @@ constexpr int kInputBits = 5;
 size_t PlaceIn(const std::vector<const Move*>& movable, const Move& move) { return size_t(std::ranges::find(movable, &move) - movable.begin()); }
 bool SameMotion(int fighter, const Custom& custom, const Move& one, const Move& other)
 {
-    // Super Arts: only the added ones are in each other's way. One of his own gives way by itself, as it's looked for after them.
-    const auto counts = [&](const Move& move) { return CanMove(fighter, move) || (move.kind == Move::kSuper && move.choice); };
+    // Super Arts: of his own ones only the one that he picks is there, so they can share an input (but Gill has both). One of his own and an
+    // added one can both be on too; see HiddenBy.
+    const auto counts = [&](const Move& move) { return CanMove(fighter, move) || (move.kind == Move::kSuper && (move.choice || fighter == kGill)); };
     return counts(one) && counts(other) && MotionOf(fighter, custom, one) == MotionOf(fighter, custom, other);
+}
+// Of two Super Arts with the same input, one of his own and one that was added: the one that never comes out, or none. The others' are looked
+// for before his own, Ryu's new ones after.
+const Move* HiddenBy(int fighter, const Custom& custom, const Move& one, const Move& other)
+{
+    if (one.kind != Move::kSuper || other.kind != Move::kSuper || !one.choice == !other.choice) return nullptr;
+    const Move &own = one.choice ? other : one, &added = one.choice ? one : other;
+    if (MotionOf(fighter, custom, own) != MotionOf(fighter, custom, added)) return nullptr;
+    return IsShared(added) ? &own : &added;
 }
 constexpr int kSuperBits = 3, kFirstShared = std::countr_zero(uint32_t(kShinShoryuken));
 int SuperShift(const Move& move) { return kSuperBits * (std::countr_zero(move.choice) - kFirstShared); }
-void PutInput(int fighter, Custom& custom, const Move& move, const Input& input)
+// The Super Arts of his own that can change have two bits each, in the order of the table.
+int OwnShift(int fighter, const Move& move)
 {
+    int shift = 0;
+    for (const Move& each : MovesOf(fighter)) {
+        if (&each == &move) return shift;
+        shift += 2 * CanChangeOwn(each);
+    }
+    return shift;
+}
+enum : uint8_t { kOtherButton = 1, kTwiceBack = 2 };
+void PutInput(int fighter, Custom& custom, const Move& move, Input input)
+{
+    if (const Input own = OwnInput(move); input.motion == kOwnMotion && input.kick == own.kick) input = own;
+    if (CanChangeOwn(move)) {
+        const int shift = OwnShift(fighter, move);
+        const int value = input.motion < 0 ? 0 : (input.kick != OwnInput(move).kick ? kOtherButton : 0) | (input.motion == kDoubleBack ? kTwiceBack : 0);
+        custom.own_supers = uint8_t((custom.own_supers & ~(3 << shift)) | value << shift);
+        return;
+    }
     if (IsShared(move)) {
         const uint64_t value = input.motion < kDoubleForward || input == OwnInput(move) ? 0 : uint64_t(1 + 2 * (input.motion - kDoubleForward) + input.kick);
         custom.super_inputs = (custom.super_inputs & ~(uint64_t(7) << SuperShift(move))) | value << SuperShift(move);
@@ -92,7 +121,7 @@ Custom Checked(int fighter, Custom custom)
     for (size_t i = 0; i < movable.size(); ++i) {
         const int said = int(inputs >> (kInputBits * i) & 31) - 1;
         const Input input{said >> 1, (said & 1) != 0};
-        if (said >= 0 && input.motion < (InTheAir(fighter, *movable[i]) ? kAirMotions : kMotions) && (!movable[i]->choice || Has(custom, *movable[i]))) PutInput(fighter, custom, *movable[i], input);
+        if (said >= 0 && CanHave(fighter, *movable[i], input.motion) && (!movable[i]->choice || Has(custom, *movable[i]))) PutInput(fighter, custom, *movable[i], input);
     }
 
     const uint64_t super_inputs = custom.super_inputs;
@@ -101,6 +130,16 @@ Custom Checked(int fighter, Custom custom)
         if (!IsShared(move) || !Has(custom, move)) continue;
         const int said = int(super_inputs >> SuperShift(move) & 7) - 1;
         if (said >= 0 && said < 4) PutInput(fighter, custom, move, {kDoubleForward + (said >> 1), (said & 1) != 0});
+    }
+
+    const uint8_t own_supers = custom.own_supers;
+    custom.own_supers = 0;
+    for (const Move& move : MovesOf(fighter)) {
+        if (!CanChangeOwn(move)) continue;
+        const int said = own_supers >> OwnShift(fighter, move) & 3;
+        const Input own = OwnInput(move);
+        const Input input{said & kTwiceBack ? int(kDoubleBack) : own.motion < 0 ? kOwnMotion : own.motion, own.kick != ((said & kOtherButton) != 0)};
+        if (said && CanHave(fighter, move, input.motion)) PutInput(fighter, custom, move, input);
     }
 
     uint8_t versions = 0;
@@ -135,12 +174,15 @@ void Toggle(int fighter, Custom& custom, const Move& move)
     if (move.choice) custom.added = on ? custom.added | move.choice : custom.added & ~move.choice;
     else custom.off = on ? custom.off & ~move.places : custom.off | move.places;
     if (on && fighter == kAkuma && move.choice & (kRyusExMoves | kKensExMoves)) custom.added = (custom.added & ~(kRyusExMoves | kKensExMoves)) | move.choice;  // one or the other
-    if (on && IsShared(move))  // the first input that no other added one has
-        for (const Input& input : {OwnInput(move), Input{kDoubleBack, false}, Input{kDoubleBack, true}, Input{kDoubleForward, true}, Input{kDoubleForward, false}})
-            if (!UserOf(fighter, custom, move, input)) {
-                PutInput(fighter, custom, move, input);
-                break;
-            }
+    if (on && IsShared(move)) {
+        // The first input that nothing else has. If there's none, one that only his own ones have.
+        const Input inputs[] = {OwnInput(move), {kDoubleBack, false}, {kDoubleBack, true}, {kDoubleForward, true}, {kDoubleForward, false}};
+        const auto free = [&](const Input& input) { return !UserOf(fighter, custom, move, input); };
+        const auto of_added = [&](const Input& input) { const Move* const user = UserOf(fighter, custom, move, input); return !user || !user->choice; };
+        auto found = std::ranges::find_if(inputs, free);
+        if (found == std::end(inputs)) found = std::ranges::find_if(inputs, of_added);
+        if (found != std::end(inputs)) PutInput(fighter, custom, move, *found);
+    }
     if (on) return TakeOffSame(fighter, custom, move);
     if (!move.choice) return;
     // What had to go for it comes back: Sean's Shoryuken has the motion of his Dragon Smash.
@@ -165,12 +207,31 @@ bool CanMove(int fighter, const Move& move)
 }
 
 bool IsShared(const Move& move) { return move.kind == Move::kSuper && move.choice >= kShinShoryuken; }
-bool CanChange(int fighter, const Move& move) { return CanMove(fighter, move) || IsShared(move); }
-bool CanHave(int fighter, const Move& move, int motion)
+namespace {
+// One button at the end, and none before it
+bool HasOneButton(const Move& move)
 {
-    if (IsShared(move)) return motion < 0 || motion == kDoubleForward || motion == kDoubleBack;
-    return CanMove(fighter, move) && motion < (InTheAir(fighter, move) ? kAirMotions : kMotions);
+    std::string_view words = move.motion;
+    if (words.starts_with("JUMP ")) words.remove_prefix(5);
+    return words.size() > 2 && words.find_first_of("PK") == words.size() - 1;
 }
+bool IsInJump(const Move& move) { return std::string_view(move.motion).starts_with("JUMP"); }
+}  // namespace
+
+bool CanChangeOwn(const Move& move) { return move.kind == Move::kSuper && !move.choice && HasOneButton(move); }
+bool CanChange(int fighter, const Move& move) { return CanMove(fighter, move) || IsShared(move) || CanChangeOwn(move); }
+std::vector<int> MotionsOf(int fighter, const Move& move)
+{
+    const int own = OwnInput(move).motion;
+    if (IsShared(move) || (CanChangeOwn(move) && own == kDoubleForward && !IsInJump(move))) return {kDoubleForward, kDoubleBack};
+    if (CanChangeOwn(move)) return {own < 0 ? kOwnMotion : own};
+    std::vector<int> all;
+    if (!CanMove(fighter, move)) return all;
+    if (own < 0 && HasOneButton(move)) all.push_back(kOwnMotion);
+    for (int motion = 0; motion < (InTheAir(fighter, move) ? kAirMotions : kMotions); ++motion) all.push_back(motion);
+    return all;
+}
+bool CanHave(int fighter, const Move& move, int motion) { return motion < 0 ? CanChange(fighter, move) : std::ranges::contains(MotionsOf(fighter, move), motion); }
 
 std::vector<const Move*> Movable(int fighter)
 {
@@ -194,7 +255,7 @@ constexpr struct { const char *title, *words; } kInputs[kAllMotions] = {
     {"TWICE FORWARD", "d df f d df f"}, {"TWICE BACK", "d db b d db b"}};
 }  // namespace
 
-std::string_view TitleOf(int motion) { return motion >= 0 && motion < kAllMotions ? kInputs[motion].title : "ITS OWN"; }
+std::string_view TitleOf(int motion) { return motion >= 0 && motion < kAllMotions ? kInputs[motion].title : "ITS OWN MOTION"; }
 std::string WordsOf(const Input& input, bool air)
 {
     if (input.motion < 0 || input.motion >= kAllMotions) return "";
@@ -216,6 +277,14 @@ Input InputOf(int fighter, const Custom& custom, const Move& move)
         const int said = int(custom.super_inputs >> SuperShift(move) & 7) - 1;
         return said < 0 ? OwnInput(move) : Input{kDoubleForward + (said >> 1), (said & 1) != 0};
     }
+    if (CanChangeOwn(move)) {
+        Input input = OwnInput(move);
+        const int said = custom.own_supers >> OwnShift(fighter, move) & 3;
+        if (said && input.motion < 0) input.motion = kOwnMotion;
+        if (said & kOtherButton) input.kick = !input.kick;
+        if (said & kTwiceBack) input.motion = kDoubleBack;
+        return input;
+    }
     if (!custom.inputs || !CanMove(fighter, move)) return OwnInput(move);
     const size_t at = PlaceIn(Movable(fighter), move);
     const int said = int(custom.inputs >> (kInputBits * at) & 31) - 1;
@@ -224,26 +293,47 @@ Input InputOf(int fighter, const Custom& custom, const Move& move)
 bool HasOwnInput(int fighter, const Custom& custom, const Move& move) { return InputOf(fighter, custom, move) == OwnInput(move); }
 std::string MotionOf(int fighter, const Custom& custom, const Move& move)
 {
-    return HasOwnInput(fighter, custom, move) ? move.motion : WordsOf(InputOf(fighter, custom, move), InTheAir(fighter, move));
+    const Input input = InputOf(fighter, custom, move);
+    if (input == OwnInput(move)) return move.motion;
+    if (input.motion != kOwnMotion) return WordsOf(input, IsInJump(move) || InTheAir(fighter, move));
+    std::string words = move.motion;
+    words.back() = input.kick ? 'K' : 'P';
+    return words;
 }
 
 const Move* UserOf(int fighter, const Custom& custom, const Move& move, const Input& input)
 {
     Custom would = custom;
     PutInput(fighter, would, move, input);
-    for (const Move& other : MovesOf(fighter))
-        if (&other != &move && Has(custom, other) && SameMotion(fighter, would, move, other)) return &other;
-    return nullptr;
+    const Move* own = nullptr;
+    for (const Move& other : MovesOf(fighter)) {
+        if (&other == &move || !Has(custom, other)) continue;
+        if (SameMotion(fighter, would, move, other)) return &other;
+        if (!own && HiddenBy(fighter, would, move, other)) own = &other;
+    }
+    return own;
 }
 
-void SetInput(int fighter, Custom& custom, const Move& move, const Input& input, bool swap)
+void SetInput(int fighter, Custom& custom, const Move& move, const Input& input)
 {
     if (!Has(custom, move) || !CanHave(fighter, move, input.motion)) return;
-    const Move* const other = UserOf(fighter, custom, move, input);
-    const Input had = InputOf(fighter, custom, move);
     PutInput(fighter, custom, move, input);
-    if (other && swap && CanHave(fighter, *other, had.motion) && had.motion >= 0) PutInput(fighter, custom, *other, had);
     TakeOffSame(fighter, custom, move);
+}
+
+Clash ClashOf(int fighter, const Custom& before, const Custom& after, const Move& changed)
+{
+    Clash clash;
+    for (const Move& other : MovesOf(fighter)) {
+        if (&other == &changed) continue;
+        if (other.kind != Move::kEffect && Has(before, other) && !Has(after, other) && !clash.off) clash.off = &other;
+        if (!Has(after, other) || !Has(after, changed)) continue;
+        const Move* const lost = HiddenBy(fighter, after, changed, other);
+        if (!lost || (Has(before, changed) && Has(before, other) && HiddenBy(fighter, before, changed, other))) continue;
+        clash.hidden.push_back(lost);
+        clash.wins = lost == &changed ? &other : &changed;
+    }
+    return clash;
 }
 
 std::optional<Version> VersionOf(int fighter, int place)
@@ -378,7 +468,7 @@ Customs ReadyMade()
     return all;
 }
 
-// A line each: fighter, slot, what's off, what's added, ~inputs:versions[:inputs of Super Arts] when there are any, name.
+// A line each: fighter, slot, what's off, what's added, ~inputs:versions[:inputs of added Super Arts[:of his own]] when there are any, name.
 std::string ToText(const Customs& customs)
 {
     std::ostringstream out;
@@ -386,7 +476,8 @@ std::string ToText(const Customs& customs)
         for (int slot = 0; slot < kSlots; ++slot)
             if (const Custom& each = customs[size_t(fighter)][size_t(slot)]; each.used)
                 out << fighter << ' ' << slot + 1 << ' ' << std::hex << each.off << ' ' << each.added
-                    << (each.inputs || each.versions || each.super_inputs ? " ~" + Hex(each.inputs) + ":" + Hex(each.versions) + (each.super_inputs ? ":" + Hex(each.super_inputs) : "") : "") << std::dec << ' ' << each.name << '\n';
+                    << (each.inputs || each.versions || each.super_inputs || each.own_supers ? " ~" + Hex(each.inputs) + ":" + Hex(each.versions) : "")
+                    << (each.super_inputs || each.own_supers ? ":" + Hex(each.super_inputs) : "") << (each.own_supers ? ":" + Hex(each.own_supers) : "") << std::dec << ' ' << each.name << '\n';
     return out.str();
 }
 
@@ -416,13 +507,15 @@ Customs FromText(std::string_view text)
         std::getline(words, name);
         if (const size_t at = name.find_first_not_of(' '); at != std::string::npos && (name[at] == '~' || name[at] == '=')) {
             std::istringstream more(name.substr(at + 1));
-            uint32_t versions = 0;
+            uint32_t versions = 0, own_supers = 0;
             uint64_t inputs = 0;
             char between = 0;
             more >> std::hex >> inputs >> between >> versions;
             custom.inputs = name[at] == '~' ? inputs : FromTrades(fighter, uint32_t(inputs));
             custom.versions = uint8_t(versions);
             if (more >> between) more >> custom.super_inputs;
+            if (more >> between) more >> own_supers;
+            custom.own_supers = uint8_t(own_supers);
             const size_t end = name.find(' ', at);
             name = end == std::string::npos ? "" : name.substr(end);
         }
@@ -457,9 +550,11 @@ bool SaveCustoms(const std::filesystem::path& file, const Customs& customs)
 }
 
 // Eleven bytes each: which one, which of his moves are off (two bytes), what's added, versions, inputs (six). The fighters who can have each other's
-// Super Arts have seven more: what's added, two higher bytes, and those inputs, five.
+// Super Arts have seven more: what's added, two higher bytes, and those inputs, five. How his own Super Arts are done takes no room: only
+// those four have versions, so the others have it in that byte, and they have it in the last six bits.
 namespace {
 constexpr size_t kPacked = 11, kPackedMore = 7;
+constexpr int kOwnSupersAt = 34;
 bool HasShared(int fighter) { return std::ranges::any_of(MovesOf(fighter), IsShared); }
 }  // namespace
 std::string Pack(const Customs& customs)
@@ -470,13 +565,15 @@ std::string Pack(const Customs& customs)
         if (!each.used) continue;
         out.push_back(char(i));
         const auto moves = MovesOf(int(i) / kSlots);
+        const bool shared = HasShared(int(i) / kSlots);
+        const uint64_t supers = each.super_inputs | uint64_t(each.own_supers) << kOwnSupersAt;
         uint32_t off = 0;
         for (size_t move = 0; move < moves.size(); ++move) off |= uint32_t(!moves[move].choice && !Has(each, moves[move])) << move;
-        for (const uint32_t byte : {off, off >> 8, each.added, uint32_t(each.versions)}) out.push_back(char(byte));
+        for (const uint32_t byte : {off, off >> 8, each.added, uint32_t(shared ? each.versions : each.own_supers)}) out.push_back(char(byte));
         for (int byte = 0; byte < 6; ++byte) out.push_back(char(each.inputs >> (8 * byte)));
-        if (HasShared(int(i) / kSlots)) {
+        if (shared) {
             for (const uint32_t byte : {each.added >> 8, each.added >> 16}) out.push_back(char(byte));
-            for (int byte = 0; byte < 5; ++byte) out.push_back(char(each.super_inputs >> (8 * byte)));
+            for (int byte = 0; byte < 5; ++byte) out.push_back(char(supers >> (8 * byte)));
         }
     }
     return out;
@@ -497,11 +594,12 @@ Customs Unpack(std::string_view packed)
         const auto moves = MovesOf(int(i / kSlots));
         for (size_t move = 0; move < moves.size(); ++move)
             if ((byte(1) | byte(2) << 8) >> move & 1) custom.off |= moves[move].places;
-        custom.added = byte(3), custom.versions = uint8_t(byte(4));
+        custom.added = byte(3), (more ? custom.versions : custom.own_supers) = uint8_t(byte(4));
         for (int j = 0; j < 6; ++j) custom.inputs |= uint64_t(byte(size_t(5 + j))) << (8 * j);
         if (more) {
             custom.added |= byte(11) << 8 | byte(12) << 16;
             for (int j = 0; j < 5; ++j) custom.super_inputs |= uint64_t(byte(size_t(13 + j))) << (8 * j);
+            custom.own_supers = uint8_t(custom.super_inputs >> kOwnSupersAt), custom.super_inputs &= (uint64_t(1) << kOwnSupersAt) - 1;
         }
         all[i / kSlots][i % kSlots] = Checked(int(i / kSlots), custom);
     }

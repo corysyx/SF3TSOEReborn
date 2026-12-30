@@ -80,6 +80,16 @@ constexpr Taken kTaken[] = {
     {kAkuma, kShinkuu, 42, kRyu, 20},      {kAkuma, kShinryuKen, 43, kKen, 21},
 };
 constexpr int kFirstSuper = 20, kFirstSpecial = kFirstMove;
+
+// Moves that go by a button while they run, by whose they are and their place: held, or pressed fast. Found by doing every move of every
+// fighter with the other kind of button: tapped, held and pressed fast.
+constexpr struct { int fighter, place; } kGoByButtons[] = {
+    {kRyu, 21}, {4, 21}, {5, 20}, {5, 29}, {6, 22}, {6, 32}, {7, 38}, {kKen, 21}, {kSean, 21}, {kSean, 28}, {13, 30}, {15, 29}, {16, 30}, {17, 28}, {18, 28}, {18, 48}};
+constexpr int kTackle = 28;  // Sean's
+bool GoesByButtons(int fighter, int place)
+{
+    return std::ranges::any_of(kGoByButtons, [&](const auto& each) { return each.fighter == fighter && each.place == place; });
+}
 // The four's own lines for the moves on the ground, also while ours are in their place
 uint32_t LinesOf(int fighter) { return fighter == kSean ? 0x82DF424C : DonorOf(fighter)->moves; }
 uint32_t SupersOf(int fighter) { return fighter == kRyu ? 0x82DF3A6C : fighter == kKen ? 0x82DF4174 : fighter == kSean ? 0x82DF4204 : 0x82DF436C; }
@@ -137,6 +147,7 @@ bool Covers(const Input& one, const Input& other)
     default: return false;
     }
 }
+bool StaysInPlace(const Input& input) { return input.motion < 0 || input.motion == kOwnMotion; }
 bool IsTaken(int fighter, const Move& move) { return TakenAt(fighter, PlaceOf(fighter, move)) != nullptr; }
 int RankOf(const Input& input)
 {
@@ -149,7 +160,7 @@ int RankOf(const Input& input)
 void PutInOrder(int fighter, const Custom& custom, std::vector<const Move*> group, std::vector<Plan::Change>& out)
 {
     const auto input = [&](const Move* move) { return InputOf(fighter, custom, *move); };
-    std::erase_if(group, [&](const Move* move) { return input(move).motion < 0; });  // those stay where they are
+    std::erase_if(group, [&](const Move* move) { return StaysInPlace(input(move)); });
     const auto place = [&](const Move* move) { return PlaceOf(fighter, *move); };
     std::ranges::sort(group, {}, place);
     std::vector<int> slots;
@@ -186,7 +197,7 @@ Plan PlanOf(int fighter, const Custom& custom)
     std::vector<Plan::Change> all;
     for (auto& group : groups) {
         for (const Move* move : group)  // the ones that PutInOrder leaves out
-            if (InputOf(fighter, custom, *move).motion < 0) all.push_back({PlaceOf(fighter, *move), PlaceOf(fighter, *move), 0, 0, {}});
+            if (const Input input = InputOf(fighter, custom, *move); StaysInPlace(input)) all.push_back({PlaceOf(fighter, *move), PlaceOf(fighter, *move), 0, 0, input.motion < 0 ? Input{} : input});
         for (const bool kick : {false, true}) {  // a punch is never in a kick's way
             std::vector<const Move*> same;
             for (const Move* move : group)
@@ -205,6 +216,19 @@ Plan PlanOf(int fighter, const Custom& custom)
     std::ranges::sort(plan.changes, {}, &Plan::Change::place);
     for (const Move& move : MovesOf(fighter))
         if (IsShared(move) && Has(custom, move)) plan.supers.push_back({PlaceOf(fighter, move), InputOf(fighter, custom, move)});
+    for (const Move& move : MovesOf(fighter)) {
+        if (!Has(custom, move) || move.kind == Move::kEffect) continue;
+        const Input input = InputOf(fighter, custom, move);
+        const int place = PlaceOf(fighter, move);
+        if (CanChangeOwn(move) && !HasOwnInput(fighter, custom, move))
+            for (int each = 0; each < 64; ++each)
+                if (move.places >> each & 1) plan.own_supers.push_back({each, input});
+        const Taken* const taken = TakenAt(fighter, place);
+        // Somebody else's Super Art has a kick as its own input here and there, so it's what the other one does it with that counts.
+        const auto theirs = [&](const Move& own) { return own.places >> taken->own & 1; };
+        const Move& original = taken ? *std::ranges::find_if(MovesOf(taken->donor), theirs) : move;
+        if (input.kick != OwnInput(original).kick && GoesByButtons(taken ? taken->donor : fighter, taken ? taken->own : place)) plan.turned |= uint64_t(1) << place;
+    }
     plan.two_fireballs = fighter == kAkuma && (custom.added & kTwoFireballs);
     return plan;
 }
@@ -222,6 +246,7 @@ uint32_t CommandOf(const uint8_t* base, int fighter, int place)
     const Taken* const taken = TakenAt(fighter, place);
     return taken ? CommandAt(base, taken->donor, taken->own) : CommandAt(base, fighter, place);
 }
+uint32_t WithMotion(const uint8_t* base, int fighter, int place, const Input& input) { return input.motion >= 0 && input.motion < kAllMotions ? kWithMotion[input.motion] : CommandOf(base, fighter, place); }
 bool IsRead(int fighter, const Plan::Change& change) { return change.slot != change.place || change.input.motion >= 0 || TakenAt(fighter, change.place); }
 
 }  // namespace
@@ -230,8 +255,11 @@ OwnInputs::OwnInputs(uint8_t* base, uint32_t fighter, const Plan& plan) : base_(
 {
     const int number = int(Half(base, fighter + kNumber));
     for (const Plan::Change& change : plan.changes)
-        if (IsRead(number, change)) read_.push_back({change.slot, change.input.motion >= 0 ? kWithMotion[change.input.motion] : CommandOf(base, number, change.place)});
+        if (IsRead(number, change)) read_.push_back({change.slot, WithMotion(base, number, change.place, change.input)});
     for (const Plan::Super& super : plan.supers) read_.push_back({super.place, kWithMotion[super.input.motion]});
+    if (!HasAllSupers(base, fighter))
+        for (const Plan::Super& super : plan.own_supers)
+            if (super.input.motion == kDoubleBack) read_.push_back({super.place, kWithMotion[kDoubleBack]});
     for (const uint32_t lists : kCommandLists)
         for (const Start& each : read_) {
             const uint32_t at = Word(base, lists + 4 * uint32_t(number)) + 4 * uint32_t(each.place);
@@ -298,6 +326,79 @@ void LentSuper::CameOut()
     PutWord(base_, fighter_ + kLine, LineOf(*taken) + (taken->choice == kShinSmash ? kSmashLine : strength * kLineSize));
     for (int place = kFirstSuper; place < kFirstAirMove; ++place)
         if ((place < kFirstSpecial || place >= 38) && Half(base_, input_ + kStates + 2 * uint32_t(place)) != 0xFFFF) PutHalf(base_, input_ + kStates + 2 * uint32_t(place), 0);
+}
+
+bool HasAllSupers(const uint8_t* base, uint32_t fighter)
+{
+    constexpr uint32_t kAllSupers = 0x8342FF60;  // a byte for each player
+    return base[kAllSupers + (Half(base, fighter + 8) & 1)] != 0;
+}
+
+void ArrangeSupers(uint8_t* base, uint32_t fighter, const Plan& plan)
+{
+    if (plan.own_supers.empty() || HasAllSupers(base, fighter)) return;
+    const int number = int(Half(base, fighter + kNumber));
+    const uint32_t input = Word(base, fighter + kInput);
+    for (const Plan::Super& super : plan.own_supers) {
+        const uint32_t command = CommandAt(base, number, super.place), place = uint32_t(super.place);
+        for (uint32_t strength = 0; strength < 4; ++strength) {
+            base[input + kMoves + 4 * place + strength] = uint8_t(Half(base, command + kCommandMoves + 2 * strength));
+            // The number of a button, or of two: a kick is four after the same punch.
+            constexpr uint32_t kIsKick = 4;
+            const uint32_t own = Half(base, command + kCommandButtons + 2 * strength);
+            PutHalf(base, input + kButtons + kButtonsSize * place + 2 * strength, super.input.kick ? own | kIsKick : own & ~kIsKick);
+        }
+        PutHalf(base, input + kFlags + 2 * place, Half(base, command + kCommandFlags));
+    }
+}
+
+namespace {
+constexpr uint32_t kHeld = 0x182, kPressed = 0x184;  // copies that a fighter has himself
+uint32_t Traded(uint32_t buttons) { return (buttons & ~0x770u) | (buttons & 0x70) << 4 | (buttons & 0x700) >> 4; }
+
+// The place of the move that a fighter is in the middle of, when it's one of these
+int PlaceNow(const uint8_t* base, uint32_t fighter, uint64_t places)
+{
+    if (!places || Half(base, fighter + kState) != kAttacking) return 0;
+    if (const Taken* const taken = TakenNow(base, fighter)) return places >> taken->place & 1 ? taken->place : 0;
+    const uint32_t number = Half(base, fighter + kNumber), line = Word(base, fighter + kLine);
+    for (int place = kFirstSuper; place < 64; ++place) {
+        if (!(places >> place & 1)) continue;
+        // Four lists: Super Arts, moves, and each in the air
+        constexpr int kStarts[] = {kFirstSuper, kFirstMove, 38, kFirstAirMove};
+        const uint32_t group = place >= kFirstAirMove ? 3 : place >= 38 ? 2 : place >= kFirstMove ? 1 : 0;
+        const uint32_t first = Word(base, kSteps + 16 * number + 4 * group) + kLinesSize * uint32_t(place - kStarts[group]);
+        if (line >= first && line < first + kLinesSize) return place;
+    }
+    return 0;
+}
+}  // namespace
+
+TurnedButtons::TurnedButtons(uint8_t* base, uint32_t fighter, const Plan& plan) : base_(base), fighter_(fighter)
+{
+    if (!PlaceNow(base, fighter, plan.turned)) return;
+    input_ = Word(base, fighter + kInput);
+    Trade();
+}
+TurnedButtons::~TurnedButtons()
+{
+    if (input_) Trade();
+}
+void TurnedButtons::Trade()
+{
+    for (uint32_t at = input_; at < input_ + 12; at += 2) PutHalf(base_, at, Traded(Half(base_, at)));
+    for (const uint32_t at : {kHeld, kPressed}) PutHalf(base_, fighter_ + at, Traded(Half(base_, fighter_ + at)));
+    // Everybody has the same four commands for pressing fast, slower and faster: punches at 8 and 9, kicks at 10 and 11.
+    constexpr uint32_t kFastPunches = kStates + 2 * 8, kFastKicks = kStates + 2 * 10;
+    std::swap_ranges(base_ + input_ + kFastPunches, base_ + input_ + kFastPunches + 4, base_ + input_ + kFastKicks);
+}
+
+void KeepButtons(uint8_t* base, uint32_t fighter, const Plan& plan)
+{
+    constexpr uint32_t kDoneWith = 0x16A, kAllPunches = 0x70;
+    if (Half(base, fighter + kNumber) != uint32_t(kSean) || PlaceNow(base, fighter, plan.turned) != kTackle) return;
+    const uint32_t held = Half(base, fighter + kHeld);
+    if (Half(base, fighter + kDoneWith) == (held & kAllPunches)) PutHalf(base, fighter + kDoneWith, Traded(held) & kAllPunches);
 }
 
 void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan)
@@ -559,7 +660,7 @@ void OwnDrawing(uint8_t* base, uint32_t fighter, int donor)
 bool IsAirFireball(int fighter, uint32_t record) { return fighter == kAkuma && record >= 114 && record <= 116; }
 
 namespace {
-constexpr uint32_t kThings = 0x8338B680, kThingSize = 0x700, kFireball = 13;  // everything in a fight but the fighters
+constexpr uint32_t kThings = 0x8338B680, kThingSize = 0x700, kThingCount = 128, kFireball = 13;  // everything in a fight but the fighters
 constexpr uint32_t kThere = 0, kWhat = 8, kPhase = 0x24, kRecordOf = 0x330, kThrownBy = 0x390, kLeft = 0x98;  // the last: frames that it can still fly
 }  // namespace
 
@@ -568,8 +669,9 @@ bool IsSecondFireball(const uint8_t* base, uint32_t object)
     constexpr uint32_t kRecords = 0x820CCCF0, kRecordSize = 0x1C;
     const uint32_t record = Word(base, object + kRecordOf), thrower = Word(base, object + kThrownBy), left = Word(base, object + kLeft);
     if (record < kRecords || !IsAirFireball(int(Half(base, object + 0x398)), (record - kRecords) / kRecordSize)) return false;
-    for (uint32_t at = kThings; at < object; at += kThingSize)
-        if (base[at + kThere] && Half(base, at + kWhat) == kFireball && Half(base, at + kPhase) && Word(base, at + kThrownBy) == thrower && Word(base, at + kRecordOf) == record && Word(base, at + kLeft) == left) return true;
+    // The game gives out the place that came free last, so the second one can be in front of the first or behind it.
+    for (uint32_t at = kThings; at < kThings + kThingCount * kThingSize; at += kThingSize)
+        if (at != object && base[at + kThere] && Half(base, at + kWhat) == kFireball && Half(base, at + kPhase) && Word(base, at + kThrownBy) == thrower && Word(base, at + kRecordOf) == record && Word(base, at + kLeft) == left) return true;
     return false;
 }
 

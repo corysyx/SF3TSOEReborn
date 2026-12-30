@@ -41,14 +41,22 @@ public:
     bool OnAdd() const { return row_ == int(Rows().size()); }  // the row for more
     const Move* Shown() const;  // the one to show doing it, or none
 
-    // kInput: the inputs that a move can have, as rows; the first one is its own.
+    // kInput: the motions that a move can have, as rows, each with a punch or a kick.
     const Move* Changing() const { return changing_; }
-    int InputRows() const { return 1 + (IsShared(*changing_) ? kAllMotions - kDoubleForward : InTheAir(fighter_, *changing_) ? kAirMotions : kMotions); }
-    int FirstMotion() const { return IsShared(*changing_) ? int(kDoubleForward) : 0; }
-    Input InputAt(int row) const { return row ? Input{FirstMotion() + row - 1, kick_} : OwnInput(*changing_); }
+    std::vector<int> Motions() const { return MotionsOf(fighter_, *changing_); }
+    Input InputAt(int row) const { return {Motions()[size_t(row)], kick_}; }
     int InputRow() const { return input_row_; }
     bool Kick() const { return kick_; }
-    const Move* Clash() const { return clash_; }  // who has the picked one, while it asks what to do about that
+
+    // Before anything is changed that would take another move off, or keep one from coming out: the question, on top of the screen.
+    struct Question {
+        const Move* move;  // the one that was pressed
+        Clash clash;
+        Custom after;  // with a yes
+        std::string motion;  // that both would have, as Move::motion
+        bool yes = false;    // where the cursor is
+    };
+    const std::optional<Question>& Asks() const { return question_; }
 
     int Letter() const { return letter_; }
     const std::string& Typed() const { return typed_; }
@@ -61,7 +69,9 @@ private:
     Wish PressSlots(uint32_t buttons);
     Wish PressMoves(uint32_t buttons);
     Wish PressInput(uint32_t buttons);
-    void GiveInput(bool swap);
+    void PressQuestion(uint32_t buttons);
+    void Change(const Move& move, Custom after);  // asks first if it has to
+    void Use(const Move& move, const Custom& after);
     Wish PressAdd(uint32_t buttons);
     Wish PressName(uint32_t buttons);
     Wish Store();
@@ -75,7 +85,8 @@ private:
     std::optional<Custom> copy_;
     int copied_from_ = 0;  // which fighter
     bool emptying_ = false, renaming_ = false;
-    const Move *changing_ = nullptr, *clash_ = nullptr;
+    std::optional<Question> question_;
+    const Move* changing_ = nullptr;
     int input_row_ = 0;
     bool kick_ = false;
 };

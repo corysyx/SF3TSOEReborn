@@ -51,6 +51,10 @@ MoveEditor::Wish MoveEditor::Press(uint32_t buttons)
 {
     if (!buttons) return Wish::kNothing;
     notice_.clear();
+    if (question_) {
+        PressQuestion(buttons);
+        return Wish::kNothing;
+    }
     switch (screen_) {
     case Screen::kFighters: return PressFighters(buttons);
     case Screen::kSlots: return PressSlots(buttons);
@@ -140,7 +144,7 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
         return Store();
     }
     if (buttons & Pad::kBack) {
-        now_.off = 0, now_.added = 0, now_.inputs = 0, now_.super_inputs = 0, now_.versions = 0, row_ = 0;
+        now_.off = 0, now_.added = 0, now_.inputs = 0, now_.super_inputs = 0, now_.own_supers = 0, now_.versions = 0, row_ = 0;
         notice_ = "ALL ORIGINAL";
         return Wish::kNothing;
     }
@@ -150,10 +154,9 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
             return Wish::kNothing;
         }
         const Move& move = *rows[size_t(row_)];
-        const Custom before = now_;
-        Toggle(fighter_, now_, move);
-        SayWhatElse(before, &move);
-        row_ = std::min(row_, int(Rows().size()));
+        Custom after = now_;
+        Toggle(fighter_, after, move);
+        Change(move, std::move(after));
         return Wish::kNothing;
     }
     if (buttons & (Pad::kX | Pad::kY) && !OnAdd()) {
@@ -164,11 +167,13 @@ MoveEditor::Wish MoveEditor::PressMoves(uint32_t buttons)
             else notice_ = "THERE IS ONLY ONE VERSION OF IT";
         } else if (CanChange(fighter_, move)) {
             const Input now = InputOf(fighter_, now_, move);
-            changing_ = &move, clash_ = nullptr, kick_ = now.kick;
-            input_row_ = HasOwnInput(fighter_, now_, move) ? 0 : now.motion - FirstMotion() + 1;
+            changing_ = &move, kick_ = now.kick;
+            const auto motions = Motions();
+            const auto found = std::ranges::find(motions, now.motion < 0 ? int(kOwnMotion) : now.motion);
+            input_row_ = found == motions.end() ? 0 : int(found - motions.begin());
             screen_ = Screen::kInput;
         } else {
-            notice_ = move.kind == Move::kSpecial ? "THIS ONE KEEPS ITS INPUT" : "HIS OWN SUPER ARTS KEEP THEIR INPUTS";
+            notice_ = "THIS ONE KEEPS ITS INPUT";
         }
         return Wish::kNothing;
     }
@@ -185,59 +190,67 @@ void MoveEditor::SayWhatElse(const Custom& before, const Move* pressed)
     }
 }
 
-// Up and down go to the moves that it can trade motions with.
 MoveEditor::Wish MoveEditor::PressInput(uint32_t buttons)
 {
-    const Input picked = InputAt(input_row_);
-    if (clash_) {
-        if (buttons & Pad::kB) clash_ = nullptr;
-        else if (buttons & Pad::kA) GiveInput(true);
-        else if (buttons & Pad::kX) GiveInput(false);
-        return Wish::kNothing;
-    }
     if (buttons & Pad::kB) {
         screen_ = Screen::kMoves;
         return Wish::kNothing;
     }
-    if (buttons & Pad::kA) {
+    if (buttons & (Pad::kA | Pad::kY)) {
+        const Input wanted = buttons & Pad::kY ? OwnInput(*changing_) : InputAt(input_row_);
+        Custom after = now_;
         // Its own may not be one of the list, so that's asked for with none.
-        const Input wanted = input_row_ ? picked : Input{};
-        if (InputOf(fighter_, now_, *changing_) == picked) screen_ = Screen::kMoves;
-        else if (clash_ = UserOf(fighter_, now_, *changing_, wanted); !clash_) GiveInput(false);
+        SetInput(fighter_, after, *changing_, wanted == OwnInput(*changing_) ? Input{} : wanted);
+        Change(*changing_, std::move(after));
         return Wish::kNothing;
     }
     if (buttons & (Pad::kLeft | Pad::kRight)) kick_ = !kick_;
-    input_row_ = Step(buttons, input_row_, InputRows());
+    input_row_ = Step(buttons, input_row_, int(Motions().size()));
     return Wish::kNothing;
 }
 
-void MoveEditor::GiveInput(bool swap)
+void MoveEditor::Change(const Move& move, Custom after)
 {
-    const Custom before = now_;
-    SetInput(fighter_, now_, *changing_, input_row_ ? InputAt(input_row_) : Input{}, swap);
-    notice_ = swap ? "SWAPPED" : "INPUT CHANGED";
-    SayWhatElse(before, changing_);
-    clash_ = nullptr, screen_ = Screen::kMoves;
+    const Clash clash = ClashOf(fighter_, now_, after, move);
+    if (clash) question_ = Question{&move, clash, after, MotionOf(fighter_, after, move)};
+    else Use(move, after);
+}
+
+void MoveEditor::Use(const Move& move, const Custom& after)
+{
+    const Custom before = std::exchange(now_, after);
+    const bool added = screen_ == Screen::kAdd;
+    if (added) notice_ = "ADDED";
+    else if (screen_ == Screen::kInput && !(before == after)) notice_ = "INPUT CHANGED";
+    SayWhatElse(before, &move);
+    const bool stays = screen_ == Screen::kMoves;
+    screen_ = Screen::kMoves;
     const auto rows = Rows();
-    row_ = int(std::ranges::find(rows, changing_) - rows.begin());
+    row_ = stays ? std::min(row_, int(rows.size())) : int(std::ranges::find(rows, &move) - rows.begin());
+}
+
+void MoveEditor::PressQuestion(uint32_t buttons)
+{
+    if (buttons & (Pad::kUp | Pad::kDown)) question_->yes = !question_->yes;
+    else if (buttons & Pad::kB) question_.reset();
+    else if (buttons & Pad::kA) {
+        const Question answered = *std::exchange(question_, std::nullopt);
+        if (answered.yes) Use(*answered.move, answered.after);
+    }
 }
 
 MoveEditor::Wish MoveEditor::PressAdd(uint32_t buttons)
 {
     const auto rows = New();
-    const auto back = [&](const Move* to) {
-        screen_ = Screen::kMoves;
-        const auto now = Rows();
-        row_ = int(std::ranges::find(now, to) - now.begin());
-    };
-    if (buttons & Pad::kB) return back(nullptr), Wish::kNothing;
+    if (buttons & Pad::kB) {
+        screen_ = Screen::kMoves, row_ = int(Rows().size());
+        return Wish::kNothing;
+    }
     if (buttons & Pad::kA && !rows.empty()) {
-        const Move* const move = rows[size_t(row_)];
-        const Custom before = now_;
-        Toggle(fighter_, now_, *move);
-        notice_ = "ADDED";
-        SayWhatElse(before, move);
-        back(move);
+        const Move& move = *rows[size_t(row_)];
+        Custom after = now_;
+        Toggle(fighter_, after, move);
+        Change(move, std::move(after));
         return Wish::kNothing;
     }
     row_ = Step(buttons, row_, int(rows.size()));

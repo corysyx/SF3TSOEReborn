@@ -30,6 +30,8 @@ struct Plan {
         bool operator==(const Super&) const = default;
     };
     std::vector<Super> supers;
+    std::vector<Super> own_supers;  // his own with another input
+    uint64_t turned = 0;  // places of moves that go by the buttons while they run, and are done with the other kind now. See TurnedButtons
     bool two_fireballs = false;  // Akuma's, in the air: as he has them as Shin Akuma
     bool operator==(const Plan&) const = default;
 };
@@ -73,12 +75,35 @@ private:
     std::vector<Start> read_;
 };
 
+// With "All Super Arts" the game has a list of inputs of its own, in which his three have three different ones. His own keep those then.
+bool HasAllSupers(const uint8_t* base, uint32_t fighter);
+// Before the game looks whether one of his own Super Arts comes out: what each of them that has another input leads to, and its buttons.
+void ArrangeSupers(uint8_t* base, uint32_t fighter, const Plan& plan);
+
 // Before the game looks whether a special move comes out: what each motion leads to. The game keeps that for each player.
 void Arrange(uint8_t* base, uint32_t fighter, const Plan& plan);
 // After it: one came out, so its line has to be that of the move and not of the motion.
 void Settle(uint8_t* base, uint32_t fighter, const Plan& plan);
 
-// The same for one of the Super Arts that he has from somebody else. While it's there, the game finds it at a place where it takes one from,
+// Some moves go on for as long as a button is held, or for longer when it's pressed fast: Sean's Tackle, the Denji Blast. Done with a kick they
+// would still wait for a punch. So for each frame of such a move punches and kicks trade places in the fighter's inputs: held, just pressed,
+// and what the game keeps count of for pressing fast. Everything that follows a move by another button, as after the Dive Flip, stays as it is.
+class TurnedButtons {
+public:
+    TurnedButtons(uint8_t* base, uint32_t fighter, const Plan& plan);
+    ~TurnedButtons();
+    TurnedButtons(const TurnedButtons&) = delete;
+    TurnedButtons& operator=(const TurnedButtons&) = delete;
+
+private:
+    void Trade();
+    uint8_t* base_;
+    uint32_t fighter_, input_ = 0;
+};
+// Right after such a move began: Sean's Tackle remembers which buttons it was done with.
+void KeepButtons(uint8_t* base, uint32_t fighter, const Plan& plan);
+
+// As Arrange, for one of the Super Arts that he has from somebody else. While it's there, the game finds it at a place where it takes one from,
 // and that's the one that his gauge has.
 class LentSuper {
 public:
@@ -132,7 +157,8 @@ private:
 };
 // Right after the game has read a step of the animation: the fighter's own drawing, and none of Ken's flames.
 void OwnDrawing(uint8_t* base, uint32_t fighter, int donor);
-// A fireball that Akuma throws in a jump, by its record, and the second one of two: made in the same frame as the other. It flies further.
+// A fireball that Akuma throws in a jump, by its record, and the second one of two, as it starts: the other one was made in the same frame and has
+// started already. It flies further.
 bool IsAirFireball(int fighter, uint32_t record);
 bool IsSecondFireball(const uint8_t* base, uint32_t object);
 void FlyFurther(uint8_t* base, uint32_t object);

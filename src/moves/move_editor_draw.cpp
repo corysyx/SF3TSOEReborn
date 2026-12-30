@@ -5,6 +5,8 @@
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <imgui.h>
 
@@ -47,23 +49,34 @@ void Arrow(Canvas& canvas, float x, float y, float angle, ImU32 colour)
     triangle(at(0.5f, 2.3f), at(-8, -2.3f), at(0.5f, -2.3f));
 }
 
-// How a move is done, ending at `right`
-void Motion(Canvas& canvas, float right, float y, const char* motion, ImU32 colour)
+// How a move is done: arrows and words
+constexpr struct { const char* word; float angle; } kArrows[] = {{"f", 0}, {"df", 45}, {"d", 90}, {"db", 135}, {"b", 180}, {"u", 270}};
+constexpr float kArrow = 19, kWord = 17;
+const float* AngleOf(const std::string& word)
 {
-    constexpr struct { const char* word; float angle; } kArrows[] = {{"f", 0}, {"df", 45}, {"d", 90}, {"db", 135}, {"b", 180}, {"u", 270}};
-    constexpr float kArrow = 19, kSize = 17, kBetween = 5;
-    std::vector<std::string> words;
+    const auto found = std::ranges::find_if(kArrows, [&](const auto& each) { return word == each.word; });
+    return found == std::end(kArrows) ? nullptr : &found->angle;
+}
+std::vector<std::pair<std::string, float>> PartsOf(const Canvas& canvas, const char* motion)  // each with its width
+{
+    std::vector<std::pair<std::string, float>> parts;
     std::istringstream in(motion);
-    for (std::string word; in >> word;) words.push_back(word);
-    const auto arrow = [&](const std::string& word) { return std::ranges::find_if(kArrows, [&](const auto& each) { return word == each.word; }); };
-    const auto wide = [&](const std::string& word) { return arrow(word) != std::end(kArrows) ? kArrow : canvas.Width(word, kSize) + 2 * kBetween; };
-    float x = right;
-    for (const auto& word : words) x -= wide(word);
-    for (const auto& word : words) {
-        const float width = wide(word);
-        if (const auto found = arrow(word); found != std::end(kArrows)) Arrow(canvas, x + width / 2, y, found->angle, colour);
-        else canvas.Text(x + width / 2, y, kSize, colour, word, 0.5f);
-        x += width;
+    for (std::string word; in >> word;) parts.emplace_back(word, AngleOf(word) ? kArrow : canvas.Width(word, kWord) + 10);
+    return parts;
+}
+float MotionWidth(const Canvas& canvas, const char* motion)
+{
+    float width = 0;
+    for (const auto& [word, wide] : PartsOf(canvas, motion)) width += wide;
+    return width;
+}
+void Motion(Canvas& canvas, float right, float y, const char* motion, ImU32 colour)  // ending at `right`
+{
+    float x = right - MotionWidth(canvas, motion);
+    for (const auto& [word, wide] : PartsOf(canvas, motion)) {
+        if (const float* const angle = AngleOf(word)) Arrow(canvas, x + wide / 2, y, *angle, colour);
+        else canvas.Text(x + wide / 2, y, kWord, colour, word, 0.5f);
+        x += wide;
     }
 }
 
@@ -225,40 +238,70 @@ void DrawInput(Canvas& canvas, const MoveEditor& editor)
     const Move& move = *editor.Changing();
     const int fighter = editor.Fighter();
     const Custom& now = editor.Now();
-    const bool air = InTheAir(fighter, move);
-    const Move* const clash = editor.Clash();
     Panel(canvas, 60, kTop, 820, kBottom, true);
-    const float step = 46, top = 164;
-    const Input has = InputOf(fighter, now, move);
-    for (int i = 0; i < editor.InputRows(); ++i) {
-        const float y = top + step * float(i);
+    // The two kinds of button, side by side
+    canvas.Triangle(84, 160, 98, 149, 98, 171, kGrey), canvas.Triangle(796, 160, 782, 149, 782, 171, kGrey);
+    for (const bool kick : {false, true}) {
+        const bool on = editor.Kick() == kick;
+        const float x = kick ? 444.0f : 112.0f;
+        canvas.Box(x, 140, x + 324, 180, on ? kSelected : kBlack, on ? IM_COL32(0xB0, 0x9C, 0x00, 255) : kBlack);
+        canvas.Frame(x, 140, x + 324, 180, on ? kSelected : IM_COL32(80, 80, 80, 255));
+        if (on) canvas.Plain(x + 162, 160, 24, IM_COL32(20, 20, 20, 255), kick ? "KICK" : "PUNCH", 0.5f);
+        else canvas.Text(x + 162, 160, 24, kDim, kick ? "KICK" : "PUNCH", 0.5f);
+    }
+    const auto rows = editor.Motions();
+    const Input own = OwnInput(move);
+    const std::string has = MotionOf(fighter, now, move);
+    const float step = std::min(46.6f, 420.0f / float(rows.size()));
+    for (int i = 0; i < int(rows.size()); ++i) {
+        const float y = 212 + step * float(i);
         const Input input = editor.InputAt(i);
-        const bool at = i == editor.InputRow();
-        const ImU32 colour = at ? kSelected : clash ? kDim : kText;
+        const bool at = i == editor.InputRow(), its_own = input == own || (input.motion == kOwnMotion && input.kick == own.kick);
+        const ImU32 colour = at ? kSelected : kText;
+        Custom would = now;
+        SetInput(fighter, would, move, its_own ? Input{} : input);
+        const std::string motion = MotionOf(fighter, would, move);
+        const Move* const user = UserOf(fighter, now, move, its_own ? Input{} : input);
         if (at) Bar(canvas, 60, 820, y, step);
-        canvas.Text(90, y, 21, colour, i ? std::string(TitleOf(input.motion)) : "ITS OWN INPUT");
-        Motion(canvas, 560, y, i ? WordsOf(input, air).c_str() : move.motion, colour);
-        const Move* const user = UserOf(fighter, now, move, i ? input : Input{});
-        const bool is = input == has;
-        canvas.Text(804, y, 16, is ? kChanged : kDim, is ? "NOW" : user ? user->name : "", 1);
+        canvas.Text(90, y, 21, colour, std::string(TitleOf(input.motion)));
+        Motion(canvas, 530, y, motion.c_str(), colour);
+        const bool is = motion == has;
+        canvas.Text(804, y, 16, is ? kChanged : user ? kOff : kDim, is ? (its_own ? "NOW, ITS OWN" : "NOW") : user ? std::string("USED: ") + user->name : its_own ? "ITS OWN" : "", 1);
     }
     canvas.Text(1030, 584, 22, kSelected, move.name, 0.5f);
-    if (clash) {
-        canvas.Text(1030, 612, 18, kOff, std::string(clash->name) + " HAS THAT ONE", 0.5f);
-        canvas.Button(60, 660, "A", kGreen, std::string("SWAP: ") + clash->name + " GETS THIS ONE'S", kSelected);
-        const float x = canvas.Button(60, 694, "X", kBlue, std::string("TAKE ") + clash->name + " OFF");
-        canvas.Button(x, 694, "B", kRed, "BACK");
-        return;
+    canvas.Text(1030, 612, 16, kChanged, "LIGHT, MEDIUM AND HEAVY STAY THE SAME", 0.5f);
+    float x = canvas.Button(60, 670, "A", kGreen, "USE THIS INPUT", kSelected);
+    x = canvas.Arrows(x, 670, true);
+    canvas.Text(x, 670, 18, kText, "PUNCH OR KICK"), x += canvas.Width("PUNCH OR KICK", 18) + 26;
+    x = canvas.Button(x, 670, "Y", kYellow, "ITS OWN INPUT");
+    canvas.Button(x, 670, "B", kRed, "BACK");
+}
+
+// Before a change that another move would lose by
+void DrawQuestion(Canvas& canvas, const MoveEditor::Question& asks)
+{
+    canvas.Box(-3000, -3000, 4280, 3720, IM_COL32(0, 0, 0, 180), IM_COL32(0, 0, 0, 180));
+    Panel(canvas, 340, 210, 940, 500);
+    for (int i = 0; i < 3; ++i) canvas.Frame(338 - float(i), 208 - float(i), 942 + float(i), 502 + float(i), kSelected);
+    canvas.Text(640, 252, 28, kSelected, "THIS INPUT IS ALREADY USED", 0.5f);
+    const auto& [off, hidden, wins] = asks.clash;
+    const std::string mine = asks.move->name;
+    // Who has it: the one that would go, or the Super Arts on the other side
+    const Move* const user = off ? off : wins == asks.move ? hidden.front() : wins;
+    const bool many = !off && wins == asks.move && hidden.size() > 1;
+    const std::string line = many ? std::to_string(hidden.size()) + " OF HIS OWN SUPER ARTS USE" : std::string(user->name) + " USES";
+    constexpr float kGap = 14;
+    const float words = canvas.Width(line, 20), all = words + kGap + MotionWidth(canvas, asks.motion.c_str());
+    canvas.Text(640 - all / 2, 294, 20, kText, line);
+    Motion(canvas, 640 + all / 2, 294, asks.motion.c_str(), kText);
+    canvas.Text(640, 330, 20, kText, "USE IT FOR " + mine + (off ? " AND TAKE" : " TOO?"), 0.5f);
+    canvas.Text(640, 356, 20, kText, off ? std::string(off->name) + " OFF?" : "THEN ONLY " + std::string(wins->name) + " COMES OUT.", 0.5f);
+    for (const bool yes : {false, true}) {
+        const float y = yes ? 456.0f : 408.0f;
+        const bool at = yes == asks.yes;
+        if (at) canvas.Box(341, y - 22, 939, y + 22, kBlack, kBlack), canvas.Triangle(352, y - 11, 364, y, 352, y + 11, kSelected);
+        canvas.Text(640, y, 26, at ? kSelected : kText, yes ? "YES" : "NO, CHANGE NOTHING", 0.5f);
     }
-    canvas.Text(1030, 612, 18, kChanged, "PICK AN INPUT FOR IT", 0.5f);
-    canvas.Button(60, 660, "A", kGreen, "USE THIS ONE", kSelected);
-    float x = 300;
-    const auto word = [&](const char* text, ImU32 colour, float gap) {
-        canvas.Text(x, 660, 20, colour, text);
-        x += canvas.Width(text, 20) + gap;
-    };
-    word("LEFT / RIGHT:", kText, 14), word("PUNCH", editor.Kick() ? kDim : kSelected, 18), word("KICK", editor.Kick() ? kSelected : kDim, 0);
-    canvas.Button(60, 694, "B", kRed, "BACK");
 }
 
 void DrawAdd(Canvas& canvas, const MoveEditor& editor)
@@ -331,6 +374,7 @@ void Draw(ImDrawList& list, const ImVec2& window, const MoveEditor& editor, cons
     else DrawSlots(canvas, editor);
     DrawDoing(canvas, editor, drawn, seconds);
     Notice(canvas, editor);
+    if (editor.Asks()) DrawQuestion(canvas, *editor.Asks());
 }
 
 }  // namespace sf3tsoereborn::moves

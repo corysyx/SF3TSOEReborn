@@ -436,3 +436,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   corysyx's own files on the bench (5021 looks, 34267 parts), not yet in the real game. Only drawing and menus, so the online version stays 26.
 - 2026-12-30 (Track A): corysyx could change only one of the Electric Hadoken's two pictures. 9 of the 12 projectiles had colours that the menu didn't reach; now all of them have every colour, and
   those of two pictures have each as a part. The AIR HADOKEN's own colours in the menu are the blue that the fight has. Not yet in the real game. The online version stays 26.
+- 2026-12-30 (Track A): **Move Edit: punch or kick, and a question before a clash; Akuma's two air Hadokens always apart**, asked for by corysyx. Every special move and a fighter's own Super Arts can be done with the
+  other kind of button; moves that are held or pressed fast follow it. The menu asks NO / YES before a change takes another move off or hides a Super Art; Swap is gone. The second air Hadoken no longer flies on top of
+  the first ([new-moves.md](../new-moves.md)). **Both PCs need this version: `kOnlineVersion` is 27.** Versions that were saved before still load. Checked in the emulator, not in the real game yet.

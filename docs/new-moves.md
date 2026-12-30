@@ -97,7 +97,19 @@ Ken's air Hadokens, EX too, have the shape of Akuma's. With Fire on they're in t
 Both are in Move Edit: X on a move opens the list of inputs, Y goes through the versions. Asked for by the user of Track B.
 
 **Inputs.** Any special move of any fighter can be done with any of nine motions, with a punch or a kick; the first six in the air. "Its own input" is what everybody
-starts with. When another move has the input already, the menu asks: swap, or take the other one off. Super Arts and Akuma's Teleport keep theirs.
+starts with. PUNCH and KICK are two tabs on the screen; Y gives a move its own input back. Light, medium, heavy and EX stay what they are.
+
+- **Super Arts** too: twice forward or twice back, punch or kick. A 360 or 720 and those in the air keep the motion and only change the button. With All Super Arts on the game has a list of inputs of
+  its own, and a fighter's own three keep those (`HasAllSupers`).
+- **Not** Akuma's Teleport, Raging Demon and Ground Smash, which are several buttons at once or in turn. And not the two that only Ryu has as new ones, in the air and the spinning one.
+- **Used already.** Before a change that another move would lose by, the menu asks (`ClashOf`, `MoveEditor::Question`): changing an input, adding a move, putting one back. No changes nothing. With yes the
+  other move is taken off. His own Super Arts can share an input, as only the one that he picks is there (Gill has both, so his can't). One of his own and an added one can both stay on; the
+  question says which one comes out then: the added one, or his own before Ryu's new ones.
+- **Moves that go by a button while they run** (`kGoByButtons`): held (Tackle, Hayate, Metallic Sphere, Dashing Head Attack, EX Monster Lariat, Denjin Hadouken, Hammer Frenzy) or pressed fast (Denji Blast,
+  A.X.E., Lightning Legs, Rolling Thunder, Magnetic Storm, Shinryu-Ken, Shoryu-Cannon, Kasumi-Suzaku). With the other kind of button they waited for the old one. `TurnedButtons` trades punches and
+  kicks in the fighter's inputs for each frame of such a move. Buttons that choose what comes next stay: a punch or a kick after the Dive Flip, the Ducking or the Tsumuji.
+- Not the same, but near: a Shoryuken's motion and a half circle have a Hadoken's in them, a full circle has most. The game takes the harder one first (`PutInOrder`). For Akuma a Shoryuken's motion with two
+  buttons is the Teleport, unless he has EX moves.
 
 - Every motion is somebody's in the game already (`kWithMotion`: addresses of commands). `sub_8233AA40` reads the inputs of the player at `0x834366F8`, for each frame. Only while it
   runs, `OwnInputs` puts those commands in the fighter's list. So two players with the same fighter can have it differently, and nothing of it is left behind.
@@ -137,7 +149,7 @@ Those 2 dots can decide whether somebody just out of reach still blocks. **Not c
 The inputs: 392 picked at random over all fighters, from the pressed buttons on. The right move came each time, but for 23 full circles that were pressed too slowly (Hugo's own needs to be as
 fast). Akuma's EX moves: each of the four, Ryu's, Ken's and off, and the Teleport: the right one starts. **Not checked: the running game, and those EX moves to their end.**
 
-`kOnlineVersion` is 22. A version is 11 bytes when it's sent. In the file a line can have `~inputs:versions` before the name; the older `=motions:versions` is still read.
+A version is 11 bytes when it's sent, 18 for the four who can have each other's Super Arts. In the file a line can have `~inputs:versions[:inputs of added Super Arts[:of his own]]` before the name; the older ones are still read.
 
 When Sean lands from his Shoryuken without holding down, his chewing-gum pose (811 and 812) showed for four frames. It's 330 and 409 now.
 
@@ -154,7 +166,8 @@ Sean's **Tornado** for Ryu, Ken and Akuma; his **Ryuubikyaku** and **Dragon Smas
 - Dragon Smash has the Shoryuken's input and Tornado the Tatsumaki's: adding one takes the other off, unless it gets its own input.
 
 **Two air Hadokens for Akuma**, as Shin Akuma has them. `sub_823B3020` makes a fireball, and is called twice. The second one flies at 6.25 across and 2.5 down for each frame, not 5 and 4.5
-(`IsSecondFireball`, `FlyFurther`). Shin Akuma's own pictures and supers aren't in this version of the game.
+(`IsSecondFireball`, `FlyFurther`). Until version 27 both flew the same way in about 4 of 10 throws and looked like one: the second one was only looked for behind the first in the game's memory, but the
+game gives out the place that came free last. Shin Akuma's own pictures and supers aren't in this version of the game.
 
 **Checked** in the emulator, from the buttons on, against the real one: every strength and EX of each, alone, hitting and blocked, and all four ends of the Dive Flip. 153 comparisons:
 151 the same in every frame (3 dots sideways allowed). In the other two (Ken's and Sean's hard flip with the palm, passing over the opponent) the opponent's own standing move changes a frame apart. The two fireballs: both ways round, hitting, blocked, and past the opponent. **Not checked: the running game.**
@@ -196,3 +209,9 @@ memory, and is worked out again each frame from the speed that he has. When the 
 screen, 2 dots apart, as each fighter has his own width there. Then fights with random inputs on both sides and up to four added each. **Not checked: the running game.**
 
 Not in: Hyper-Tornado, Shippu-Jinrai-Kyaku, Raging Demon, Ground Smash. Too many of their poses are missing for the others.
+
+## Punch or kick, checked (2026-12-30, version 27)
+
+In the emulator, from the pressed buttons on, against the move with its own button, frame by frame: all special moves of the 20 fighters (light, medium, heavy, two buttons; tapped, held and pressed fast), their own
+Super Arts with punch, kick, twice forward and twice back, on both sides and as both players, and the added Super Arts. The same, but for a dot where he walked back a step first. 719 fights with random settings and
+buttons: nobody hangs or crashes. Akuma's two fireballs: 1152 throws, always two apart. **Not checked: the running game**, and Oro's Hadoken in the air with its own button, which the emulator can't do.

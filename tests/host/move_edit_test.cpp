@@ -105,50 +105,47 @@ static void Motions()
     Toggle(kSean, sean, roll);
     CHECK(PlanOf(kSean, sean).off == uint64_t(1) << 31 && PlanOf(kSean, sean).changes.empty());
     CHECK(!UserOf(kSean, sean, tackle, kBackPunch) && UserOf(kSean, {}, tackle, kBackPunch) == &roll);
-    SetInput(kSean, sean, tackle, kBackPunch, false);
+    SetInput(kSean, sean, tackle, kBackPunch);
     CHECK(MotionOf(kSean, sean, tackle) == "d db b P" && ChangesOf(kSean, sean).motions == 1);
     CHECK(PlanOf(kSean, sean).off == uint64_t(1) << 31 && PlanOf(kSean, sean).changes == std::vector<Plan::Change>{{28, 28, 0, 0, kBackPunch}});
     Toggle(kSean, sean, roll);  // back again: the tackle is in its way
     CHECK(Has(sean, roll) && !Has(sean, tackle));
     Toggle(kSean, sean, tackle);
     CHECK(!Has(sean, roll) && Has(sean, tackle));
-    SetInput(kSean, sean, tackle, {}, false);
+    SetInput(kSean, sean, tackle, {});
     CHECK(sean.inputs == 0);
-    // Swapping, and taking off
     Custom both;
-    SetInput(kSean, both, tackle, kBackPunch, true);
-    CHECK(MotionOf(kSean, both, tackle) == roll.motion && MotionOf(kSean, both, roll) == tackle.motion && Has(both, roll));
-    both = {};
-    SetInput(kSean, both, tackle, kBackPunch, false);
+    SetInput(kSean, both, tackle, kBackPunch);
     CHECK(!Has(both, roll) && MotionOf(kSean, both, roll) == roll.motion);
-    // Super Arts and moves that he hasn't got have none to change.
+    // Moves that he hasn't got have none to change, and a Super Art hasn't a special move's.
     Custom none;
-    for (const Move* const move : {&Named(kSean, "HADOU-BURST"), &hadoken}) SetInput(kSean, none, *move, kBackPunch, true);
+    for (const Move* const move : {&Named(kSean, "HADOU-BURST"), &hadoken}) SetInput(kSean, none, *move, kBackPunch);
     CHECK(none == Custom{} && !CanMove(kAkuma, Named(kAkuma, "TELEPORT")));
-    SetInput(kRyu, none, Named(kRyu, "AIR TATSUMAKI"), {kChargeUp, true}, false);  // not in the air
+    SetInput(kRyu, none, Named(kRyu, "AIR TATSUMAKI"), {kChargeUp, true});  // not in the air
     CHECK(none == Custom{});
 
     // The other two that it was made for: Remy's.
     Custom remy;
-    SetInput(19, remy, Named(19, "RISING RAGE FLASH"), {kDragon, true}, false);
-    SetInput(19, remy, Named(19, "LIGHT OF VIRTUE HIGH"), {kQuarterForward, false}, false);
+    SetInput(19, remy, Named(19, "RISING RAGE FLASH"), {kDragon, true});
+    SetInput(19, remy, Named(19, "LIGHT OF VIRTUE HIGH"), {kQuarterForward, false});
     CHECK(MotionOf(19, remy, Named(19, "RISING RAGE FLASH")) == "f d df K" && MotionOf(19, remy, Named(19, "LIGHT OF VIRTUE HIGH")) == "d df f P" && remy.off == 0);
     CHECK(PlanOf(19, remy).changes == std::vector<Plan::Change>({{28, 28, 0, 0, {kDragon, true}}, {29, 29, 0, 0, {kQuarterForward, false}}}));
 
     // A Shoryuken motion has a Hadoken's in it when the stick rolls on, so it's looked for first.
     Custom ryu;
-    SetInput(kRyu, ryu, Named(kRyu, "SHORYUKEN"), {kQuarterForward, false}, true);
+    SetInput(kRyu, ryu, Named(kRyu, "HADOUKEN"), {kQuarterForward, true}), SetInput(kRyu, ryu, Named(kRyu, "SHORYUKEN"), {kQuarterForward, false});
+    SetInput(kRyu, ryu, Named(kRyu, "HADOUKEN"), {kDragon, false});
     const auto order = PlanOf(kRyu, ryu).changes;
     CHECK(order.size() == 2 && order[0] == (Plan::Change{28, 29, 0, 0, {kQuarterForward, false}}) && order[1] == (Plan::Change{29, 28, 0, 0, {kDragon, false}}));
 
     // Twelve's N.D.L. is two commands; with another input it's one.
     Custom twelve;
-    SetInput(18, twelve, Named(18, "N.D.L."), {kDragon, true}, false);
+    SetInput(18, twelve, Named(18, "N.D.L."), {kDragon, true});
     CHECK(PlanOf(18, twelve).off == uint64_t(1) << 30 && PlanOf(18, twelve).changes == std::vector<Plan::Change>{{29, 29, 0, 0, {kDragon, true}}});
 
     // With another input the Dragon Smash can stay beside the Shoryuken.
     Custom two;
-    SetInput(kSean, two, smash, {kQuarterBack, true}, false);
+    SetInput(kSean, two, smash, {kQuarterBack, true});
     CHECK(!Has(two, tornado));
     Toggle(kSean, two, uppercut);
     CHECK(Has(two, smash) && Has(two, uppercut));
@@ -172,12 +169,12 @@ static void Motions()
             const Move &one = moves[random(moves.size())], &two = moves[random(moves.size())];
             switch (random(3)) {
             case 0: Toggle(fighter, custom, one); break;
-            case 1: SetInput(fighter, custom, one, {int(random(kMotions + 1)) - 1, random(2) != 0}, random(2) != 0); break;
+            case 1: SetInput(fighter, custom, one, {int(random(kOwnMotion + 2)) - 1, random(2) != 0}); break;
             default: if (Has(custom, one)) NextVersion(fighter, custom, one);
             }
             std::vector<std::string> on;
             for (const Move& move : moves) {
-                if (!CanMove(fighter, move)) continue;
+                if (!CanMove(fighter, move) && !(move.kind == Move::kSuper && (move.choice || fighter == 0))) continue;
                 if (Has(custom, move)) on.push_back(MotionOf(fighter, custom, move));
                 CHECK(!ShotsOf(fighter, custom, move).empty());
             }
@@ -248,7 +245,7 @@ static void Others()
     const Move &smash = Named(kKen, "DRAGON SMASH"), &dive = Named(kKen, "DIVE FLIP"), &kick = Named(kKen, "RYUUBIKYAKU"), &tornado = Named(kKen, "TORNADO");
     Toggle(kKen, ken, smash);
     CHECK(Has(ken, smash) && !Has(ken, Named(kKen, "SHORYUKEN")) && PlanOf(kKen, ken).changes == std::vector<Plan::Change>({{29, 34, 0, 0, {}}, {34, 29, 0, 0, {}}}));  // looked for before his Hadouken, whose motion is in it
-    SetInput(kKen, ken, smash, {kBackDragon, false}, false);
+    SetInput(kKen, ken, smash, {kBackDragon, false});
     Toggle(kKen, ken, Named(kKen, "SHORYUKEN"));
     CHECK(Has(ken, smash) && Has(ken, Named(kKen, "SHORYUKEN")));
     Toggle(kKen, ken, tornado);
@@ -270,27 +267,25 @@ static void Others()
 // Super Arts of the other three, and Sean's new one
 static void Supers()
 {
-    constexpr Input kForwardPunch{kDoubleForward, false}, kForwardKick{kDoubleForward, true}, kBackPunch{kDoubleBack, false}, kBackKick{kDoubleBack, true};
+    constexpr Input kForwardPunch{kDoubleForward, false}, kBackPunch{kDoubleBack, false}, kBackKick{kDoubleBack, true};
     Custom sean;
     const Move &smash = Named(kSean, "SHIN DRAGON SMASH"), &shin = Named(kSean, "SHIN SHORYUKEN"), &burst = Named(kSean, "HADOU-BURST");
-    CHECK(IsShared(smash) && !IsShared(burst) && !CanMove(kSean, smash) && CanChange(kSean, smash) && !CanChange(kSean, burst) && !IsShared(Named(kRyu, "SUPER TATSUMAKI")));
+    CHECK(IsShared(smash) && !IsShared(burst) && !CanMove(kSean, smash) && CanChange(kSean, smash) && CanChange(kSean, burst) && !IsShared(Named(kRyu, "SUPER TATSUMAKI")));
     Toggle(kSean, sean, smash);
     CHECK(Has(sean, smash) && InputOf(kSean, sean, smash) == kBackKick && HasOwnInput(kSean, sean, smash) && sean.super_inputs == 0);
     Toggle(kSean, sean, shin);  // each its own input, without asking
     CHECK(Has(sean, smash) && Has(sean, shin) && InputOf(kSean, sean, shin) == kBackPunch && MotionOf(kSean, sean, shin) == "d db b d db b P");
     CHECK(PlanOf(kSean, sean).supers.size() == 2 && PlanOf(kSean, sean).changes.empty());
     // His own ones stay in the list: with the same input the added one comes out, and only on the ground.
-    SetInput(kSean, sean, smash, kForwardPunch, false);
+    SetInput(kSean, sean, smash, kForwardPunch);
     CHECK(Has(sean, burst) && MotionOf(kSean, sean, smash) == "d df f d df f P" && sean.off == 0);
     // Two added ones never have the same: swapped, or the other one goes.
     CHECK(UserOf(kSean, sean, shin, kForwardPunch) == &smash);
-    SetInput(kSean, sean, shin, kForwardPunch, true);
-    CHECK(InputOf(kSean, sean, shin) == kForwardPunch && InputOf(kSean, sean, smash) == kBackPunch);
-    SetInput(kSean, sean, shin, kBackPunch, false);
-    CHECK(!Has(sean, smash) && Has(sean, shin) && !(sean.super_inputs >> 18));
-    // Not another motion, and not for his own ones.
+    SetInput(kSean, sean, shin, kForwardPunch);
+    CHECK(!Has(sean, smash) && Has(sean, shin) && InputOf(kSean, sean, shin) == kForwardPunch && !(sean.super_inputs >> 18));
+    // Not another motion.
     const Custom before = sean;
-    SetInput(kSean, sean, shin, {kQuarterForward, false}, false), SetInput(kSean, sean, burst, kForwardKick, false);
+    SetInput(kSean, sean, shin, {kQuarterForward, false});
     CHECK(sean == before);
 
     // Ryu's Super Tatsumaki has one of the four too.
@@ -335,6 +330,104 @@ static void Supers()
     // Cut off in the middle, or with nonsense
     CHECK(Unpack(std::string(1, char(kRyu * kSlots)) + std::string(12, '\x7F')) == Customs{});
     CHECK(!IsShared(*std::ranges::find(MovesOf(kRyu), uint32_t(kAirSuper), &Move::choice)));
+}
+
+// His own Super Arts, and what's done with the other kind of button
+static void OwnSupers()
+{
+    constexpr Input kForwardKick{kDoubleForward, true}, kBackPunch{kDoubleBack, false}, kBackKick{kDoubleBack, true};
+    const Move &burst = Named(kSean, "HADOU-BURST"), &cannon = Named(kSean, "SHORYU-CANNON"), &shin = Named(kSean, "SHIN SHORYUKEN");
+    // The three may share an input, as only one of them is picked.
+    Custom sean;
+    sean.used = true;
+    CHECK(!UserOf(kSean, sean, burst, OwnInput(cannon)));
+    SetInput(kSean, sean, burst, kForwardKick), SetInput(kSean, sean, cannon, kForwardKick);
+    CHECK(MotionOf(kSean, sean, burst) == "d df f d df f K" && MotionOf(kSean, sean, cannon) == "d df f d df f K" && Has(sean, burst) && Has(sean, cannon) && ChangesOf(kSean, sean).motions == 2);
+    const Plan plan = PlanOf(kSean, sean);
+    CHECK(plan.own_supers == std::vector<Plan::Super>({{20, kForwardKick}, {21, kForwardKick}}) && plan.supers.empty() && plan.changes.empty() && plan.turned == uint64_t(1) << 21);
+    // With an added one both stay on, but only that one comes out: it says so.
+    Custom more = sean;
+    Toggle(kSean, more, shin);  // finds one that nobody has
+    CHECK(!ClashOf(kSean, sean, more, shin) && MotionOf(kSean, more, shin) == "d db b d db b K");
+    Custom same = more;
+    SetInput(kSean, same, shin, kForwardKick);
+    const Clash clash = ClashOf(kSean, more, same, shin);
+    CHECK(clash && !clash.off && clash.wins == &shin && clash.hidden == std::vector<const Move*>({&burst, &cannon}) && Has(same, burst) && UserOf(kSean, more, shin, kForwardKick) == &burst);
+    same = more;
+    SetInput(kSean, same, burst, kBackKick);
+    CHECK(ClashOf(kSean, more, same, burst).wins == &shin && ClashOf(kSean, more, same, burst).hidden == std::vector<const Move*>{&burst});
+    // Ryu's own Super Tatsumaki comes after his picked one.
+    Custom ryu;
+    const Move &spin = Named(kRyu, "SUPER TATSUMAKI"), &denjin = Named(kRyu, "DENJIN HADOUKEN");
+    Toggle(kRyu, ryu, spin);
+    Custom other = ryu;
+    SetInput(kRyu, other, denjin, kBackKick);
+    CHECK(ClashOf(kRyu, ryu, other, denjin).wins == &denjin && ClashOf(kRyu, ryu, other, denjin).hidden == std::vector<const Move*>{&spin});
+    // Gill always has both of his.
+    Custom gill;
+    const Move &meteor = Named(0, "METEOR STRIKE"), &wing = Named(0, "SERAPHIC WING");
+    CHECK(UserOf(0, gill, meteor, kForwardKick) == &wing);
+    SetInput(0, gill, meteor, kForwardKick);
+    CHECK(Has(gill, meteor) && !Has(gill, wing));
+
+    // A motion that others can't have stays, with the other button. Several buttons can't be changed.
+    Custom one;
+    SetInput(6, one, Named(6, "GIGAS BREAKER"), {kOwnMotion, true});
+    CHECK(MotionOf(6, one, Named(6, "GIGAS BREAKER")) == "720 K" && PlanOf(6, one).own_supers == std::vector<Plan::Super>{{20, {kOwnMotion, true}}});
+    one = {};
+    SetInput(0, one, Named(0, "MOONSAULT KNEE DROP"), {kOwnMotion, false});
+    CHECK(MotionOf(0, one, Named(0, "MOONSAULT KNEE DROP")) == "f d b P" && PlanOf(0, one).changes == std::vector<Plan::Change>{{29, 29, 0, 0, {kOwnMotion, false}}});
+    SetInput(0, one, Named(0, "MOONSAULT KNEE DROP"), {kOwnMotion, true});
+    CHECK(one == Custom{});
+    SetInput(7, one, Named(7, "KASUMI-SUZAKU"), kForwardKick), SetInput(7, one, Named(7, "KASUMI-SUZAKU"), kBackKick);  // in the air: only the button
+    CHECK(MotionOf(7, one, Named(7, "KASUMI-SUZAKU")) == "JUMP d df f d df f K");
+    for (const char* const name : {"TELEPORT", "RAGING DEMON", "GROUND SMASH"}) CHECK(!CanChange(kAkuma, Named(kAkuma, name)) && MotionsOf(kAkuma, Named(kAkuma, name)).empty());
+    CHECK(MotionsOf(15, Named(15, "LIGHTNING LEGS")).size() == size_t(kMotions));
+    // In both of its places: on the ground and in the air
+    Custom akuma;
+    SetInput(kAkuma, akuma, Named(kAkuma, "MESSATSU-GOUHADOU"), kForwardKick);
+    CHECK(PlanOf(kAkuma, akuma).own_supers.size() == 2);
+
+    // The ones that go by a button while they run. A Denjin of somebody else's goes by punches too, also when a kick is its first input.
+    Custom tackle;
+    SetInput(kSean, tackle, Named(kSean, "SEAN TACKLE"), {kHalfForward, true});
+    CHECK(PlanOf(kSean, tackle).turned == uint64_t(1) << 28);
+    SetInput(kSean, tackle, Named(kSean, "SEAN TACKLE"), {kQuarterBack, false});
+    CHECK(!PlanOf(kSean, tackle).turned);
+    Custom lent;
+    Toggle(kSean, lent, Named(kSean, "DENJIN HADOUKEN"));
+    CHECK(InputOf(kSean, lent, Named(kSean, "DENJIN HADOUKEN")).kick && PlanOf(kSean, lent).turned == uint64_t(1) << 24);
+
+    // Kept, sent, and read from what was saved before there were any
+    Customs all;
+    all[kSean][0] = more, all[6][1] = {.used = true}, all[kAkuma][2] = akuma, all[kAkuma][2].used = true;
+    SetInput(6, all[6][1], Named(6, "GIGAS BREAKER"), {kOwnMotion, true}), SetInput(6, all[6][1], Named(6, "HAMMER FRENZY"), kBackPunch);
+    CHECK(all[6][1].own_supers && Unpack(Pack(all)) == all && FromText(ToText(all)) == all);
+    const Customs old = FromText("12 1 20000000 2 ~0:0 OLD\n12 2 0 100 ~0:0:1 OLDER\n");
+    CHECK(old[kSean][0].used && old[kSean][0].name == "OLD" && Has(old[kSean][0], Named(kSean, "SHORYUKEN")) && old[kSean][1].own_supers == 0 && old[kSean][1].name == "OLDER" && Has(old[kSean][1], shin));
+    CHECK(FromText("7 1 0 0 ~0:0:0:ff ODD\n")[7][0].own_supers == (3 << 2 | 3 << 4));  // not twice back in the air
+}
+
+// Akuma's two in the air: the second one is told from the first wherever the game put them.
+static void Fireballs()
+{
+    constexpr uint32_t kThings = 0x8338B680, kSize = 0x700, kRecords = 0x820CCCF0;
+    std::vector<uint8_t> memory(0x83500000);  // zeros take no real memory until touched
+    const auto half = [&](uint32_t at, uint32_t value) { memory[at] = uint8_t(value >> 8), memory[at + 1] = uint8_t(value); };
+    const auto word = [&](uint32_t at, uint32_t value) { half(at, value >> 16), half(at + 2, value & 0xFFFF); };
+    const auto put = [&](int place, uint32_t record, bool started, uint32_t left) {
+        const uint32_t at = kThings + kSize * uint32_t(place);
+        memory[at] = 1, half(at + 8, 13), half(at + 0x24, started), word(at + 0x330, kRecords + 0x1C * record), word(at + 0x390, 0x82F073C0), half(at + 0x398, uint32_t(kAkuma)), word(at + 0x98, left);
+        return at;
+    };
+    for (const auto& [first, second] : {std::pair{10, 11}, {11, 10}, {127, 0}, {0, 127}}) {
+        std::fill_n(memory.begin() + kThings, 128 * kSize, uint8_t(0));
+        put(64, 115, true, 40);  // an older one
+        const uint32_t one = put(first, 115, false, 60), two = put(second, 115, false, 60);
+        CHECK(!IsSecondFireball(memory.data(), one));
+        half(one + 0x24, 1);  // the game starts them in the order that they were made
+        CHECK(IsSecondFireball(memory.data(), two));
+    }
 }
 
 static void Menu()
@@ -383,22 +476,41 @@ static void Menu()
     const Move &tackle = Named(kSean, "SEAN TACKLE"), &roll = Named(kSean, "ROLL");
     const auto push = [&](std::initializer_list<uint32_t> buttons) { for (const uint32_t button : buttons) input.Press(button); };
     push({P::kA, P::kA, P::kX});
-    CHECK(input.On() == Screen::kInput && input.Changing() == &tackle && input.Shown() == &tackle && input.InputRow() == 0 && !input.Kick());
-    push({P::kDown, P::kDown, P::kA});
-    CHECK(input.Clash() == &roll && input.On() == Screen::kInput);
-    push({P::kB});
-    CHECK(!input.Clash() && input.On() == Screen::kInput && input.Now() == Custom{});
-    push({P::kA, P::kX});
+    CHECK(input.On() == Screen::kInput && input.Changing() == &tackle && input.Shown() == &tackle && input.InputRow() == 4 && !input.Kick());
+    push({P::kUp, P::kUp, P::kUp, P::kA});
+    CHECK(input.Asks() && input.Asks()->clash.off == &roll && !input.Asks()->yes && input.Asks()->motion == roll.motion && input.On() == Screen::kInput);
+    push({P::kA});  // no
+    CHECK(!input.Asks() && input.On() == Screen::kInput && input.Now() == Custom{});
+    push({P::kA, P::kDown, P::kB});
+    CHECK(!input.Asks() && input.Now() == Custom{});
+    push({P::kA, P::kDown, P::kA});
     CHECK(input.On() == Screen::kMoves && !Has(input.Now(), roll) && MotionOf(kSean, input.Now(), tackle) == roll.motion && input.Shown() == &tackle);
     push({P::kX});
-    CHECK(input.InputRow() == 2);
-    push({P::kUp, P::kUp, P::kA});
+    CHECK(input.InputRow() == 1);
+    // The same with a kick is in nobody's way.
+    push({P::kDown, P::kDown, P::kDown, P::kRight, P::kA});
+    CHECK(input.On() == Screen::kMoves && !input.Asks() && MotionOf(kSean, input.Now(), tackle) == "b db d df f K");
+    push({P::kX, P::kY});
     CHECK(input.On() == Screen::kMoves && input.Now().inputs == 0);
-    push({P::kX, P::kDown, P::kRight, P::kA});
-    CHECK(input.Clash() == &Named(kSean, "RYUUBIKYAKU"));
-    push({P::kA});
-    CHECK(MotionOf(kSean, input.Now(), tackle) == "d df f K" && MotionOf(kSean, input.Now(), Named(kSean, "RYUUBIKYAKU")) == tackle.motion);
-    push({P::kX, P::kB, P::kY, P::kBack});
+    // Adding a move, and putting one back, with an input that's used
+    const Move &uppercut = Named(kSean, "SHORYUKEN"), &smash = Named(kSean, "DRAGON SMASH"), &burst = Named(kSean, "HADOU-BURST");
+    const auto go = [&](const Move& to) { for (int i = 0; i < 60 && input.Shown() != &to; ++i) push({P::kDown}); };
+    const Custom before = input.Now();
+    while (!input.OnAdd()) push({P::kDown});
+    push({P::kA}), go(uppercut), push({P::kA});
+    CHECK(input.Asks() && input.Asks()->clash.off == &smash && input.On() == Screen::kAdd && input.Now() == before);
+    push({P::kUp, P::kA});
+    CHECK(input.On() == Screen::kMoves && input.Shown() == &uppercut && !Has(input.Now(), smash));
+    go(smash), push({P::kA});
+    CHECK(input.Asks() && input.Asks()->clash.off == &uppercut && !Has(input.Now(), smash));
+    push({P::kDown, P::kA});
+    CHECK(Has(input.Now(), smash) && !Has(input.Now(), uppercut) && input.On() == Screen::kMoves);
+    // His own Super Art
+    go(burst), push({P::kX});
+    CHECK(input.On() == Screen::kInput && input.Motions().size() == 2);
+    push({P::kRight, P::kA});
+    CHECK(!input.Asks() && MotionOf(kSean, input.Now(), burst) == "d df f d df f K");
+    push({P::kBack});
     CHECK(input.Now() == Custom{});
 
     // Every letter can be reached and nothing falls out of the grid
@@ -482,7 +594,7 @@ int main()
 {
     WhoseMove();
     Owners();
-    List(), Changing(), Motions(), Versions(), Others(), Supers(), Keeping(), Menu();
+    List(), Changing(), Motions(), Versions(), Others(), Supers(), OwnSupers(), Fireballs(), Keeping(), Menu();
     std::puts(failed ? "FAILED" : "ok");
     return failed != 0;
 }
