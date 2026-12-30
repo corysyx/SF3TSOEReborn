@@ -35,7 +35,14 @@ int main(int count, char** words)
     // A disc's file: every square its own few colours, all there
     StageBytes disc;
     const auto word = [&](unsigned v) { disc.push_back(uint8_t(v)), disc.push_back(uint8_t(v >> 8)); };
+    std::vector<unsigned> known;  // the colours of the square that the disc's colours are found by
     for (int square = 0; square < 4096; ++square) {
+        if (square == 2022) {
+            word(30);
+            for (unsigned i = 0; i < 30; ++i) known.push_back(0x100 + i * 37), word(0x8000u | known.back());
+            for (int i = 0; i < 256; ++i) disc.push_back(uint8_t(i % 30));
+            continue;
+        }
         if (square > 200 && square % 3) {
             word(0x8000u | unsigned(random() % 200));
             continue;
@@ -44,7 +51,28 @@ int main(int count, char** words)
         for (int i = 0; i < 4; ++i) word(0x8000u | (random() & 0x7FFF));
         for (int i = 0; i < 128; ++i) disc.push_back(uint8_t(random() & 0x33));
     }
-    const auto files = MakePier(disc);
+    // Its pieces: five things of one 16 by 16 piece each, all of them dot 7 in row 2 of the colours
+    while (disc.size() % 2048) disc.push_back(0);
+    const size_t start = disc.size();
+    const auto number = [&](size_t v) { word(unsigned(v & 0xFFFF)), word(unsigned(v >> 16)); };
+    constexpr size_t kThing = 0x60, kDots = 0x70;
+    for (const size_t v : {size_t(1), size_t(1), size_t(0), size_t(0), size_t(5), kDots, size_t(0), size_t(0)}) number(v);
+    word(0);
+    for (int i = 0; i < 5; ++i) word(unsigned(-8 + 40 * i) & 0xFFFF), word(unsigned(-100) & 0xFFFF), word(0), number(kThing), word(0);
+    disc.resize(start + kThing);
+    for (const unsigned v : {72u, 0u, 1u, 1u, 0u, 0x202u, 0u, 0x5000u}) word(v);
+    number(1), number(8), disc.push_back(7);
+    for (int i = 0; i < 128; ++i) disc.push_back(0x7F);  // 32 more of the same
+    // The disc's game: the colours somewhere else than on the disc that this was written with
+    StageBytes game(9000);
+    for (int i = 0; i < 9000; ++i) game[size_t(i)] = 0xFF;
+    constexpr size_t kColours = 1234;
+    const auto set = [&](size_t row, size_t i, unsigned v) { game[kColours + 128 * row + 2 * i] = uint8_t(v), game[kColours + 128 * row + 2 * i + 1] = uint8_t(v >> 8); };
+    for (size_t row = 0; row < 18; ++row) set(row, 0, 0);
+    for (size_t i = 0; i < known.size(); ++i) set(15, i + 1, known[i]);
+    set(2, 7, 0x7C1F);
+    const auto files = MakePier(disc, game);
+    CHECK(files && !MakePier(disc, std::span(game).first(1000)) && !MakePier(std::span(disc).first(start), game));
     CHECK(files && files->colours.size() == 8192);
     size_t at = 0, tiles = 0;
     while (files && at + 16 <= files->pictures.size()) {
@@ -61,7 +89,7 @@ int main(int count, char** words)
         at += (size + 3) / 4 * 4, ++tiles;
     }
     CHECK(tiles == 57);  // as many as the stage has that it's in place of
-    CHECK(!MakePier(std::span(disc).first(5000)) && !MakePier({}));
+    CHECK(!MakePier(std::span(disc).first(5000), game) && !MakePier({}, {}));
 
     if (count > 2) {
         const std::string problem = AddPier(words[1], words[2]);

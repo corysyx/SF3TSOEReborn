@@ -24,7 +24,7 @@ std::optional<std::filesystem::path> FindDisc(const std::filesystem::path& folde
 struct StageFiles {
     StageBytes pictures, colours;  // Stage/stage13.ppg and Colors/bg130.bin
 };
-std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures);
+std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);  // SFNG2/B0C.PK, SFNG2/SF3_2ND.BIN
 StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
 
 std::filesystem::path PierFolder(const std::filesystem::path& data);  // goes on top of the game's files

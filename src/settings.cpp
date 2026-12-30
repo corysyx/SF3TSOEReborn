@@ -691,6 +691,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (done && work.problem.empty()) ImGui::TextUnformatted("Done. It shows after a restart.");
       if (ImGui::Button("Restart now##pier") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
     }
+    if (pier_) Note("Made before 31 December? Make it again: the front of the bicycle and the bench were missing.");
     if (!pier_) Note("You need your own Street Fighter III: Double Impact disc for the Dreamcast as files. Unzip it first, then pick its folder. The pier has no moving parts yet.");
   }
 

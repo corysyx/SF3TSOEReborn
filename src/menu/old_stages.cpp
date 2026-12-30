@@ -143,6 +143,114 @@ Picture Layer(const std::vector<Square>& squares, size_t left, size_t right)
 
 bool There(Dot dot) { return dot & 0x8000; }
 
+// ---- What stands on the picture: after the squares, a list of pieces that the disc's game draws by itself. On the pier that's the front of the
+// bicycle, the back of the bench, a rail and the ropes; without them the picture has holes there.
+
+uint32_t Word(std::span<const uint8_t> b, size_t at) { return at + 2 > b.size() ? 0 : uint32_t(b[at]) | uint32_t(b[at + 1]) << 8; }
+
+constexpr size_t kBlock = 4096;  // 16 squares, a byte a dot, one after another
+
+// It's written from the end to the start, with the last 16 new bytes at hand.
+std::optional<StageBytes> Unpack(std::span<const uint8_t> b)
+{
+    StageBytes out(kBlock);
+    std::array<uint8_t, 16> recent{};
+    for (size_t i = 0; i < 16; ++i) recent[i] = uint8_t(i + 1);
+    uint8_t last = 17;
+    size_t next = 0, left = kBlock;
+    for (const uint8_t v : b) {
+        size_t many = 1;
+        uint8_t dot = 0;
+        if (v & 0x80) dot = last = recent[v >> 3 & 15], many = size_t(v & 7) + 1;
+        else if (v & 0x40) dot = v & 32 ? last : uint8_t(0), many = size_t(v & 31) + 1;
+        else dot = last = recent[next] = v, next = (next + 1) % 16;
+        many = std::min(many, left);
+        std::fill_n(out.begin() + std::ptrdiff_t(left - many), many, dot);
+        if (!(left -= many)) return out;
+    }
+    return {};
+}
+
+struct Pieces {
+    size_t start = 0, dots = 0;  // in the file
+    std::vector<StageBytes> blocks;
+};
+std::optional<Pieces> FindPieces(std::span<const uint8_t> b)
+{
+    for (size_t start = 0; start + 32 < b.size(); start += 2048) {
+        const size_t squares = Small(b, start + 16), dots = start + Small(b, start + 20);
+        if (!squares || squares > 20000 || dots <= start + 32 || dots + 4 > b.size()) continue;
+        const size_t count = Small(b, dots);
+        if (count != (squares + 15) / 16 || Small(b, dots + 4) != 4 + 4 * count) continue;
+        Pieces out{start, dots, {}};
+        for (size_t i = 0; i < count; ++i) {
+            const size_t at = dots + Small(b, dots + 4 + 4 * i);
+            auto block = at < b.size() ? Unpack(b.subspan(at)) : std::nullopt;
+            if (!block) break;
+            out.blocks.push_back(std::move(*block));
+        }
+        if (out.blocks.size() == count) return out;
+    }
+    return {};
+}
+
+constexpr size_t kPieceColours = 64;  // to a row
+
+// Where the pier's rows of colours start in the disc's game. Another country's disc may have them elsewhere, so they're looked for by a square of
+// the picture itself.
+std::optional<size_t> FindColours(std::span<const uint8_t> game, const std::vector<Square>& squares)
+{
+    constexpr size_t kUsual = 0x207D6C, kKnown = 2022, kKnownRow = 15, kRowSize = kPieceColours * 2;
+    if (squares.size() <= kKnown) return {};
+    std::vector<Dot> wanted;
+    for (const Dot dot : squares[kKnown])
+        if (There(dot)) wanted.push_back(dot & 0x7FFF);
+    std::ranges::sort(wanted);
+    wanted.erase(std::ranges::unique(wanted).begin(), wanted.end());
+    if (wanted.size() < 24) return {};
+    const auto holds = [&](size_t at) {
+        if (at + kRowSize > game.size()) return false;
+        std::array<Dot, kPieceColours> row;
+        for (size_t i = 0; i < row.size(); ++i) row[i] = Dot(Word(game, at + 2 * i) & 0x7FFF);
+        return std::ranges::all_of(wanted, [&](Dot dot) { return std::ranges::find(row, dot) != row.end(); });
+    };
+    constexpr size_t kAhead = kKnownRow * kRowSize;
+    if (holds(kUsual + kAhead)) return kUsual;
+    for (size_t at = kAhead; at + kRowSize <= game.size(); at += 2)
+        // The first of a row is "nothing there", so it's 0 in each
+        if (!(Word(game, at) & 0x7FFF) && !(Word(game, at - kRowSize) & 0x7FFF) && !(Word(game, at + kRowSize) & 0x7FFF) && holds(at)) return at - kAhead;
+    return {};
+}
+
+// Paints the list's thing number `which` where it belongs: the places count from the middle of the picture's lower edge.
+bool Paint(Picture& picture, std::span<const uint8_t> b, const Pieces& pieces, size_t which, std::span<const uint8_t> game, size_t colours, int right = 0, int down = 0)
+{
+    const auto Signed = [](uint32_t v) { return int(int16_t(v)); };
+    const size_t entry = pieces.start + 0x22 + 12 * which, first = pieces.start + Small(b, entry + 6);
+    if (first <= entry || first + 8 > pieces.dots) return false;
+    const int left = kWide / 2 + right + Signed(Word(b, entry)), top = kPage + down + Signed(Word(b, entry + 2));
+    const size_t count = Word(b, first + 6);
+    if (!count || first + 8 + 8 * count > pieces.dots) return false;
+    for (size_t i = count; i-- > 0;) {  // the first is on top
+        const size_t at = first + 8 + 8 * i;
+        const size_t square = Word(b, at), row = Word(b, at + 2) & 0x1FF;
+        const uint32_t last = Word(b, at + 6);
+        const int wide = 8 << (last >> 12 & 3), high = 8 << (last >> 14);
+        const int x0 = left + Signed(Word(b, at + 4)) - wide / 2, y0 = top + (int(last & 0xFFF) ^ 0x800) - 0x800 - high / 2;
+        for (int y = 0; y < high; ++y)
+            for (int x = 0; x < wide; ++x) {
+                const size_t own = square + size_t(x / kSquare * (high / kSquare) + y / kSquare);  // down first, then across
+                if (own / 16 >= pieces.blocks.size()) return false;
+                const uint8_t dot = pieces.blocks[own / 16][own % 16 * 256 + size_t(y % kSquare * kSquare + x % kSquare)];
+                const size_t colour = colours + 2 * (row * kPieceColours + dot);
+                if (!dot || x0 + x < 0 || x0 + x >= kWide || y0 + y < 0 || y0 + y >= kPage) continue;
+                if (dot >= kPieceColours || colour + 2 > game.size()) return false;
+                picture[size_t((y0 + y) * kWide + x0 + x)] = Dot(Word(game, colour) | 0x8000);
+            }
+    }
+    return true;
+}
+
 // ---- Into the game's kind: tiles of 128 by 128 with a byte for each dot, and for each square one of 64 rows of 64 colours. The first of a
 // row is "nothing there".
 
@@ -463,13 +571,24 @@ std::optional<fs::path> FindDisc(const fs::path& folder)
     return {};
 }
 
-std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures)
+std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game)
 {
     const auto squares = Squares(disc_pictures, 4096);
     if (squares.size() != 4096) return {};
     Picture behind = Layer(squares, 0, 2), front = Layer(squares, 1, 3);
     const auto at = [](int x, int y) { return size_t(y * kWide + x); };
     if (std::ranges::count_if(front, There) < 100000 || std::ranges::count_if(behind, There) < 100000) return {};
+    const auto pieces = FindPieces(disc_pictures);
+    const auto colours = FindColours(disc_game, squares);
+    if (!pieces || !colours) return {};
+    // From the back to the front: the lamp with its flag, rail, ropes, bench, bicycle. The disc's game moves some from where their numbers put
+    // them; how far is measured from a picture of the whole stage.
+    struct Thing {
+        size_t which;
+        int right, down;
+    };
+    for (const auto& [which, right, down] : {Thing{0, 176, -176}, Thing{3, 0, 0}, Thing{4, 49, 0}, Thing{1, 0, 0}, Thing{2, 0, 0}})
+        if (!Paint(front, disc_pictures, *pieces, which, disc_game, *colours, right, down)) return {};
     // The first corner of the far picture is a mark of the disc's own, and its lower part is only there where the pier shows it. Our camera
     // moves a little differently, so the rest is filled with what's next to it.
     for (int y = 0; y < 48; ++y)
@@ -601,7 +720,8 @@ std::string AddPier(const fs::path& folder, const fs::path& data)
     const auto track = FindDisc(folder);
     if (!track) return "No Double Impact disc in that folder. It needs the big file, Track 3, taken out of the zip";
     const auto pictures = FromDisc(*track, "SFNG2/B0C.PK");
-    const auto files = pictures ? MakePier(*pictures) : std::nullopt;
+    const auto game = FromDisc(*track, "SFNG2/SF3_2ND.BIN");
+    const auto files = pictures && game ? MakePier(*pictures, *game) : std::nullopt;
     if (!files) return "The pier on that disc couldn't be read";
     std::error_code error;
     const auto write = [&](const char* where, const char* name, const StageBytes& bytes) {

@@ -459,3 +459,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - With Music Pack 2 and no song chosen for Mexico, that stage gets `DLC_MP_02_NYC_B`, which by its place should be Ken's song; not confirmed by ear.
   - Extras, HD pictures: "Download and make them again" and "Remove them", both ask first. They take away `mods/hd-menus` and `tools/hd-menus`, nothing else.
   - **Not yet seen in the real game.** To look at: anything of the jungle that still moves in front of the pier, how fast the bridge slides, the edges.
+- 2026-12-30 (Track A): **the pier's missing pieces.** The front of the bicycle, the back of the bench, a rail, the ropes and the lamp with its
+  flag are on it now. They're in a list of
+  their own on the disc ([old-stages.md](../old-stages.md)), with colours from `SFNG2/SF3_2ND.BIN`. A pier made before needs "Make it again..." in Extras.
+  The other old stages have such lists too, still to be placed. `kOnlineVersion` stays 27.
