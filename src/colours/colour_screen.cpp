@@ -87,6 +87,15 @@ std::filesystem::path SwapsPath(int fighter)
 
 std::filesystem::path ShowPath() { return rex::filesystem::GetExecutableFolder() / "data" / "colours" / "hide-other-player.txt"; }
 
+// As the hook paints them (InShades in projectile_hook.cpp), so that the menu shows what the fight does.
+Palette InBlue(Palette palette, const Palette& hadoken)
+{
+    std::map<int, Colour> from, to;
+    for (int i = 1; i <= 28; ++i) from[i] = palette[size_t(i)], to[i] = hadoken[size_t(i)];
+    for (const auto& [number, colour] : InShadesOf(from, to)) palette[size_t(number)] = colour;
+    return palette;
+}
+
 // The pictures of an effect as one, or nothing when they can't all be read.
 std::shared_ptr<const Picture> Together(const std::vector<Shown>& pictures, const std::map<PictureFile, Bytes>& in)
 {
@@ -219,9 +228,9 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
         std::snprintf(name, sizeof(name), "pl%02d.bin", kRoster[size_t(look.fighter)].file);
         if (fresh) file->second = ReadFile(look.file == kSharedPictures ? game_files / "Effect" / "ef07_A.bin" : game_files / "Player" / name);
         std::snprintf(name, sizeof(name), "pl%02dpl.bin", kRoster[size_t(look.fighter)].file);
-        auto picture = ReadPicture(file->second, size_t(look.show));
-        files.choices.push_back({look.row >= kFirstShared ? Row(shared, look.row - kFirstShared) : Row(ReadFile(game_files / "Colors" / name), look.row),
-                                 picture ? std::make_shared<const Picture>(std::move(*picture)) : nullptr});
+        Palette palette = look.row >= kFirstShared ? Row(shared, look.row - kFirstShared) : Row(ReadFile(game_files / "Colors" / name), look.row);
+        if (look.blue) palette = InBlue(palette, Row(ReadFile(game_files / "Colors" / "pl02pl.bin"), 19));
+        files.choices.push_back(ReadLikeChoice(look, file->second, palette));
     }
     files.swaps = LoadSwaps(fighter);
     for (Look& look : files.looks) {
@@ -230,7 +239,7 @@ FighterFiles Load(const std::filesystem::path& game_files, int fighter)
         // Not in the fighter's own files: as the look that it has.
         const auto& itself = files.choices[size_t(AllThrown()[size_t(look.thrown)].looks)];
         look.original = itself.colours;
-        if (itself.picture) look.picture = itself.picture;
+        if (itself.picture) look.picture = itself.picture, look.more = itself.more;
     }
     return files;
 }

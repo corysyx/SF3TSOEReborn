@@ -434,3 +434,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-30 (Track A): Colour Edit goes in two steps, a part and then its colour, as approved by corysyx (docs/colours.md, Two steps); every fighter's parts have names; the space of the menus' font
   is wider; menus show keys when the keyboard was used last. Fixed: projectile colours never showed for a look picked after loading, and the ring sparks weren't the ones that show. Checked with
   corysyx's own files on the bench (5021 looks, 34267 parts), not yet in the real game. Only drawing and menus, so the online version stays 26.
+- 2026-12-30 (Track A): corysyx could change only one of the Electric Hadoken's two pictures. 9 of the 12 projectiles had colours that the menu didn't reach; now all of them have every colour, and
+  those of two pictures have each as a part. The AIR HADOKEN's own colours in the menu are the blue that the fight has. Not yet in the real game. The online version stays 26.

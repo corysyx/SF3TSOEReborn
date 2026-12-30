@@ -95,6 +95,44 @@ int main()
         const auto again = ReadPicture(parts.pictures, i);
         CHECK(again && again->left == both[i].left && again->top == both[i].top && again->runs.size() == both[i].runs.size() && RowOf(parts.pictures, i) == 1);
     }
+    // A projectile that is two drawings in turn: all of its colours, also those of the end, and each drawing by itself.
+    {
+        using P = Presses;
+        const auto drawn = [](std::vector<uint8_t> colours) {
+            Picture picture{int(colours.size()), 1, {}, {}};
+            for (size_t i = 0; i < colours.size(); ++i) picture.runs.push_back({uint16_t(i), 0, 1, colours[i]});
+            return picture;
+        };
+        const std::vector<Picture> all{drawn({33, 34}), drawn({1, 2, 34}), drawn({33, 34, 35}), drawn({1, 2, 3}), drawn({50}), drawn({60})};
+        PictureParts made = MakePictures(all, 0, 0, 0);
+        made.pictures.insert(made.pictures.end(), made.squares.begin(), made.squares.end());
+        ProjectileLook look{"A", "B", 0, 0, 0, 0, 3, 0, 0, 1, 1, 0, 0, 0, false, 1, 4, 4};
+        const LikeChoice choice = ReadLikeChoice(look, made.pictures, {});
+        CHECK(choice.picture && choice.picture->dots[33] && choice.picture->dots[1] && choice.drawings.size() == 2);
+        CHECK(choice.drawings[0].colours == (std::vector<int>{33, 34, 35}) && choice.drawings[1].colours == (std::vector<int>{1, 2, 3}));
+        CHECK(choice.more[35] && choice.more[3] && choice.more[50] && !choice.more[60] && !choice.more[4]);
+        look.second = 0;
+        CHECK(ReadLikeChoice(look, made.pictures, {}).drawings.empty() && ReadLikeChoice(look, made.pictures, {}).more[3]);
+        CHECK(!ReadLikeChoice(look, {}, {}).picture);
+        FighterFiles files;
+        for (int i = 0; i < 2; ++i) files.looks.push_back({});
+        files.looks[1].row = 19, files.looks[1].thrown = hadoken, files.looks[1].what = "HADOKEN";
+        files.choices.assign(looks.size(), choice);
+        for (int i = 1; i < kColours; ++i) {
+            files.looks[1].original[size_t(i)] = {20, 20, 20};
+            for (LikeChoice& each : files.choices) each.colours[size_t(i)] = {20, 20, 20};
+        }
+        Editor editor(11);
+        editor.Loaded(files);
+        for (const uint32_t b : {P::kA, P::kA, P::kDown, P::kA}) editor.Press(b, b);
+        CHECK(editor.On() == Editor::Screen::kPieces && editor.Pieces().size() == 3 && editor.Pieces()[0].colours == (std::vector<int>{1, 2, 3, 33, 34, 35, 50}));
+        for (const uint32_t b : {P::kLeft, P::kDown, P::kA, P::kRight, P::kA}) editor.Press(b, b);
+        CHECK(editor.PieceAt() == 2 && editor.Own()[1] != editor.Original()[1] && editor.Own()[33] == editor.Original()[33]);
+        for (const uint32_t b : {P::kUp, P::kLeft}) editor.Press(b, b);
+        for (int i = 0; i < 4 && editor.PieceAt() != 0; ++i) editor.Press(P::kLeft, 0);
+        for (const uint32_t b : {P::kA, P::kRight, P::kA}) editor.Press(b, b);
+        for (const int i : {1, 2, 3, 33, 34, 35, 50}) CHECK(editor.Own()[size_t(i)] != editor.Original()[size_t(i)]);
+    }
     // Ryu's belt: a shade of skin from an old look goes, a colour that it was given stays, and so does the black that goes with coloured hair.
     Changes ryu{{0, {{41, {28, 20, 14}}, {kBelt, {24, 16, 10}}, {43, {20, 12, 8}}}}, {1, {{kBelt, {24, 0, 0}}, {52, {28, 0, 0}}, {41, {28, 20, 14}}}},
                 {2, {{41, {28, 20, 14}}, {kBelt, {1, 1, 2}}}}, {19, {{41, {9, 9, 9}}, {kBelt, {9, 9, 9}}}}};

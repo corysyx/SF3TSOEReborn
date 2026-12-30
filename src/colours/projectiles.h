@@ -27,6 +27,8 @@ struct ProjectileLook {
     int above;         // how much the pictures add to the row they're drawn with
     int rows, to_rows; // which of the rows from 19 (or its own shared one) on its pictures use, first and last
     bool blue = false; // in the shades of Ryu's Hadoken
+    int second = 0;    // many are two drawings in turn, each in colours of its own: one of the other kind
+    int ends = 0, to_end = 0;  // the pictures of how it ends that have more colours of the same row
     std::string FullName() const { return std::string(owner) + " " + name; }
 };
 inline constexpr int kSharedPictures = 27;

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -45,15 +46,22 @@ struct Look {
     int thrown = -1, like = -1;              // a projectile that can look like another one, and which it does (projectiles.h)
     std::shared_ptr<const Look> normal;      // the same without that
     bool there = true;                       // false: an outfit that he doesn't have, such as a colour pack's without the pack
+    std::vector<Piece> drawings;             // of a projectile that is two in turn: the colours of each
+    std::array<bool, kColours> more{};       // colours that it has at other times than in the picture
     bool IsEffect() const { return IsEffectRow(row); }
-    bool Has(int colour) const { return colour > 0 && (!only_shown || !picture || picture->dots[size_t(colour)] > 0); }
+    bool Has(int colour) const { return colour > 0 && (!only_shown || !picture || picture->dots[size_t(colour)] > 0 || more[size_t(colour)]); }
 };
 
 // Another projectile, for the menu to pick from; in the order of ProjectileLooks.
 struct LikeChoice {
     Palette colours{};
     std::shared_ptr<const Picture> picture;
+    std::shared_ptr<const Picture> alone;    // only the first of two drawings, where many are shown at once
+    std::vector<Piece> drawings{};
+    std::array<bool, kColours> more{};
 };
+// With all the colours that it has while it flies and when it ends. `file`: of its pictures; no picture when that can't be read.
+LikeChoice ReadLikeChoice(const ProjectileLook& look, std::span<const uint8_t> file, const Palette& colours);
 // Makes a projectile look like that one, or like itself again (-1).
 void MakeLike(Look& look, int like, const std::vector<LikeChoice>& choices);
 

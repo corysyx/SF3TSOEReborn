@@ -150,6 +150,9 @@ with its own colours for each pair. **Tested with a stand-in for the game; not y
 - **Turned** (`TurnFor`, `Turned`, `MakePictures`): Akuma's from the air (848 to 855) is drawn flying down by about 36 degrees and goes down by 42 (measured with the
   game's own code). On other projectiles it's turned level, and others are turned down on his. The turned pictures are ours, in the game's format, and lent as file 1 (Gill's),
   numbers 1380 and on, squares from 0x7000: the game keeps what it has drawn by file and number, so these mustn't be any that a fight uses.
+- **Two drawings in turn**: most fly as two kinds of picture, one frame each, in colours of their own in the same row (`second` in `ProjectileLooks`); some have more colours as they
+  end (`ends`). `ReadLikeChoice` gives the menu all of them, and TOP PICTURE and BOTTOM PICTURE as parts. Until 30 December only those of one picture could be changed.
+- The menus' drawing has 16-bit numbers for its corners and no way around it, so no page may have more than 65,535 of them. The page of all projectiles has up to 56,000.
 - **Throw it** (`throws.h`): the poses are from the game's own moves.
 
 **Ryu's belt** has the same black (colour 1) as his hair and outlines. `WithOwnBelt` makes his pictures again with colour 42, which they don't use, for the belt: the

@@ -53,14 +53,23 @@ void DrawFighter(Canvas& canvas, float x, float y, float right, float bottom, co
     for (const Picture::Run& run : picture->runs) canvas.Dots(left, top, size, run.x, run.y, run.width, colours[run.colour]);
 }
 
+// The fighter's own projectile, and only the first of two drawings
+const Picture* OwnThrown(const Editor& editor, const Look& normal)
+{
+    const int itself = normal.thrown < 0 ? -1 : AllThrown()[size_t(normal.thrown)].looks;
+    const auto& choices = editor.Choices();
+    return itself >= 0 && itself < int(choices.size()) && choices[size_t(itself)].alone ? choices[size_t(itself)].alone.get() : normal.picture.get();
+}
+
 // A projectile that looks like another one, as big as it will be, over the fighter's own for comparison.
 void DrawSizes(Canvas& canvas, const Editor& editor)
 {
     const Look& look = editor.Current();
-    if (!look.picture || !look.normal->picture) return;
-    const Picture &ours = *look.picture, &own = *look.normal->picture;
+    const Picture* const compared = OwnThrown(editor, *look.normal);
+    if (!look.picture || !compared) return;
+    const Picture &ours = *look.picture, &own = *compared;
     const float part = float(editor.Size()) / 100;
-    constexpr float kWide = 340, kTall = 220, kLow = 130;
+    constexpr float kWide = 340, kTall = 210, kLow = 96;
     const float dot = std::min({3.0f, kWide / (float(ours.width) * kBiggest / 100), kTall / (float(ours.height) * kBiggest / 100),
                                 kWide / float(own.width), kLow / float(own.height)});
     const auto draw = [&](const Picture& picture, const Palette& colours, float middle, float size) {
@@ -68,9 +77,9 @@ void DrawSizes(Canvas& canvas, const Editor& editor)
         for (const Picture::Run& run : picture.runs) canvas.Dots(left, top, size, run.x, run.y, run.width, Full(colours[run.colour]));
     };
     canvas.Text(1030, 152, 20, kChanged, ProjectileLooks()[size_t(look.like)].FullName(), 0.5f);
-    draw(ours, editor.Own(), 280, dot * part);
+    draw(ours, editor.Own(), 276, dot * part);
     canvas.Text(1030, 402, 24, kSelected, "SIZE  " + std::to_string(editor.Size()) + (editor.HasSize() ? "%" : "%   FITS BY ITSELF"), 0.5f);
-    draw(own, look.normal->original, 478, dot);
+    draw(own, look.normal->original, 472, dot);
     canvas.Text(1030, 544, 16, kDim, "THE NORMAL ONE, TO COMPARE", 0.5f);
 }
 
@@ -560,7 +569,7 @@ void DrawLikes(Canvas& canvas, const Editor& editor)
         const float x = 60 + 234.5f * float((i + 1) % Editor::kLikeColumns), y = 134 + 166 * float((i + 1) / Editor::kLikeColumns), right = x + 222, bottom = y + 154;
         Panel(canvas, x, y, right, bottom, at);
         if (at) canvas.Frame(x - 1, y - 1, right + 1, bottom + 1, kSelected), canvas.Frame(x - 2, y - 2, right + 2, bottom + 2, kSelected);
-        draw(x + 14, y + 8, right - 14, y + 104, i < 0 ? normal.picture.get() : choices[size_t(i)].picture.get(), i < 0 ? normal.original : choices[size_t(i)].colours);
+        draw(x + 14, y + 8, right - 14, y + 104, i < 0 ? OwnThrown(editor, normal) : choices[size_t(i)].alone.get(), i < 0 ? normal.original : choices[size_t(i)].colours);
         const std::string name = i < 0 ? "ORIGINAL" : looks[size_t(i)].FullName();
         canvas.Text((x + right) / 2, y + 124, 21, at ? kSelected : kText, name, 0.5f);
         if (now) canvas.Text((x + right) / 2, y + 143, 15, kChanged, "NOW", 0.5f);

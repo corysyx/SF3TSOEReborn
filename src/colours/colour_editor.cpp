@@ -46,6 +46,44 @@ std::vector<Part> FindParts(const Palette& palette, int fighter)
     return parts;
 }
 
+LikeChoice ReadLikeChoice(const ProjectileLook& look, std::span<const uint8_t> file, const Palette& colours)
+{
+    LikeChoice choice{colours, nullptr, nullptr};
+    auto first = ReadPicture(file, size_t(look.show));
+    if (!first) return choice;
+    auto second = look.second ? ReadPicture(file, size_t(look.second)) : std::nullopt;
+    const auto shared = [](const Picture& a, const Picture& b) {
+        int both = 0;
+        for (size_t i = 1; i < kColours; ++i) both += a.dots[i] && b.dots[i];
+        return both;
+    };
+    std::array<bool, kColours> lower{}, upper{};
+    for (int number = look.first; number <= look.last; ++number) {
+        const auto picture = ReadPicture(file, size_t(number));
+        if (!picture) continue;
+        auto& of = second && shared(*picture, *second) > shared(*picture, *first) ? lower : upper;
+        for (size_t i = 1; i < kColours; ++i)
+            if (picture->dots[i]) of[i] = choice.more[i] = true;
+    }
+    for (int number = look.ends; look.ends && number <= look.to_end; ++number)
+        if (const auto picture = ReadPicture(file, size_t(number)))
+            for (size_t i = 1; i < kColours; ++i) choice.more[i] |= picture->dots[i] > 0;
+    if (!second) {
+        choice.picture = choice.alone = std::make_shared<const Picture>(std::move(*first));
+        return choice;
+    }
+    // A colour that both have goes with the upper one.
+    Piece top{"TOP PICTURE", {}}, bottom{"BOTTOM PICTURE", {}};
+    for (int i = 1; i < kColours; ++i)
+        if (upper[size_t(i)]) top.colours.push_back(i);
+        else if (lower[size_t(i)]) bottom.colours.push_back(i);
+    if (!top.colours.empty() && !bottom.colours.empty()) choice.drawings = {std::move(top), std::move(bottom)};
+    const std::array both{std::move(*first), std::move(*second)};
+    choice.picture = std::make_shared<const Picture>(Stack(both));
+    choice.alone = std::make_shared<const Picture>(both[0]);
+    return choice;
+}
+
 void MakeLike(Look& look, int like, const std::vector<LikeChoice>& choices)
 {
     const auto normal = look.normal ? look.normal : std::make_shared<const Look>(look);
@@ -57,6 +95,8 @@ void MakeLike(Look& look, int like, const std::vector<LikeChoice>& choices)
     look.picture = choices[size_t(like)].picture;
     look.row = SwapRow(look.thrown, like);
     look.parts.clear();
+    look.drawings = choices[size_t(like)].drawings;
+    look.more = choices[size_t(like)].more;
     look.also = -1;
     look.only_shown = true;
 }
@@ -188,7 +228,8 @@ void Editor::FindPieces()
     if (!pieces_.empty()) return;
     const bool named = std::ranges::any_of(parts_, [](const Part& part) { return *part.name; });
     if (look.IsEffect() || (fighter_ >= kFighters && !named)) add("EVERYTHING", {{1, kColours - 1}});
-    if (parts_.size() > 1)
+    if (!look.drawings.empty()) pieces_.insert(pieces_.end(), look.drawings.begin(), look.drawings.end());
+    else if (parts_.size() > 1)
         for (size_t i = 0; i < parts_.size(); ++i) add(*parts_[i].name ? parts_[i].name : "PART " + std::to_string(i + 1), {parts_[i]});
     if (pieces_.empty()) add("EVERYTHING", {{1, kColours - 1}});
 }
