@@ -11,6 +11,7 @@
 #include "menu/menu_pad.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
+#include "menu/old_stages.h"
 #include "menu/pad_players.h"
 #include "menu/pads.h"
 #include "online/live_intercept.h"
@@ -631,6 +632,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       dlc_round_ = work.round;
       dlc_ = menu::InstalledDlc(user_settings_path_.parent_path());
       music_ = menu::MusicReady();
+      pier_ = menu::HasPier(user_settings_path_.parent_path());
+      pier_on_ = menu::PierOn(user_settings_path_.parent_path());
     }
     ImGui::SeparatorText("DLC");
     if (dlc_.empty()) {
@@ -646,6 +649,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::SameLine();
     if (ImGui::Button("Pick a folder...")) menu::InstallDlcFromPickedFolder();
     ImGui::EndDisabled();
+    if (work.stage) return;  // that's shown further down
     if (work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
     if (work.state == DlcWork::kLooking) ImGui::TextUnformatted("Looking for DLC...");
     if (work.state == DlcWork::kInstalling && work.total) {
@@ -668,6 +672,28 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     }
   }
 
+  // A first test of the older games' stages: menu/old_stages.h
+  void DrawOldStages() {
+    using menu::DlcWork;
+    const DlcWork work = menu::DlcProgress();
+    const bool busy = work.state != DlcWork::kNothing && work.state != DlcWork::kDone;
+    ImGui::SeparatorText("Old stages (test)");
+    ImGui::TextWrapped("Ken's San Francisco pier from 2nd Impact, in place of Urien's jungle.");
+    if (pier_ && ImGui::Checkbox("Use it (after a restart)##pier", &pier_on_)) menu::UsePier(user_settings_path_.parent_path(), pier_on_), pier_changed_ = true;
+    ImGui::BeginDisabled(busy);
+    if (ImGui::Button(pier_ ? "Make it again..." : "Make it from my disc...")) menu::AddPierFromPickedFolder();
+    ImGui::EndDisabled();
+    if (work.stage && work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
+    if (work.stage && work.state == DlcWork::kLooking) ImGui::TextUnformatted("Making it...");
+    const bool done = work.stage && work.state == DlcWork::kDone;
+    if (done && !work.problem.empty()) ImGui::TextWrapped("%s.", work.problem.c_str());
+    if ((done && work.problem.empty()) || pier_changed_) {
+      if (done && work.problem.empty()) ImGui::TextUnformatted("Done. It shows after a restart.");
+      if (ImGui::Button("Restart now##pier") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
+    }
+    if (!pier_) Note("You need your own Street Fighter III: Double Impact disc for the Dreamcast as files. Unzip it first, then pick its folder. The pier has no moving parts yet.");
+  }
+
   // All of it at once. One stage at a time is in the game's own menu, under Content.
   void DrawMusic() {
     if (music_.empty()) return;
@@ -684,12 +710,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
         if (ImGui::Selectable(kSets[set], used == set)) menu::UseMusicForAll(set);
       ImGui::EndCombo();
     }
-    Note("It changes at once. A stage that the set has no song for keeps its own. To listen, or for one stage at a time: Content > Music Packs on the main menu.");
+    Note("It changes at once. A stage that the set has no song for keeps its own. To listen, or for one stage at a time: Content > Music on the main menu.");
   }
 
   void DrawExtrasTab() {
     DrawDlc();
     DrawMusic();
+    DrawOldStages();
     DrawHd();
   }
 
@@ -699,7 +726,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::TextWrapped("Sharp pictures for the menus, character select and the fight screen.");
     ImGui::Spacing();
     const HdProgress progress = menu::HdPicturesProgress();
-    if (progress.state == HdProgress::kDone && hd_state_ != HdProgress::kDone) hd_menus_.reset();
+    if (progress.state != hd_state_) hd_menus_.reset();
     hd_state_ = progress.state;
     DrawHdTick();
     const auto found = hd_menus_->found;
@@ -709,6 +736,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       const float part = progress.total > 0 ? float(progress.done) / float(progress.total) : 0.0f;
       const std::string words = progress.total > 0 ? std::to_string(progress.done) + " of " + std::to_string(progress.total) : "...";
       ImGui::ProgressBar(part, ImVec2(-FLT_MIN, 0), words.c_str());
+      hd_removed_ |= progress.removing;
+      if (progress.removing) return;
       if (ImGui::Button("Stop")) menu::StopHdPictures();
       Note("You can close this menu and play on; the game may be slower meanwhile. If you stop it, the button here goes on from there.");
       return;
@@ -718,6 +747,11 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (ImGui::Button("Restart now##hd") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
       return;
     }
+    if (hd_removed_ && found == menu::HdPictures::kNone && progress.state == HdProgress::kNothing) {
+      ImGui::TextUnformatted("Removed. The game's own pictures show after a restart.");
+      if (ImGui::Button("Restart now##hd") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
+      ImGui::SameLine();
+    }
     if (progress.state == HdProgress::kNoPython) {
       ImGui::TextWrapped("This needs Python, which is free. Install it from python.org with \"Add python.exe to PATH\" ticked, then try again.");
       if (ImGui::Button("Open python.org")) menu::OpenPythonPage();
@@ -726,6 +760,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     if (progress.state == HdProgress::kFailed) ImGui::TextWrapped("%s", progress.text.c_str());
     if (found == menu::HdPictures::kReady && progress.state == HdProgress::kNothing) {
       ImGui::TextDisabled("Ready, and up to date.");
+      DrawHdRemove();
       return;
     }
     if (found == menu::HdPictures::kOld)
@@ -735,6 +770,26 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     if (found == menu::HdPictures::kNone)
       Note("Downloads a free AI tool (45 MB) and makes the pictures from your own game files with your graphics card. It needs about 5 GB, "
            "and can take a while on a slower card.");
+    else DrawHdRemove();
+  }
+
+  // Both ask first, as making them again takes a while.
+  void DrawHdRemove() {
+    if (!hd_asks_) {
+      if (ImGui::Button("Download and make them again...")) hd_asks_ = 1;
+      ImGui::SameLine();
+      if (ImGui::Button("Remove them...")) hd_asks_ = 2;
+      return;
+    }
+    const bool again = hd_asks_ == 1;
+    ImGui::TextWrapped(again ? "This removes your HD pictures, then downloads the AI tool and makes all of them from the start. You need the internet, and it can take a while."
+                             : "This removes your HD pictures and the AI tool from this PC. The game's own pictures show instead. You can download and make them again later.");
+    if (ImGui::Button(again ? "Yes, start again" : "Yes, remove them")) {
+      menu::RemoveHdPictures(again);
+      hd_asks_ = 0;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("No, keep them")) hd_asks_ = 0;
   }
 
   // The same setting as CRT FILTER on the game's own options screen
@@ -1682,6 +1737,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   int to_first_ = -1;
   int open_at_ = -1;                // the page to begin with; -1 = the first
   std::vector<std::string> dlc_;    // the installed ones
+  int hd_asks_ = 0;           // 1: to make the HD pictures again, 2: to remove them
+  bool hd_removed_ = false;   // since the menu opened
+  bool pier_ = false, pier_on_ = false, pier_changed_ = false;  // the San Francisco pier: made, in use, just switched
   std::vector<int> music_;          // the music packs that were there as the game started
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged

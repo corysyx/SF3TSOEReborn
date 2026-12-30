@@ -10,6 +10,8 @@
 #include <rex/logging/macros.h>
 #include <rex/platform.h>
 
+#include "menu/old_stages.h"
+
 #if REX_PLATFORM_WIN32
 #include <windows.h>
 #include <knownfolders.h>
@@ -68,7 +70,7 @@ fs::path Downloads()
 }
 
 // Nothing when the player closed the window without picking one.
-std::optional<fs::path> AskFolder(HWND above)
+std::optional<fs::path> AskFolder(HWND above, const wchar_t* title)
 {
     const OnThisThread windows;
     IFileOpenDialog* dialog = nullptr;
@@ -77,7 +79,7 @@ std::optional<fs::path> AskFolder(HWND above)
     DWORD options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    dialog->SetTitle(L"Pick the folder that your DLC is in");
+    dialog->SetTitle(title);
     IShellItem* item = nullptr;
     if (SUCCEEDED(dialog->Show(above)) && SUCCEEDED(dialog->GetResult(&item))) {
         wchar_t* path = nullptr;
@@ -124,6 +126,23 @@ void Install(const fs::path& folder)
     Tell([&](DlcWork& now) {
         now.state = DlcWork::kDone;
         if (packages.empty()) now.problem = "No DLC for this game was found there. If yours is in a zip file, unzip it first.";
+    });
+}
+
+void MakeStage(const fs::path& folder)
+{
+    fs::path data;
+    Tell([&](DlcWork& now) {
+        now.state = DlcWork::kLooking;
+        now.stage = true;
+        data = TheWork().data;
+    });
+    const std::string problem = AddPier(folder, data);
+    REXLOG_INFO("[stages] San Francisco pier: {}", problem.empty() ? "made" : problem);
+    Tell([&](DlcWork& now) {
+        now.state = DlcWork::kDone;
+        now.problem = problem;
+        if (problem.empty()) ++now.round;
     });
 }
 
@@ -182,11 +201,25 @@ void InstallDlcFromPickedFolder()
 #if REX_PLATFORM_WIN32
     const HWND game = GetForegroundWindow();  // the player has just clicked in it
     Start(DlcWork::kPicking, [game] {
-        if (const auto folder = AskFolder(game)) Install(*folder);
+        if (const auto folder = AskFolder(game, L"Pick the folder that your DLC is in")) Install(*folder);
         else Tell([](DlcWork& now) { now.state = DlcWork::kNothing; });
     });
 #else
     InstallDlcFromDownloads();
+#endif
+}
+
+void AddPierFromPickedFolder()
+{
+#if REX_PLATFORM_WIN32
+    const HWND game = GetForegroundWindow();
+    Start(DlcWork::kPicking, [game] {
+        Tell([](DlcWork& now) { now.stage = true; });
+        if (const auto folder = AskFolder(game, L"Pick the folder with your Double Impact disc (Track 3)")) MakeStage(*folder);
+        else Tell([](DlcWork& now) { now.state = DlcWork::kNothing; });
+    });
+#else
+    Start(DlcWork::kLooking, [] { MakeStage(Downloads()); });
 #endif
 }
 

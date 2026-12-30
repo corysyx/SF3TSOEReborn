@@ -452,3 +452,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   - Shown name: Ultra Street Fighter 3 Third Strike Online (fan project), in `src/name.h`: window, Esc menu, demo, README. File, settings and folders stay
     `sf3tsoereborn`.
   - **Not yet heard or seen in the real game**: each arcade song's loop, its loudness, and whether the character select's arcade song repeats.
+- 2026-12-30 (Track A): **the San Francisco pier as a test stage, and HD pictures can be removed or made again. `kOnlineVersion` stays 27.**
+  - Esc, Extras, Old stages (test): makes Ken's stage of 2nd Impact from the player's own Double Impact disc (`SFNG2/B0C.PK` on track 3) into
+    `data/stages/san-francisco`, in place of Urien's jungle (`Stage/stage13.ppg`, `Colors/bg130.bin`), from the next start on. `src/menu/old_stages.*`, format
+    in [old-stages.md](../old-stages.md). Only pictures and colours change, so matches online aren't touched. Never commit or share what it makes.
+  - With Music Pack 2 and no song chosen for Mexico, that stage gets `DLC_MP_02_NYC_B`, which by its place should be Ken's song; not confirmed by ear.
+  - Extras, HD pictures: "Download and make them again" and "Remove them", both ask first. They take away `mods/hd-menus` and `tools/hd-menus`, nothing else.
+  - **Not yet seen in the real game.** To look at: anything of the jungle that still moves in front of the pier, how fast the bridge slides, the edges.

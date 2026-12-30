@@ -199,6 +199,39 @@ void StartHdPictures()
 #endif
 }
 
+void RemoveHdPictures(bool again)
+{
+    Work& work = TheWork();
+    if (work.running.exchange(true)) return;
+    work.stop = false;
+    Tell({HdProgress::kBusy, 0, 0, "Removing them", true});
+    std::thread([&work, again] {
+        // Only what the script made: nothing of the game's own files is in these two.
+        bool gone = true;
+        for (const auto& folder : {PicturesFolder(), rex::filesystem::GetExecutableFolder() / "tools" / "hd-menus"}) {
+            std::error_code error;
+            std::filesystem::remove_all(folder, error);
+            if (!error) continue;
+            gone = false;
+            REXLOG_WARN("[hd] {} couldn't be removed: {}", folder.string(), error.message());
+        }
+        if (!gone) {
+            Tell({HdProgress::kFailed, 0, 0, "Some of the pictures are in use. Untick them, restart the game and try again."});
+        } else if (!again) {
+            REXLOG_INFO("[hd] the pictures were removed");
+            Tell({});
+        } else {
+#if REX_PLATFORM_WIN32
+            Tell({HdProgress::kBusy, 0, 0, "Starting"});
+            Run();
+#else
+            Tell({HdProgress::kFailed, 0, 0, "Run scripts/hd_menus.py with Python."});
+#endif
+        }
+        work.running = false;
+    }).detach();
+}
+
 void OpenPythonPage()
 {
 #if REX_PLATFORM_WIN32
