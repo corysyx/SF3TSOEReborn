@@ -1,7 +1,7 @@
 @echo off
 rem Plays staged fights by itself, to record them. Only for this start of the game: your own settings, moves and colours stay as they are.
 cd /d "%~dp0"
-title 3rd Strike demo
+title Ultra Street Fighter 3 Third Strike Online ^(fan project^) - demo
 if not exist "%~dp0sf3tsoereborn.exe" (
   echo The game isn't here yet. Run Setup.bat first.
   pause

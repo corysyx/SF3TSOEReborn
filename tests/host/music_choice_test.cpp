@@ -54,51 +54,67 @@ int main(int count, char** words)
         CHECK(mixed[i].name == want);
     }
 
-    // The menu: America, Germany (only in pack 2), Brazil, the character select, the main menu, and everything
-    MusicMenu menu(packs, {});
-    const auto& tiles = menu.Tiles();
-    CHECK(tiles.size() == 6 && tiles[0].name == "AMERICA" && tiles[1].packs == (std::vector<int>{0, 2}) && tiles[3].places.size() == 2 && tiles[5].places.size() == 6);
-    for (const auto& tile : tiles) CHECK(menu.InUse(tile) == 0);
-    CHECK(menu.Press(P::kDown) == Wish::kNothing && menu.At() == 4);
-    menu.Press(P::kLeft), menu.Press(P::kLeft);
-    CHECK(menu.At() == 2 && menu.Press(P::kA) == Wish::kNothing && menu.InList() && menu.Row() == 0 && menu.Playing() == -1);
+    // The menu: everything, then each place, and five sets of which two are there
+    using I = MusicMenu;
+    I menu(packs, {}, MusicChoiceFrom("0=1 2=2"));
+    const auto& entries = menu.Entries();
+    CHECK(entries.size() == 19 && entries[0].name == "EVERYTHING" && entries[0].places.size() == size_t(kMusicPlaces) && entries[1].name == "AMERICA" && entries[17].places.size() == 2);
+    CHECK(menu.InUse(1) == 1 && menu.InUse(3) == 2 && menu.InUse(10) == -1 && menu.InUse(0) == -1);  // by the game's options
+    CHECK(menu.Has(1, 1) && !menu.Has(3, 1) && menu.Has(3, 2) && !menu.Has(1, kArcade) && menu.Has(0, 1));
+    CHECK(menu.Press(P::kUp) == Wish::kNothing && menu.At() == 18 && menu.Press(P::kDown) == Wish::kNothing && menu.At() == 0);
     menu.Press(P::kDown), menu.Press(P::kDown);
-    CHECK(menu.Row() == 2 && menu.Pack() == 2 && menu.Place() == 9);
-    CHECK(menu.Press(P::kX) == Wish::kPlay && menu.Playing() == 2 && menu.Choice() == MusicChoice{} && menu.Press(P::kX) == Wish::kStop && menu.Playing() == -1);
-    CHECK(menu.Press(P::kA) == Wish::kUse && menu.InUse(tiles[2]) == 2 && ToText(menu.Choice()) == "9=2" && menu.InUse(tiles[5]) == -1);
-    CHECK(menu.Press(P::kB) == Wish::kStop && !menu.InList() && menu.Playing() == -1);
-    CHECK(menu.Press(P::kA) == Wish::kNothing && menu.Row() == 2);  // starts at what's in use
-    CHECK(menu.Press(P::kB) == Wish::kNothing);
-    // Everything, with a pack that has nothing for one stage
-    menu.Press(P::kRight), menu.Press(P::kRight), menu.Press(P::kRight), menu.Press(P::kA);
-    CHECK(menu.At() == 5 && menu.Row() == 0);
+    CHECK(menu.At() == 2 && menu.Press(P::kA) == Wish::kNothing && !menu.InSongs());  // Russia: no song at all here
+    for (int i = 0; i < 8; ++i) menu.Press(P::kDown);
+    CHECK(menu.At() == 10 && menu.Press(P::kRight) == Wish::kNothing && menu.InSongs() && menu.Set() == 1 && menu.Playing() == 0 && menu.Place() == 9);
     menu.Press(P::kDown);
-    CHECK(menu.Press(P::kA) == Wish::kUse && ToText(menu.Choice()) == "0=1 9=1 16=1 17=1 18=1" && menu.InUse(tiles[5]) == 1 && menu.InUse(tiles[1]) == 0);
+    CHECK(menu.Set() == 2 && menu.Press(P::kX) == Wish::kPlay && menu.Playing() == 2 && menu.PlayingAt() == 10 && menu.Choice() == MusicChoice{});
+    CHECK(menu.Press(P::kX) == Wish::kStop && menu.Playing() == 0);
+    CHECK(menu.Press(P::kA) == Wish::kUse && menu.InUse(10) == 2 && ToText(menu.Choice()) == "9=2");
     menu.Press(P::kDown);
-    CHECK(menu.Press(P::kA) == Wish::kUse && ToText(menu.Choice()) == "0=2 2=2 9=2 16=2 17=2 18=2" && menu.InUse(tiles[5]) == 2);
+    CHECK(menu.Set() == 1);  // past those without a song
+    CHECK(menu.Press(P::kB) == Wish::kStop && !menu.InSongs() && menu.Playing() == 0);
+    CHECK(menu.Press(P::kA) == Wish::kNothing && menu.Set() == 2 && menu.Press(P::kLeft) == Wish::kNothing);  // starts at what's in use
+    // Everything: a place that the set has nothing for keeps its own
+    for (int i = 0; i < 10; ++i) menu.Press(P::kUp);
+    CHECK(menu.At() == 0 && menu.Press(P::kA) == Wish::kNothing && menu.Set() == 1 && menu.Place() == 18);
+    CHECK(menu.Press(P::kA) == Wish::kUse && ToText(menu.Choice()) == "0=1 9=1 16=1 17=1 18=1" && menu.InUse(0) == 1 && menu.InUse(3) == 2);
+    menu.Press(P::kDown);
+    CHECK(menu.Press(P::kA) == Wish::kUse && ToText(menu.Choice()) == "0=2 2=2 9=2 16=2 17=2 18=2" && menu.InUse(0) == 2);
+    menu.Press(P::kUp);
+    CHECK(menu.Press(P::kA) == Wish::kUse && ToText(menu.Choice()) == "0=1 2=2 9=1 16=1 17=1 18=1" && menu.InUse(3) == 2);
     menu.Press(P::kB);
     CHECK(menu.Press(P::kB) == Wish::kClose);
 
     // A pack that's gone, and none at all
     CHECK(MusicMenu({{1, packs.at(1)}}, MusicChoiceFrom("0=1 2=2 9=2")).Choice() == MusicChoiceFrom("0=1"));
     MusicMenu empty({}, {});
-    CHECK(empty.Tiles().empty() && empty.Press(P::kDown) == Wish::kNothing && empty.Press(P::kB) == Wish::kClose);
+    CHECK(empty.Press(P::kA) == Wish::kNothing && !empty.InSongs() && empty.Press(P::kB) == Wish::kClose);
 
-    // With the player's own files: <data> <the game's files>
+    // With the player's own files: <data> <the game's files>. The arcade's pieces that were left out are written to <data>.
     if (count > 2) {
         const auto own = GameSongs(words[2]);
         MusicPacksSongs real;
         for (const int pack : MusicPacks(words[1]))
             if (auto songs = MusicPack(words[1], pack)) real.emplace(pack, *songs);
-        CHECK(!own.empty() && real.size() == 2);
-        const MusicMenu all(real, {});
-        for (const auto& tile : all.Tiles()) std::printf("%s (%zu) ", tile.name.c_str(), tile.packs.size());
-        std::printf("\n");
-        for (const int pack : {1, 2}) {
+        CHECK(!own.empty());
+        real.emplace(kArranged, ArrangedSongs(own));
+        real.emplace(kOnlineEdition, OnlineEditionSongs(own));
+        auto arcade = ArcadeSongs(words[2], words[1]);
+        CHECK(arcade && arcade->size() == 49);
+        if (arcade) real.emplace(kArcade, *arcade);
+        CHECK(real[kArranged].size() == 50 && real[kOnlineEdition].size() == 47);
+        for (const int set : {int(kArcade), int(kArranged), int(kOnlineEdition)})
+            for (int place = 0; place < 18; ++place) CHECK(HasMusic(real, set, place) == (set != kOnlineEdition || place != 15));  // Gill's stage has none
+        for (const auto& [set, songs] : real) {
             MusicChoice every;
             for (int place = 0; place < kMusicPlaces; ++place)
-                if (HasMusic(real, pack, place)) every.pack[size_t(place)] = uint8_t(pack);
-            CHECK(ChosenSongs(own, real, every) == WithPack(own, real[pack]));
+                if (HasMusic(real, set, place)) every.pack[size_t(place)] = uint8_t(set);
+            const auto all = ChosenSongs(own, real, every);
+            CHECK(all == WithPack(own, songs));
+            std::printf("%s:", SetName(set));
+            for (const Song& song : all)
+                if (song.id < 6 || song.id == 64 || song.id == 67 || (song.id > 111 && song.id < 115)) std::printf(" %u=%s,%u,%u-%u", song.id, song.name.c_str(), song.volume, song.first, song.last);
+            std::printf("\n");
         }
     }
     if (!g_failed) std::printf("ok\n");

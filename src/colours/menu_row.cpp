@@ -103,7 +103,7 @@ Bytes RowCode()
     };
     rows("mmArrXBOX", {"%exitGame", "CONTENT", "MOVE EDIT", "COLOUR & PROJECTILE", "%helpOptions", "%achievements", "%leaderboards", "%multiplayer",
                        "%singlePlayer"});
-    rows("dlArrayXBOX", {"MUSIC PACKS", "MATCH PACKS", "DLC CONTENT"});
+    rows("dlArrayXBOX", {"MUSIC", "MATCH PACKS", "DLC CONTENT"});
     // Without "Join Xbox LIVE Party", which was the last row
     rows("multiplayerArrXBOX", {"%challenges", "%replays", "%tournament", "%playerMatch", "%rankedMatch", "%localMatch"});
 

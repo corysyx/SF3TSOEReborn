@@ -90,6 +90,6 @@ add_host_test(crt_filter_test crt_filter_test.cpp ${REPO_SRC}/video/filter_row.c
 
 # Add-ons, and the game's screens without what a PC has no use for (Track A)
 add_host_test(dlc_files_test dlc_files_test.cpp ${REPO_SRC}/menu/dlc_files.cpp)
-add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/dlc_files.cpp)
+add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(tidy_screens_test tidy_screens_test.cpp ${REPO_SRC}/menu/tidy_screens.cpp ${REPO_SRC}/menu/menu_pages.cpp ${REPO_SRC}/menu/menu_pad.cpp
               ${REPO_SRC}/colours/menu_row.cpp ${REPO_SRC}/lobby/game_font.cpp)

@@ -36,9 +36,9 @@ struct State {
     MusicChoice choice;
     bool changed = false;                   // the game's list has to be brought up to date
     std::optional<Song> preview;            // to be heard, or with `quiet` the menu's own song again
-    int preview_place = 0;                  // the game's own song of this place, when `preview` has no name
     bool quiet = false;
     std::optional<MusicMenu> menu;
+    bool ask_own = false;                   // the menu was opened: what do the game's options say for each place?
     colours::Presses presses;
     bool let_go = false;  // the menu closed; the game waits until the buttons are released
 };
@@ -65,6 +65,7 @@ void Use(State& state, const MusicChoice& choice)
 MusicChoice ForAll(const State& state, int pack)
 {
     MusicChoice choice;
+    if (pack) choice = state.choice;  // a place that it has nothing for keeps its own
     for (int place = 0; pack && place < kMusicPlaces; ++place)
         if (HasMusic(state.packs, pack, place)) choice.pack[size_t(place)] = uint8_t(pack);
     return choice;
@@ -80,7 +81,7 @@ private:
         State& state = TheState();
         const std::lock_guard lock(state.mutex);
         // Behind all windows, so the Esc menu stays on top.
-        if (state.menu) DrawMusicMenu(*ImGui::GetBackgroundDrawList(), io.DisplaySize, *state.menu, lobby::MenuFonts());
+        if (state.menu) DrawMusicMenu(*ImGui::GetBackgroundDrawList(), io.DisplaySize, *state.menu, lobby::MenuFonts(), ImGui::GetTime());
     }
 };
 
@@ -103,6 +104,16 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
             state.packs.emplace(pack, std::move(*songs));
             folders.push_back(std::filesystem::absolute(MusicFolder(data, pack)));
         }
+        if (!state.game.empty()) {
+            state.packs.emplace(kArranged, ArrangedSongs(state.game));
+            state.packs.emplace(kOnlineEdition, OnlineEditionSongs(state.game));
+            if (auto songs = ArcadeSongs(game_files, data)) {
+                state.packs.emplace(kArcade, std::move(*songs));
+                if (std::error_code error; std::filesystem::is_directory(ArcadeFolder(data), error)) folders.push_back(std::filesystem::absolute(ArcadeFolder(data)));
+            } else {
+                REXLOG_WARN("[music] not all songs of the arcade are there; they can't play");
+            }
+        }
     } catch (const std::exception& problem) {
         REXLOG_WARN("[music] {}", problem.what());
     }
@@ -119,7 +130,7 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
     }
     state.changed = true;
     const std::string text = ToText(state.choice);
-    REXLOG_INFO("[music] {} music packs can play; stage=pack: {}", state.packs.size(), text.empty() ? "the game's own songs" : text);
+    REXLOG_INFO("[music] {} sets of songs can play; stage=pack: {}", state.packs.size(), text.empty() ? "the game's own songs" : text);
     return folders;
 }
 
@@ -156,7 +167,7 @@ bool OnMusicMessage(std::string_view name)
     if (name != colours::kMusicPicked) return false;
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    if (!state.menu) state.menu.emplace(state.packs, state.choice);
+    if (!state.menu) state.menu.emplace(state.packs, state.choice), state.ask_own = true;
     return true;
 }
 
@@ -172,12 +183,11 @@ bool TakeMusicPad(const lobby::Pad& pad)
     }
     MusicMenu& menu = *state.menu;
     const auto play = [&] {
-        state.preview = Song{};
-        state.preview_place = menu.Place();
-        const auto pack = state.packs.find(menu.Pack());
-        if (pack == state.packs.end()) return;
-        const auto song = std::ranges::find(pack->second, menu.Place(), &Song::place);
-        if (song != pack->second.end()) state.preview = *song;
+        const auto set = state.packs.find(menu.Set());
+        if (set == state.packs.end()) return;
+        const int place = menu.Place();
+        const auto song = std::ranges::find_if(set->second, [&](const Song& one) { return HasMusic({{set->first, {one}}}, set->first, place); });
+        if (song != set->second.end()) state.preview = *song;
     };
     switch (menu.Press(pressed)) {
     case MusicMenu::Wish::kNothing: break;
@@ -343,6 +353,17 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
         state.changed = false;
         if (Update(ctx, base, ChosenSongs(state.game, state.packs, state.choice))) Play(ctx, base, Word(base, kPlaying + 8), Word(base, kPlaying + 12));
     }
+    if (state.menu && std::exchange(state.ask_own, false)) {
+        MusicChoice own;
+        for (int place = 0; place < kMusicPlaces; ++place) {
+            const auto first = std::ranges::find(state.game, place, &Song::place);
+            if (first == state.game.end()) continue;
+            const uint32_t number = Run(ctx, base, &sub_821E3510, first->id);
+            const auto song = std::ranges::find(state.game, number, &Song::id);
+            if (song != state.game.end()) own.pack[size_t(place)] = uint8_t(IsOnlineEditions(*song) ? kOnlineEdition : kArranged);
+        }
+        state.menu->SetOwn(own);
+    }
     const auto preview = std::exchange(state.preview, std::nullopt);
     const bool quiet = std::exchange(state.quiet, false);
     if (!preview && !quiet) return;
@@ -354,18 +375,10 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
     const uint32_t spare = SongAt(ctx, base, kSpare);
     const auto own = std::ranges::find(state.game, kSpare, &Song::id);
     if (preview && spare && own != state.game.end()) {
-        Song song = *preview;
-        if (song.name.empty()) {  // the game's own of that place, from the set that the player has in the options
-            const auto first = std::ranges::find(state.game, state.preview_place, &Song::place);
-            const uint32_t number = first == state.game.end() ? kSpare : Run(ctx, base, &sub_821E3510, first->id);
-            const auto same = std::ranges::find(state.game, number, &Song::id);
-            if (same == state.game.end()) return;
-            song = *same;
-        }
         if (!g_before) g_before = {Word(base, kPlaying + 8), Word(base, kPlaying + 12)};
-        PutSong(base, spare, song);
+        PutSong(base, spare, *preview);
         Play(ctx, base, kSpare, 0);
-        REXLOG_INFO("[music] to be heard: {}", song.name);
+        REXLOG_INFO("[music] to be heard: {}", preview->name);
     }
     if (quiet && g_before) {
         Play(ctx, base, g_before->first, g_before->second);

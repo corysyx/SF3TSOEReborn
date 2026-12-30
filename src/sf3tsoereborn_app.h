@@ -42,6 +42,7 @@
 #include "menu/dlc_install.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
+#include "name.h"
 #include "menu/pad_players.h"
 #include "settings.h"
 #include "video/crt_filter.h"
@@ -141,8 +142,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit",
                                          sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root()));
 
-    if (sf3tsoereborn::online::SeveralCopies())
-      window()->SetTitle(sf3tsoereborn::online::ThisPlayerName() + " - Street Fighter III 3rd Strike Online");
+    window()->SetTitle((sf3tsoereborn::online::SeveralCopies() ? sf3tsoereborn::online::ThisPlayerName() + " - " : std::string()) + sf3tsoereborn::kProjectName);
 
     sf3tsoereborn::video::WatchWindow(*window(), user_settings_path(), !sf3tsoereborn::online::SeveralCopies());
     window()->SetIcon(sf3tsoereborn::kIconPNG, sf3tsoereborn::kIconPNGSize);

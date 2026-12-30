@@ -4,6 +4,7 @@
 #include <charconv>
 #include <iterator>
 #include <sstream>
+#include <utility>
 
 #include "colours/colour_editor.h"
 
@@ -12,7 +13,7 @@ namespace {
 
 constexpr int kSelect = 16, kSelectToo = 17, kMainMenu = 18;
 
-// In the order of the console game's page. It left out the stages that no pack has a song for, and so do we.
+// In the order of the console game's page
 struct Named {
     int place;
     const char* name;
@@ -42,7 +43,7 @@ MusicChoice MusicChoiceFrom(std::string_view text)
         const auto [middle, bad] = std::from_chars(word.data(), end, place);
         if (bad != std::errc() || middle == end || *middle != '=') continue;
         const auto [last, worse] = std::from_chars(middle + 1, end, pack);
-        if (worse == std::errc() && last == end && place >= 0 && place < kMusicPlaces && pack >= 0 && pack <= 2) choice.pack[size_t(place)] = uint8_t(pack);
+        if (worse == std::errc() && last == end && place >= 0 && place < kMusicPlaces && pack >= 0 && pack <= kSongSets) choice.pack[size_t(place)] = uint8_t(pack);
     }
     return choice;
 }
@@ -64,93 +65,88 @@ std::vector<Song> ChosenSongs(std::vector<Song> game, const MusicPacksSongs& pac
     return game;
 }
 
-MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now) : choice_(now)
+const char* SetName(int set)
 {
-    Tile all{"EVERYTHING", {}, {0}};
-    for (const auto& [place, name] : kNamed) {
-        Tile tile{name, {place}, {0}};
-        if (place == kSelect) tile.places.push_back(kSelectToo);
-        for (const auto& [number, songs] : packs)
-            if (HasMusic(packs, number, place)) tile.packs.push_back(number);
-        if (tile.packs.size() < 2) continue;
-        all.places.insert(all.places.end(), tile.places.begin(), tile.places.end());
-        tiles_.push_back(std::move(tile));
-    }
-    if (tiles_.empty()) return;
-    for (const auto& [number, songs] : packs) all.packs.push_back(number);
-    tiles_.push_back(std::move(all));
-    // One that isn't installed any more plays nowhere.
-    for (int place = 0; place < kMusicPlaces; ++place)
-        if (!HasMusic(packs, choice_.pack[size_t(place)], place)) choice_.pack[size_t(place)] = 0;
+    constexpr const char* kNames[] = {"MIXED", "NEW GENERATION", "2ND IMPACT", "3RD STRIKE ARCADE", "3RD STRIKE ARRANGED", "ONLINE EDITION"};
+    return kNames[set > 0 && set <= kSongSets ? set : 0];
 }
 
-int MusicMenu::InUse(const Tile& tile) const
+MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const MusicChoice& own) : choice_(now), own_(own)
 {
-    // "Everything" is a pack's when all that it has songs for is.
-    for (const int pack : tile.packs) {
-        const bool same = std::ranges::all_of(tile.places, [&](int place) {
-            const int own = choice_.pack[size_t(place)];
-            if (own == pack) return true;
-            if (tile.places.size() <= 2 || own) return false;
-            return std::ranges::none_of(tiles_, [&](const Tile& one) { return one.places.size() <= 2 && one.places[0] == (place == kSelectToo ? kSelect : place) && std::ranges::contains(one.packs, pack); });
-        });
-        if (same) return pack;
+    entries_.push_back({"EVERYTHING", {}});
+    for (const auto& [place, name] : kNamed) {
+        entries_.push_back({name, {place}});
+        if (place == kSelect) entries_.back().places.push_back(kSelectToo);
     }
+    for (int place = 0; place < kMusicPlaces; ++place) {
+        entries_[0].places.push_back(place);
+        for (int set = 1; set <= kSongSets; ++set) has_[size_t(set)][size_t(place)] = HasMusic(packs, set, place);
+        // One that isn't installed any more plays nowhere.
+        if (!has_[choice_.pack[size_t(place)]][size_t(place)]) choice_.pack[size_t(place)] = 0;
+    }
+}
+
+int MusicMenu::InUse(int entry) const
+{
+    // Everything is a set's when all that it has songs for is.
+    const auto& places = entries_[size_t(entry)].places;
+    const auto now = [&](int place) { return int(choice_.pack[size_t(place)] ? choice_.pack[size_t(place)] : own_.pack[size_t(place)]); };
+    for (int set = 1; set <= kSongSets; ++set)
+        if (Has(entry, set) && std::ranges::all_of(places, [&](int place) { return now(place) == set || (entry == 0 && !has_[size_t(set)][size_t(place)]); })) return set;
     return -1;
+}
+
+bool MusicMenu::Has(int entry, int set) const
+{
+    return std::ranges::any_of(entries_[size_t(entry)].places, [&](int place) { return has_[size_t(set)][size_t(place)]; });
 }
 
 int MusicMenu::Place() const
 {
-    const Tile& tile = tiles_[size_t(at_)];
-    return tile.places.size() > 2 ? kMainMenu : tile.places[0];
+    // For everything: the main menu's song, or that of the first stage that the set has one for
+    if (at_ == 0 && has_[size_t(set_)][kMainMenu]) return kMainMenu;
+    const auto& places = entries_[size_t(at_)].places;
+    const auto first = std::ranges::find_if(places, [&](int place) { return has_[size_t(set_)][size_t(place)]; });
+    return first == places.end() ? places[0] : *first;
 }
 
 MusicMenu::Wish MusicMenu::Press(uint32_t buttons)
 {
     using P = colours::Presses;
-    if (tiles_.empty()) return buttons & (P::kA | P::kB | P::kStart) ? Wish::kClose : Wish::kNothing;
-    if (!in_list_) {
-        const int count = int(tiles_.size()), rows = (count + kColumns - 1) / kColumns;
-        int column = at_ % kColumns, row = at_ / kColumns;
+    if (!in_songs_) {
+        const int count = int(entries_.size());
         if (buttons & P::kB) return Wish::kClose;
-        if (buttons & (P::kA | P::kStart)) {
-            in_list_ = true, playing_ = -1;
-            const auto& packs = tiles_[size_t(at_)].packs;
-            const auto used = std::ranges::find(packs, InUse(tiles_[size_t(at_)]));
-            row_ = used == packs.end() ? 0 : int(used - packs.begin());
-            return Wish::kNothing;
-        }
-        if (buttons & P::kRight) at_ = (at_ + 1) % count;
-        else if (buttons & P::kLeft) at_ = (at_ + count - 1) % count;
-        else if (buttons & (P::kUp | P::kDown)) {
-            row = (row + (buttons & P::kDown ? 1 : rows - 1)) % rows;
-            at_ = std::min(row * kColumns + column, count - 1);
+        if (buttons & (P::kA | P::kStart | P::kRight)) {
+            const int used = InUse(at_);
+            set_ = 1;
+            if (used > 0) set_ = used;
+            else
+                while (set_ < kSongSets && !Has(at_, set_)) ++set_;
+            in_songs_ = Has(at_, set_);
+        } else if (buttons & (P::kUp | P::kDown)) {
+            at_ = (at_ + (buttons & P::kDown ? 1 : count - 1)) % count;
         }
         return Wish::kNothing;
     }
-    const Tile& tile = tiles_[size_t(at_)];
-    const int count = int(tile.packs.size());
-    if (buttons & P::kB) {
-        in_list_ = false;
-        return std::exchange(playing_, -1) >= 0 ? Wish::kStop : Wish::kNothing;
+    if (buttons & (P::kB | P::kLeft)) {
+        in_songs_ = false;
+        return std::exchange(playing_, 0) ? Wish::kStop : Wish::kNothing;
     }
     if (buttons & (P::kA | P::kStart)) {
-        for (const int place : tile.places) {
-            // A stage that this pack has nothing for gets the game's own.
-            const bool has = tile.places.size() <= 2 || std::ranges::any_of(tiles_, [&](const Tile& one) {
-                return one.places.size() <= 2 && std::ranges::contains(one.places, place) && std::ranges::contains(one.packs, Pack());
-            });
-            choice_.pack[size_t(place)] = uint8_t(has ? Pack() : 0);
-        }
-        playing_ = row_;
+        // A place that this set has nothing for keeps what it has.
+        for (const int place : entries_[size_t(at_)].places)
+            if (has_[size_t(set_)][size_t(place)]) choice_.pack[size_t(place)] = uint8_t(set_);
+        playing_ = set_, playing_at_ = at_;
         return Wish::kUse;
     }
     if (buttons & P::kX) {
-        const bool stop = playing_ == row_;
-        playing_ = stop ? -1 : row_;
+        const bool stop = playing_ == set_;
+        playing_ = stop ? 0 : set_, playing_at_ = at_;
         return stop ? Wish::kStop : Wish::kPlay;
     }
-    if (buttons & (P::kUp | P::kDown)) row_ = (row_ + (buttons & P::kDown ? 1 : count - 1)) % count;
+    if (buttons & (P::kUp | P::kDown))
+        do set_ = (set_ - 1 + (buttons & P::kDown ? 1 : kSongSets - 1)) % kSongSets + 1;
+        while (!Has(at_, set_));
     return Wish::kNothing;
 }
 

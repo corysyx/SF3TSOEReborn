@@ -31,8 +31,8 @@ volume, first and last repeating piece, number. It picks a song by its number an
 the same kind of list, and its songs are the same kind of files. So the folders of
 both packs go on top of the game's files, like a mod (their names never meet), and the game's list is changed **in memory**.
 
-- Content > Music Packs on the main menu (`src/menu/music_choice.*`, `music_draw.*`, `music_screen.*`), like the page that the console game got with
-  its update: one tile for each place that a pack has songs for, and "Everything". A: use, X: listen. The row in the Flash menu tells the game
+- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_screen.*`): each place, and "Everything", with five
+  sets: the two packs and the three of the game's own files. A: use, X: listen. The row in the Flash menu tells the game
   "MusicPacks" (`src/colours/menu_row.cpp`), and we take that. Extras in the Esc menu has all of a pack at once.
 - The choice is in `data/music-choice.txt` as `place=pack`, such as `0=1 18=2`. Who had the older setting `music_pack` starts with that.
 - `sub_821E2EC0` reads the list into a map at `*0x8334AF30`; `sub_821E3B20` finds a song in it by number: name (0x34 bytes), kind +0x34, place +0x38,

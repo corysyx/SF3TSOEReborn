@@ -382,7 +382,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     const float width = std::min(Px(860.0f), io.DisplaySize.x), height = std::min(Px(860.0f), io.DisplaySize.y * 0.92f);
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (ImGui::Begin("3RD STRIKE###rex_settings", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
+    if (ImGui::Begin("ULTRA STREET FIGHTER 3 THIRD STRIKE ONLINE (FAN PROJECT)###rex_settings", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
       DrawTop();
       const float below = ImGui::GetFrameHeightWithSpacing() + Px(14.0f);
       if (ImGui::BeginTabBar("##tabs")) {
@@ -676,12 +676,15 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     ImGui::TextUnformatted("All songs");
     ImGui::SameLine(Px(kLabelWidth));
     const int used = menu::MusicForAll();
-    if (ImGui::RadioButton("The game's own", used == 0)) menu::UseMusicForAll(0);
-    for (const int pack : music_) {
-      ImGui::SameLine();
-      if (ImGui::RadioButton(("Pack " + std::to_string(pack)).c_str(), used == pack)) menu::UseMusicForAll(pack);
+    constexpr const char* kSets[] = {"As in the game's options", "New Generation", "2nd Impact", "3rd Strike arcade", "3rd Strike arranged", "Online Edition"};
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##music", used < 0 ? "Mixed" : kSets[used])) {
+      if (ImGui::Selectable(kSets[0], used == 0)) menu::UseMusicForAll(0);
+      for (const int set : music_)
+        if (ImGui::Selectable(kSets[set], used == set)) menu::UseMusicForAll(set);
+      ImGui::EndCombo();
     }
-    Note("It changes at once. A stage that the pack has no song for keeps its own. For one stage at a time: Content > Music Packs on the main menu.");
+    Note("It changes at once. A stage that the set has no song for keeps its own. To listen, or for one stage at a time: Content > Music Packs on the main menu.");
   }
 
   void DrawExtrasTab() {

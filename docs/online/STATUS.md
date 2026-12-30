@@ -443,3 +443,12 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   put together), so in the menus a chosen song never started and X (listen) did nothing. Checked by running the game's own `sub_821E0258` in an
   emulator: it writes there. The log now says `[music] to be heard: ...`. **Not yet heard in the real game.** `kOnlineVersion` stays 27.
   Also found: the arcade songs (`Sound/BGM/o*.xma`) are among the game's files, but its list has none of them. The pieces' numbers are hexadecimal. The packs are called NEW GENERATION (1) and 2ND IMPACT (2) in the menu.
+- 2026-12-30 (Track A): **new music menu, and the new name. `kOnlineVersion` stays 27.**
+  - Content > Music (was Music Packs): places on the left, five sets on the right: New Generation and 2nd Impact (the music packs), 3rd Strike as in the
+    arcade, arranged, and the Online Edition's own (`src/menu/game_sets.*`, `music_choice.*`, `music_draw.*`). A: use, X: listen. Extras in the Esc menu
+    has the same five for everything. `data/music-choice.txt` stays as it was, with 3, 4 and 5 as well.
+  - The arcade's songs (`Sound/BGM/o*.xma`) are in the game's files but not in its list. The pieces that repeat were measured by comparing them with the long
+    file of the same song. Three songs have an empty piece; they're copied without it to `data/music/arcade`, once, on each PC.
+  - Shown name: Ultra Street Fighter 3 Third Strike Online (fan project), in `src/name.h`: window, Esc menu, demo, README. File, settings and folders stay
+    `sf3tsoereborn`.
+  - **Not yet heard or seen in the real game**: each arcade song's loop, its loudness, and whether the character select's arcade song repeats.

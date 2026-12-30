@@ -1,4 +1,7 @@
-# SF3TSOEReborn
+# Ultra Street Fighter 3 Third Strike Online
+
+**A fan project.** Not made, approved or supported by Capcom. Street Fighter is a trademark of Capcom.
+Made by CorySyx and Hearty from [SF3TSOEReborn](https://github.com/updeshxp/SF3TSOEReborn); the program's file is still called `sf3tsoereborn`.
 
 Static recompilation of **Street Fighter III: 3rd Strike Online Edition** (Xbox Live Arcade) for Windows
 and Linux, built on the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).

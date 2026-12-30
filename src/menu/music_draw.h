@@ -11,6 +11,6 @@ struct Fonts;
 namespace sf3tsoereborn::menu {
 
 class MusicMenu;
-void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu, const lobby::Fonts& fonts);
+void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu, const lobby::Fonts& fonts, double seconds);
 
 }  // namespace sf3tsoereborn::menu

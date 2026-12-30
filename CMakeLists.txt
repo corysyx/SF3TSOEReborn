@@ -112,6 +112,7 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/hd_progress.cpp
     src/menu/menu_pad.cpp
     src/menu/menu_pages.cpp
+    src/menu/game_sets.cpp
     src/menu/music_choice.cpp
     src/menu/music_draw.cpp
     src/menu/music_screen.cpp
