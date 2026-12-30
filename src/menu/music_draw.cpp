@@ -14,10 +14,10 @@ using namespace lobby;
 
 constexpr ImU32 kGreen = IM_COL32(70, 170, 60, 255), kBlue = IM_COL32(60, 110, 210, 255), kBlack = IM_COL32(0, 0, 0, 255);
 
-const char* NameOf(int pack) { return pack == 0 ? "THE GAME'S OWN" : pack == 1 ? "MUSIC PACK 1" : pack == 2 ? "MUSIC PACK 2" : "MIXED"; }
+const char* NameOf(int pack) { return pack == 0 ? "THE GAME'S OWN" : pack == 1 ? "NEW GENERATION" : pack == 2 ? "2ND IMPACT" : "MIXED"; }
 const char* About(int pack)
 {
-    return pack == 1 ? "Songs from Street Fighter III: New Generation." : pack == 2 ? "Songs from Street Fighter III: 2nd Impact." : "The song that you picked in the game's own options.";
+    return pack == 1 ? "Music Pack 1: songs from the first Street Fighter III." : pack == 2 ? "Music Pack 2: songs from the second Street Fighter III." : "The song that you picked in the game's own options.";
 }
 
 void Panel(Canvas& canvas, float x, float y, float right, float bottom, bool lit)

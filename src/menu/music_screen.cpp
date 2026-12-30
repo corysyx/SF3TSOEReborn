@@ -222,7 +222,7 @@ namespace {
 using sf3tsoereborn::menu::Song;
 
 constexpr uint32_t kList = 0x8334AF30;    // where the list is
-constexpr uint32_t kPlaying = 0x82F08AC0;  // what plays: sound*, piece, number, by the player's set
+constexpr uint32_t kPlaying = 0x82EF8AC0;  // what plays: sound*, piece, number, by the player's set (sub_821E0258 writes it)
 constexpr uint32_t kLoudness = 0x8350EBD8;
 constexpr uint32_t kNameSize = 0x34, kKind = 0x34, kVolume = 0x3C, kFirst = 0x40, kLast = 0x44, kNumber = 0x48;  // of a song
 constexpr uint32_t kSpare = 63;  // a song that no stage and no menu has: "64_Remix". It lends its place to one that's tried
@@ -347,6 +347,7 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
     const bool quiet = std::exchange(state.quiet, false);
     if (!preview && !quiet) return;
     if (!InMenus(base)) {
+        if (preview) REXLOG_INFO("[music] nothing of a menu's own plays (sound {:08X}); can't let a song be heard", Word(base, kPlaying));
         g_before.reset();
         return;
     }
@@ -364,6 +365,7 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
         if (!g_before) g_before = {Word(base, kPlaying + 8), Word(base, kPlaying + 12)};
         PutSong(base, spare, song);
         Play(ctx, base, kSpare, 0);
+        REXLOG_INFO("[music] to be heard: {}", song.name);
     }
     if (quiet && g_before) {
         Play(ctx, base, g_before->first, g_before->second);

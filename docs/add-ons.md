@@ -38,7 +38,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 - `sub_821E2EC0` reads the list into a map at `*0x8334AF30`; `sub_821E3B20` finds a song in it by number: name (0x34 bytes), kind +0x34, place +0x38,
   volume +0x3C, first +0x40, last +0x44, number +0x48. Our hook writes the chosen songs over name, kind, volume and pieces, in both of the
   game's sets (the arcade one, and the one made for the Online Edition). When a name in memory isn't the one in the file, nothing is written.
-- A song in pieces goes on to the new one with its next piece. In the menus it starts at once: `0x82F08AC0` says what plays, and `sub_821E0258` starts
+- A song in pieces goes on to the new one with its next piece. In the menus it starts at once: `0x82EF8AC0` says what plays, and `sub_821E0258` starts
   another in its place. Listening borrows song 63, which nothing uses.
 
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be

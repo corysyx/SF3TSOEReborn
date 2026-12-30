@@ -439,3 +439,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-30 (Track A): **Move Edit: punch or kick, and a question before a clash; Akuma's two air Hadokens always apart**, asked for by corysyx. Every special move and a fighter's own Super Arts can be done with the
   other kind of button; moves that are held or pressed fast follow it. The menu asks NO / YES before a change takes another move off or hides a Super Art; Swap is gone. The second air Hadoken no longer flies on top of
   the first ([new-moves.md](../new-moves.md)). **Both PCs need this version: `kOnlineVersion` is 27.** Versions that were saved before still load. Checked in the emulator, not in the real game yet.
+- 2026-12-30 (Track A): **Music Packs menu: fix.** What plays now is at `0x82EF8AC0`; we looked at `0x82F08AC0` (a carry forgotten when the address was
+  put together), so in the menus a chosen song never started and X (listen) did nothing. Checked by running the game's own `sub_821E0258` in an
+  emulator: it writes there. The log now says `[music] to be heard: ...`. **Not yet heard in the real game.** `kOnlineVersion` stays 27.
+  Also found: the arcade songs (`Sound/BGM/o*.xma`) are among the game's files, but its list has none of them. The pieces' numbers are hexadecimal. The packs are called NEW GENERATION (1) and 2ND IMPACT (2) in the menu.
