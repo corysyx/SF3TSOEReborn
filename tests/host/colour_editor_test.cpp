@@ -9,6 +9,7 @@
 #include "colours/gis.h"
 #include "colours/life_bars.h"
 #include "colours/menu_row.h"
+#include "colours/part_names.h"
 #include "colours/tints.h"
 
 using namespace sf3tsoereborn::colours;
@@ -116,27 +117,33 @@ static void Looks()
     CHECK(e.Button() == 2);
     press(P::kUp), press(P::kUp), press(P::kLeft), press(P::kLeft), press(P::kLeft);
     CHECK(e.Button() == 20);
-    // The sliders, below the chart: down from its last row, or from ORIGINAL
-    press(P::kA), press(P::kA), press(P::kDown);
-    CHECK(e.On() == Editor::Screen::kPieces && e.OnAdjust() == 1);
-    press(P::kLeft), press(P::kLeft), press(P::kDown), press(P::kRight);
+    // The second step: a button for each slider, and the same one back to the chart
+    press(P::kA), press(P::kA), press(P::kA);
+    CHECK(e.On() == Editor::Screen::kColour && e.OnAdjust() == 0);
+    press(P::kLB);
+    CHECK(e.OnAdjust() == 1);
+    press(P::kLeft), press(P::kLeft), press(P::kUp), press(P::kDown), press(P::kRB), press(P::kRight);
     CHECK(e.OnAdjust() == 2 && e.PieceAdjust() == (Adjust{-2, 1}) && e.Unsaved() && e.PieceTones() == (Editor::Tones{-1, -1}));
-    press(P::kDown);
+    press(P::kRT);
+    CHECK(e.OnAdjust() == 2 && !e.OnShadow());
+    press(P::kRB);
+    CHECK(e.OnAdjust() == 0);
+    press(P::kLB), press(P::kLB);
     CHECK(e.OnAdjust() == 0);
     press(P::kRight);
     CHECK(e.PieceTones().light >= 0 && e.PieceAdjust() == (Adjust{-2, 1}));  // another colour, just as dark
-    press(P::kUp);
-    CHECK(e.OnAdjust() == 2);  // up from the first row, the other way round
     const Palette made = e.Own();
-    CHECK(press(P::kA) == Editor::Wish::kSave && e.AllChanges().contains(RowOfLook(20)) && !e.AllChanges().contains(6));
+    CHECK(press(P::kStart) == Editor::Wish::kNothing && e.On() == Editor::Screen::kPieces && e.Own() == made);
+    CHECK(press(P::kStart) == Editor::Wish::kSave && e.AllChanges().contains(RowOfLook(20)) && !e.AllChanges().contains(6));
     e.Saved(true);
-    press(P::kA);
+    CHECK(e.On() == Editor::Screen::kPick);
+    press(P::kA), press(P::kA);
     CHECK(e.Own() == made && e.PieceTones().light >= 0);  // what was made is there again, and so is how
     press(P::kX);
-    CHECK(e.Own() == e.Original() && e.PieceAdjust() == Adjust{});
+    CHECK(e.Own() == e.Original() && e.PieceAdjust() == Adjust{} && e.On() == Editor::Screen::kColour);
+    press(P::kA);
     // A pack's whole look on an original button is that look, also when nothing of it was changed.
     press(P::kB), press(P::kDown), press(P::kA);
-    if (e.On() == Editor::Screen::kPieces) press(P::kB);
     Editor c(3);
     c.Loaded(files);
     for (const uint32_t b : {P::kA, P::kDown, P::kBack, P::kDown, P::kRight}) c.Press(b, b);
@@ -158,11 +165,127 @@ static void Looks()
     CHECK(gill.Button() == 1);
 }
 
+// The two steps: what every button does in each.
+static void Steps()
+{
+    using Screen = Editor::Screen;
+    using Wish = Editor::Wish;
+    const auto fresh = [] {
+        Editor e(2);
+        e.Loaded(Files());
+        for (int i = 0; i < 3; ++i) e.Press(P::kA, 0);
+        return e;
+    };
+    Editor e = fresh();
+    const auto press = [&](uint32_t b) { return e.Press(b, b); };
+    const Palette plain = e.Own();
+    // Parts are in two columns: every direction, and around the edges
+    CHECK(e.On() == Screen::kPieces && e.Pieces().size() == 8 && e.PieceAt() == 0);
+    press(P::kRight), CHECK(e.PieceAt() == 1);
+    press(P::kDown), CHECK(e.PieceAt() == 3);
+    press(P::kLeft), CHECK(e.PieceAt() == 2);
+    press(P::kUp), press(P::kUp), CHECK(e.PieceAt() == 6);
+    press(P::kDown), CHECK(e.PieceAt() == 0);
+    for (const uint32_t b : {P::kLB, P::kRB, P::kLT, P::kRT, P::kBack}) CHECK(press(b) == Wish::kNothing && e.On() == Screen::kPieces && e.PieceAt() == 0 && e.Own() == plain);
+    // Nothing changed: Start and B only go, and All Original has nothing to ask
+    press(P::kX), CHECK(e.On() == Screen::kPieces && !e.Notice().empty());
+    CHECK(press(P::kStart) == Wish::kNothing && e.On() == Screen::kPick);
+    press(P::kA), press(P::kB), CHECK(e.On() == Screen::kPick);
+    // B takes back only this part, from anywhere in its step
+    press(P::kA), press(P::kRight), press(P::kA), press(P::kRight), press(P::kA);
+    const Palette top = e.Own();
+    CHECK(top != plain && e.On() == Screen::kPieces && e.PieceAt() == 1);
+    for (const uint32_t slider : {uint32_t(0), uint32_t(P::kLB), uint32_t(P::kRB)}) {
+        press(P::kDown), press(P::kA), press(P::kRight), press(slider), press(P::kRight), press(P::kRight);
+        CHECK(e.Own() != top && e.PieceAt() == 3 && e.Before() == top);
+        press(P::kB);
+        CHECK(e.On() == Screen::kPieces && e.Own() == top && e.PieceAt() == 3);
+        press(P::kUp);
+    }
+    // Which parts were changed. The whole suit is, once both of its parts are.
+    const auto place = [&](const char* name) { return int(std::ranges::find(e.Pieces(), std::string(name), &Piece::name) - e.Pieces().begin()); };
+    CHECK(e.Differs(place("TOP"), plain) && !e.Differs(place("TROUSERS"), plain) && !e.Differs(place("WHOLE SUIT"), plain) && e.NotSaved() == (std::vector<std::string>{"TOP"}));
+    press(P::kLeft), press(P::kDown), press(P::kA), press(P::kRight), press(P::kStart);
+    CHECK(e.Differs(place("WHOLE SUIT"), plain) && e.NotSaved() == (std::vector<std::string>{"WHOLE SUIT"}));
+    // Up and down stop at the edges of the chart, left and right go around; nothing there changes the part or the slider
+    press(P::kA);
+    for (int i = 0; i < 40; ++i) press(P::kDown);
+    CHECK(e.ChartRow() == kTintRows - 1 && e.OnAdjust() == 0 && e.PieceAt() == 2);
+    for (int i = 0; i < 40; ++i) press(P::kUp);
+    CHECK(e.ChartRow() == 0);
+    for (int i = 0; i <= kTintColumns; ++i) press(P::kRight);
+    CHECK(e.ChartRow() == 0 && e.ChartColumn() == 1);
+    for (const uint32_t b : {P::kY, P::kLT, P::kBack}) press(b), CHECK(e.On() == Screen::kColour);
+    press(P::kLB);
+    for (int i = 0; i < 30; ++i) press(P::kRight);
+    CHECK(e.PieceAdjust().brightness == kMostAdjust);
+    for (int i = 0; i < 50; ++i) press(P::kLeft);
+    CHECK(e.PieceAdjust() == (Adjust{-kMostAdjust, 0}));
+    press(P::kX);  // only this part, and both sliders
+    CHECK(e.PieceAdjust() == Adjust{} && !e.Differs(2, plain) && e.Differs(1, plain));
+    press(P::kA);
+    // Leaving asks, and so does putting all of them back
+    press(P::kB), CHECK(e.On() == Screen::kLeave);
+    press(P::kB), CHECK(e.On() == Screen::kPieces && e.Unsaved());
+    press(P::kX), CHECK(e.On() == Screen::kReset);
+    press(P::kA), CHECK(e.On() == Screen::kPieces && e.Unsaved());  // the first answer keeps them
+    press(P::kX), press(P::kB), CHECK(e.On() == Screen::kPieces && e.Unsaved());
+    press(P::kX), press(P::kDown), press(P::kA), CHECK(e.On() == Screen::kPieces && e.Own() == plain && !e.Unsaved());
+    // Out without saving
+    press(P::kA), press(P::kRight), press(P::kA), press(P::kB), press(P::kDown);
+    CHECK(press(P::kA) == Wish::kNothing && e.On() == Screen::kPick && e.Own() == plain);
+    // When it can't be saved, nothing is lost
+    press(P::kA), press(P::kA), press(P::kRight), press(P::kA);
+    CHECK(press(P::kStart) == Wish::kSave);
+    e.Saved(false);
+    CHECK(e.On() == Screen::kPieces && e.Unsaved());
+
+    // Any buttons in any order: always on a real part and a real colour
+    e = fresh();
+    uint32_t seed = 7;
+    for (int i = 0; i < 200000; ++i) {
+        seed = seed * 1103515245 + 12345;
+        const Wish wish = press(1u << (seed >> 16) % 14);
+        if (wish == Wish::kLoad) e.Loaded(Files());
+        if (wish == Wish::kClose) e = fresh();
+        if (wish == Wish::kSave || wish == Wish::kSaveLook) e.Saved(seed & 1 << 30);
+        if (e.On() != Screen::kPieces && e.On() != Screen::kColour && e.On() != Screen::kReset && e.On() != Screen::kLeave) continue;
+        CHECK(e.PieceAt() >= 0 && (e.Pieces().empty() || e.PieceAt() < int(e.Pieces().size())) && e.ChartRow() >= 0 && e.ChartRow() < kTintRows && e.ChartColumn() >= 0 && e.ChartColumn() <= kTintColumns);
+    }
+}
+
+// Every fighter's parts have names of their own, and no colour is in two of them unless one part holds the other.
+static void Names()
+{
+    for (int fighter = kFirstFighter; fighter < kFighters; ++fighter) {
+        const auto parts = NamedParts(fighter);
+        CHECK(!parts.empty() || fighter == 0 || fighter == 2 || fighter == 11 || fighter == 12 || fighter == 14);
+        Editor e(fighter);
+        e.Loaded(Files());
+        for (int i = 0; i < 3; ++i) e.Press(P::kA, 0);
+        std::set<std::string> names;
+        for (const Piece& piece : e.Pieces()) {
+            CHECK(names.insert(piece.name).second && !piece.colours.empty() && piece.name.size() <= 20);
+            CHECK(fighter == 0 || !piece.name.starts_with("PART "));
+            const std::set<int> own(piece.colours.begin(), piece.colours.end());
+            CHECK(own.size() == piece.colours.size() && *own.begin() >= 1 && *own.rbegin() < kColours);
+            for (const Piece& other : e.Pieces()) {
+                const std::set<int> theirs(other.colours.begin(), other.colours.end());
+                std::vector<int> both;
+                std::ranges::set_intersection(own, theirs, std::back_inserter(both));
+                CHECK(both.empty() || both.size() == own.size() || both.size() == theirs.size());
+            }
+        }
+    }
+}
+
 int main()
 {
     Chart();
     Sliders();
     Looks();
+    Steps();
+    Names();
     const auto parts = FindParts(Files().looks[0].original);
     CHECK(parts.size() == 4 && parts[0].first == 1 && parts[0].last == 15 && parts[3].last == 63);
     for (int fighter : {2, 11, 12, 14}) {  // by hand: all boxes, each once
@@ -187,6 +310,7 @@ int main()
     press(P::kA);
     CHECK(e.On() == Editor::Screen::kPieces && e.Pieces().size() == 8 && e.Pieces()[0].name == "WHOLE SUIT");
     CHECK(std::ranges::count(e.Pieces()[3].colours, kBelt) == 0 && e.Pieces()[4].colours[0] == kBlack && e.Pieces()[5].colours[0] == kBelt);
+    press(P::kA);
     CHECK(press(P::kRT) == Editor::Wish::kNothing && !e.OnShadow());  // no shadows without a colour
     press(P::kRight);
     CHECK(e.PieceTones() == (Editor::Tones{TintAt(kBrightRow, 0), TintAt(kBrightRow, 0)}) && e.Own()[2].red > e.Own()[2].green && e.Own()[20].red > e.Own()[20].green && e.Own()[34] == e.Original()[34]);
@@ -194,14 +318,13 @@ int main()
     press(P::kRT);
     for (int i = 0; i < 16; ++i) press(P::kRight);
     CHECK(e.OnShadow() && e.PieceTones() == (Editor::Tones{TintAt(kBrightRow, 0), TintAt(kBrightRow, 16)}) && e.Own()[15].blue > e.Own()[15].red && e.Own()[2].red > e.Own()[2].blue);
-    press(P::kRB), press(P::kLB);  // back on it, both tones are found again
+    press(P::kA), press(P::kA);  // back on it, both tones are found again
     CHECK(e.PieceTones() == (Editor::Tones{TintAt(kBrightRow, 0), TintAt(kBrightRow, 16)}) && !e.OnShadow() && e.ChartColumn() == 1);
     press(P::kLeft);
     CHECK(e.PieceTones() == (Editor::Tones{-1, -1}) && !e.Unsaved());
     // His hair and his belt share their black in the game. Coloured hair leaves the belt black.
-    for (int i = 0; i < 4; ++i) press(P::kRB);
-    press(P::kRight);
-    CHECK(press(P::kA) == Editor::Wish::kSave && e.AllChanges().at(0).contains(kBlack) && e.AllChanges().at(0).at(kBelt) == e.Original()[kBelt]);
+    press(P::kA), press(P::kDown), press(P::kDown), press(P::kA), press(P::kRight), press(P::kA);
+    CHECK(press(P::kStart) == Editor::Wish::kSave && e.AllChanges().at(0).contains(kBlack) && e.AllChanges().at(0).at(kBelt) == e.Original()[kBelt]);
     e.Saved(true);
     CHECK(e.On() == Editor::Screen::kPick && e.OnList() && e.HasOwn());
     // Copied to another button, and put back
@@ -210,9 +333,9 @@ int main()
     press(P::kRight), press(P::kRight);
     CHECK(press(P::kStart) == Editor::Wish::kSaveLook && e.AllChanges().at(2) == e.AllChanges().at(0));
     press(P::kLeft), press(P::kLeft), press(P::kA);
-    press(P::kA), press(P::kX);
+    press(P::kA), press(P::kX), press(P::kDown), press(P::kA);
     CHECK(!e.HasOwn() || e.Own() == e.Original());
-    press(P::kA);
+    press(P::kStart);
     e.Saved(true);
     CHECK(!e.AllChanges().contains(0));
     // A ready-made suit leaves his skin alone.

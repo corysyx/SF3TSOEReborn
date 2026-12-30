@@ -135,6 +135,8 @@ const Bytes& Pictures(const std::filesystem::path& game_files, int fighter)
     return file->second;
 }
 
+// Which row a spark is drawn with is in the game's list of them (0x820F2D00, docs/colours.md): the hits and the flash are in the colours of the
+// player who hits, the blocks and the rings in the shared ones. The pictures here together have all the colours of what they stand for.
 FighterFiles LoadHitSparks(const std::filesystem::path& game_files)
 {
     using enum PictureFile;
@@ -149,12 +151,15 @@ FighterFiles LoadHitSparks(const std::filesystem::path& game_files)
     for (int player = 0; player < 2; ++player) {
         const std::string whose = player ? "PLAYER 2  " : "PLAYER 1  ";
         const Palette& colours = built_in[size_t(player)];
-        add(player, whose + "HITS", colours, {{kSparks, 1245}, {kSparks, 1166}});
+        add(player, whose + "HITS", colours, {{kSparks, 1245}, {kSparks, 1075}});
         add(player, whose + "FLASH", colours, {{kSparks, 1275}, {kSparks, 1257}});
-        add(player, whose + "RINGS", colours, {{kSparks, 1267}, {kSparks, 1265}});
+        add(player, whose + "ROUND FLASH", colours, {{kSparks, 19}, {kSparks, 22}, {kSparks, 24}});
         add(player, whose + "IBUKI'S KUNAI", colours, {{kOwn, 1329}, {kOwn, 1601}, {kOwn, 790}});
     }
-    add(kFirstShared, "BLOCKS", Row(ReadFile(game_files / "Colors" / "default.bin"), 0), {{kSparks, 530}, {kSparks, 502}});
+    const Palette shared = Row(ReadFile(game_files / "Colors" / "default.bin"), 0);
+    add(kFirstShared, "BLOCKS", shared, {{kSparks, 533}, {kSparks, 502}});
+    add(kFirstShared, "RINGS", shared, {{kSparks, 1267}, {kSparks, 1265}});
+    add(kFirstShared, "BIG BURST", shared, {{kSparks, 304}});
     files.changes = LoadChanges(kHitSparks);
     return files;
 }

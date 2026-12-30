@@ -1,7 +1,10 @@
 #include "menu/button_icons.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -9,6 +12,24 @@ namespace sf3tsoereborn::menu {
 namespace {
 
 std::atomic<bool> g_playstation = false;
+std::atomic<bool> g_keys_shown = false;
+
+struct Key {
+    std::string_view button;
+    std::string name;
+};
+std::mutex g_keys_lock;
+// As in the game's own settings to begin with (settings.cpp)
+std::array<Key, 10> g_keys = {{{"A", "J"}, {"B", "K"}, {"X", "U"}, {"Y", "I"}, {"LT", "Y"}, {"RT", "L"}, {"LB", "H"}, {"RB", "O"},
+                               {"START", "ENTER"}, {"BACK", "TAB"}}};
+
+std::string Capitals(std::string_view text)
+{
+    std::string out(text);
+    for (char& c : out)
+        if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+    return out;
+}
 
 // Where a menu compares `_global.platform` with "xbox" or "ps3" to pick a picture. Found with a decompiler (JPEXS).
 struct Menu {
@@ -55,6 +76,34 @@ const char* ButtonName(const char* xbox)
         if (name == xbox) return theirs;
     return xbox;
 }
+
+void ShowKeys(bool on) { g_keys_shown = on; }
+bool KeysShown() { return g_keys_shown; }
+
+void SetKeyName(std::string_view xbox, std::string key)
+{
+    // Short, as on the keys themselves
+    static constexpr std::pair<std::string_view, std::string_view> kShort[] = {
+        {"RETURN", "ENTER"}, {"NUMPADENTER", "ENTER"}, {"ESCAPE", "ESC"}, {"CONTROL", "CTRL"}, {"BACKTICK", "`"}, {"MINUS", "-"},
+        {"PLUS", "+"}, {"COMMA", ","}, {"PERIOD", "."}, {"SEMICOLON", ";"}, {"SLASH", "/"}, {"BACKSLASH", "\\"}, {"LBRACKET", "["},
+        {"RBRACKET", "]"}, {"QUOTE", "'"}, {"", "NONE"},
+    };
+    key = Capitals(key.substr(0, key.find(',')));
+    if (const auto found = std::ranges::find(kShort, key, [](const auto& each) { return each.first; }); found != std::end(kShort))
+        key = found->second;
+    const std::lock_guard lock(g_keys_lock);
+    const auto found = std::ranges::find(g_keys, Capitals(xbox), &Key::button);
+    if (found != g_keys.end()) found->name = std::move(key);
+}
+
+std::string KeyName(std::string_view xbox)
+{
+    const std::lock_guard lock(g_keys_lock);
+    const auto found = std::ranges::find(g_keys, Capitals(xbox), &Key::button);
+    return found != g_keys.end() ? found->name : std::string(xbox);
+}
+
+std::string PromptName(const char* xbox) { return KeysShown() ? KeyName(xbox) : ButtonName(xbox); }
 
 bool PickPlayStationIcons(std::string_view name, std::vector<uint8_t>& flash)
 {

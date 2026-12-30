@@ -35,10 +35,12 @@
 #include "colours/colour_screen.h"
 #include "moves/move_screen.h"
 #include "lobby/lobby_rules.h"
+#include "menu/button_icons.h"
 #include "menu/menu_pad.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
 #include "menu/pad_players.h"
+#include "settings.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -230,6 +232,26 @@ void SignalIfDue(uint32_t handle) {
   }
 }
 
+// What player 1 used last, so that our menus show that one's buttons. Only a new press counts: a trigger that hangs is no use of it.
+void SeeWhatIsUsed(const menu::PadState& pad, const menu::PadState& keys) {
+  static std::atomic<uint32_t> pad_held = 0, keys_held = 0;
+  const auto held = [](const menu::PadState& now, int trigger, int stick) {
+    uint32_t all = now.buttons;
+    int bit = 16;
+    for (const int value : {int(now.left_trigger), int(now.right_trigger)}) all |= uint32_t(value > trigger) << bit++;
+    for (const int value : {now.left_x, now.left_y, now.right_x, now.right_y}) all |= uint32_t(value > stick || value < -stick) << bit++;
+    return all;
+  };
+  const uint32_t on_pad = held(pad, 100, 16000), on_keys = held(keys, 0, 0);
+  const bool new_pad = on_pad & ~pad_held.exchange(on_pad), new_key = on_keys & ~keys_held.exchange(on_keys);
+  if (new_key && !menu::KeysShown()) {
+    ReadKeyNames();
+    menu::ShowKeys(true);
+  } else if (new_pad && !new_key && menu::KeysShown()) {
+    menu::ShowKeys(false);
+  }
+}
+
 }  // namespace
 
 bool Enabled() { return REXCVAR_GET(online_enabled); }
@@ -365,6 +387,8 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
     if (again.r3.u32 == 0) keys = read(), count(), ctx.r3.u64 = 0;
   }
   if (ctx.r3.u32 != 0) return;
+
+  if (player == 0) online::SeeWhatIsUsed(raw, keys);
 
   // The Esc menu first: while it's open, what's pressed is for it and not for a menu under it. It goes by the buttons as they are, so
   // a mix-up can always be put right there.

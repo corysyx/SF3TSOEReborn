@@ -72,7 +72,7 @@ void Draw(ImDrawList& list, const ImVec2& window, const View& view, const Fonts&
     constexpr float kLine = 524;  // between the last players and the lobby's rules
     float x = 172;
     if (view.hint) {
-        const std::string text = view.can_open ? "DIP SWITCHES" : "DIP SWITCHES (press A first, so you're not ready)";
+        const std::string text = view.can_open ? "DIP SWITCHES" : "DIP SWITCHES (press " + menu::PromptName("A") + " first, so you're not ready)";
         x = canvas.Button(x, kLine, "RT", view.can_open ? kGrey : IM_COL32(90, 90, 90, 255), text, view.can_open ? kText : kDim);
     }
     if (!view.add_friend.empty()) canvas.Button(x, kLine, "LT", kGrey, view.add_friend);

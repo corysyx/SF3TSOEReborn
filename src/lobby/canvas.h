@@ -16,6 +16,8 @@ namespace sf3tsoereborn::lobby {
 inline constexpr ImU32 kText = IM_COL32(0xBA, 0xBA, 0xBA, 255), kSelected = IM_COL32(0xDF, 0xC8, 0x00, 255);
 inline constexpr ImU32 kDim = IM_COL32(0x80, 0x80, 0x80, 255), kChanged = IM_COL32(0x3D, 0xEE, 0xDB, 255);
 inline constexpr ImU32 kWhite = IM_COL32(0xF0, 0xF0, 0xF0, 255);
+// The controller's buttons
+inline constexpr ImU32 kRed = IM_COL32(205, 45, 40, 255), kYellow = IM_COL32(225, 200, 60, 255), kGrey = IM_COL32(200, 200, 200, 255);
 
 // Draws in the game's own measure, 1280 by 720, placed in the middle of the window as the game's picture is.
 class Canvas {
@@ -58,23 +60,47 @@ public:
     {
         list_.AddTriangleFilled(At(x1, y1), At(x2, y2), At(x3, y3), colour);
     }
-    // One of the controller's buttons, then what it does. Gives where the next one can start.
-    float Button(float x, float y, const char* name, ImU32 colour, const std::string& what, ImU32 text = kText)
+    // The same without the shadow, for dark letters on a bright colour
+    void Plain(float x, float y, float size, ImU32 colour, const std::string& text, float align = 0)
     {
-        const bool trigger = name[1] != '\0', playstation = menu::PlayStationButtons();
+        list_.AddText(font_, size * scale_, At(x - align * Width(text, size), y - 0.51f * size), colour, text.c_str());
+    }
+    // One of the controller's buttons, or its key when the keyboard was used last. Gives where words after it can start.
+    float Badge(float x, float y, const char* name, ImU32 colour)
+    {
+        if (menu::KeysShown()) return Key(x, y, menu::KeyName(name), colour);
+        const bool trigger = name[1] != '\0';
         const char* const shown = trigger ? menu::ButtonName(name) : name;
         const float width = trigger ? std::max(28.0f, Width(shown, 14) + 12) : 28;
         if (trigger) {
             list_.AddRectFilled(At(x, y - 11), At(x + width, y + 11), colour, 5 * scale_);
-            Centre(x + width / 2, y, 14, IM_COL32(30, 30, 30, 255), shown);
-        } else if (playstation) {
+            Plain(x + width / 2, y, 14, IM_COL32(30, 30, 30, 255), shown, 0.5f);
+        } else if (menu::PlayStationButtons()) {
             Shape(x + 14, y, name[0]);
         } else {
             list_.AddCircleFilled(At(x + 14, y), 13 * scale_, colour);
-            Centre(x + 14, y, 17, IM_COL32(20, 20, 20, 255), name);
+            Plain(x + 14, y, 17, IM_COL32(20, 20, 20, 255), name, 0.5f);
         }
-        Text(x + width + 8, y, 18, text, what);
-        return x + width + 8 + Width(what, 18) + 26;
+        return x + width + 8;
+    }
+    // A button, then what it does. Gives where the next one can start.
+    float Button(float x, float y, const char* name, ImU32 colour, const std::string& what, ImU32 text = kText)
+    {
+        const float words = Badge(x, y, name, colour);
+        Text(words, y, 18, text, what);
+        return words + Width(what, 18) + 26;
+    }
+    // The d-pad, or only left and right. Gives where words after it can start.
+    float Arrows(float x, float y, bool only_sides)
+    {
+        if (only_sides) {
+            Triangle(x, y, x + 11, y - 8, x + 11, y + 8, kGrey);
+            Triangle(x + 28, y, x + 17, y + 8, x + 17, y - 8, kGrey);
+        } else {
+            list_.AddRectFilled(At(x, y - 5), At(x + 28, y + 5), kGrey, 2 * scale_);
+            list_.AddRectFilled(At(x + 9, y - 14), At(x + 19, y + 14), kGrey, 2 * scale_);
+        }
+        return x + 38;
     }
 
 private:
@@ -95,15 +121,19 @@ private:
             list_.AddTriangle(At(x, y - 7.5f), At(x + 7, y + 4.5f), At(x - 7, y + 4.5f), IM_COL32(70, 205, 165, 255), thick);
         }
     }
-    void Centre(float x, float y, float size, ImU32 colour, const char* text)
+    // A key of the keyboard, as wide as its name needs. Grey for a button whose colour says that it does nothing now.
+    float Key(float x, float y, const std::string& name, ImU32 button)
     {
-        list_.AddText(font_, size * scale_, At(x - Width(text, size) / 2, y - 0.51f * size), colour, text);
+        const bool off = std::max({button & 255, button >> 8 & 255, button >> 16 & 255}) < 100;
+        const float width = std::max(28.0f, Width(name, 15) + 14);
+        list_.AddRectFilled(At(x, y - 13), At(x + width, y + 14), off ? IM_COL32(60, 60, 60, 255) : IM_COL32(150, 150, 150, 255), 5 * scale_);
+        list_.AddRectFilled(At(x, y - 13), At(x + width, y + 11), off ? IM_COL32(100, 100, 100, 255) : IM_COL32(245, 245, 245, 255), 5 * scale_);
+        Plain(x + width / 2, y - 1, 15, IM_COL32(25, 25, 25, 255), name, 0.5f);
+        return x + width + 8;
     }
     ImDrawList& list_;
     float scale_, left_, top_;
     ImFont* font_;
 };
-
-inline constexpr ImU32 kRed = IM_COL32(205, 45, 40, 255), kYellow = IM_COL32(225, 200, 60, 255), kGrey = IM_COL32(200, 200, 200, 255);
 
 }  // namespace sf3tsoereborn::lobby

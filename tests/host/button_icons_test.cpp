@@ -20,6 +20,20 @@ int main(int count, char** words)
     CHECK(!std::strcmp(menu::ButtonName("A"), "Cross"));
     CHECK(!std::strcmp(menu::ButtonName("Start"), "Start"));
 
+    CHECK(!menu::KeysShown());
+    CHECK(menu::PromptName("A") == "Cross");
+    const std::pair<const char*, const char*> to_begin_with[] = {{"A", "J"}, {"B", "K"}, {"X", "U"}, {"Y", "I"}, {"LT", "Y"}, {"RT", "L"},
+                                                                {"LB", "H"}, {"RB", "O"}, {"START", "ENTER"}, {"BACK", "TAB"}};
+    for (const auto& [button, key] : to_begin_with) CHECK(menu::KeyName(button) == key);
+    menu::ShowKeys(true);
+    CHECK(menu::KeysShown() && menu::PromptName("A") == "J");
+    menu::SetKeyName("Start", "Space"), menu::SetKeyName("BACK", "Return"), menu::SetKeyName("A", "Semicolon,Space"), menu::SetKeyName("LT", "");
+    CHECK(menu::KeyName("START") == "SPACE" && menu::KeyName("BACK") == "ENTER" && menu::KeyName("A") == ";" && menu::KeyName("LT") == "NONE");
+    menu::SetKeyName("Up", "W");  // not one that our menus show
+    CHECK(menu::KeyName("Up") == "Up");
+    menu::ShowKeys(false);
+    CHECK(!menu::KeysShown());
+
     std::vector<uint8_t> flash(4380, 0);  // the right size, but not the right menu
     const auto before = flash;
     CHECK(!menu::PickPlayStationIcons("flash/trainingControls.gfx", flash) && flash == before);

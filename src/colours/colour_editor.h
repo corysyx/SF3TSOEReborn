@@ -97,11 +97,14 @@ private:
 
 class Editor {
 public:
-    enum class Screen { kPick, kBoxes, kSliders, kLeave, kLikes, kTry, kPieces, kGi };
+    // kPieces is the first step of changing colours: a part. kColour is the second: its colour. kReset asks before all of them go back.
+    enum class Screen { kPick, kBoxes, kSliders, kLeave, kLikes, kTry, kPieces, kColour, kReset, kGi };
     enum class Wish { kNothing, kClose, kLoad, kSave, kSaveShow, kSaveLike, kSaveLikeAndTry, kSaveLook, kTry };  // what the caller has to do now
     enum Slider { kTint, kRed, kGreen, kBlue, kShade, kSaturation, kSliders_ };
     static constexpr int kLikeColumns = 5, kGiColumns = 2;
-    static constexpr std::array<const char*, 3> kLeaving{"SAVE", "DISCARD", "KEEP EDITING"};
+    static constexpr std::array<const char*, 3> kLeaving{"SAVE AND EXIT", "EXIT WITHOUT SAVING", "KEEP EDITING"};
+    static constexpr std::array<const char*, 2> kResetting{"KEEP MY COLOURS", "ALL PARTS TO ORIGINAL"};
+    static constexpr int kPiecesAcross = 2;
 
     explicit Editor(int fighter, bool show_other = true) : fighter_(fighter), show_other_(show_other) {}
 
@@ -124,7 +127,7 @@ public:
     bool OnList() const { return step_ == Step::kThing; }
     bool HasOwnLook(int button) const;  // anything of the player's on that button
     const std::vector<int>& Order() const { return order_; }
-    // kPieces: a part, and its colour in the chart, which has the original colours as its first column.
+    // A part, and its colour in the chart, which has the original colours as its first column.
     const std::vector<Piece>& Pieces() const { return pieces_; }
     int PieceAt() const { return piece_; }
     int ChartColumn() const { return column_; }
@@ -132,7 +135,13 @@ public:
     struct Tones { int light, shadow; bool operator==(const Tones&) const = default; };  // -1: the original colours, -2: some others
     const Tones& PieceTones() const { return tones_; }  // of the piece that's picked
     bool OnShadow() const { return on_shadow_; }    // the chart is for the shadows only
-    // Under the chart are two sliders. Which one the arrows are on: 0 the chart, 1 brightness, 2 saturation.
+    // How that part was when its colour was opened: what B goes back to.
+    const Tones& TonesBefore() const { return tones_before_; }
+    const Palette& Before() const { return before_piece_; }
+    // Whether the part isn't as in `from`. One that has others in it, such as a whole suit, only when all of those aren't.
+    bool Differs(int piece, const Palette& from) const;
+    std::vector<std::string> NotSaved() const;  // the names of the parts that were changed since
+    // What the arrows are on: 0 the chart, 1 brightness, 2 saturation.
     int OnAdjust() const { return on_adjust_; }
     Adjust PieceAdjust() const { return adjust_; }
     double PieceFor(double now) const { return now - (piece_from_ < 0 ? piece_from_ = now : piece_from_); }  // since it was picked
@@ -169,7 +178,7 @@ public:
     const std::vector<LikeChoice>& Choices() const { return files_.choices; }
     bool CanWearGi() const;  // the look that's picked
     int GiAt() const { return gi_; }
-    int LeavingAt() const { return leaving_; }
+    int LeavingAt() const { return leaving_; }  // also on kReset
     bool CanPaste() const { return !copied_.empty(); }
     bool CanUndo() const { return !before_.empty(); }
     const std::string& Notice() const { return notice_; }
@@ -183,7 +192,11 @@ private:
     const Changes& ChangesOf(int row) const { return row >= kFirstSwap ? Swapped().colours : files_.changes; }
     void PickPiece(int piece);
     void DyePiece();
+    void MovePiece(uint32_t buttons);
     Wish PressPieces(uint32_t buttons);
+    void PressColour(uint32_t buttons);
+    void MoveInChart(uint32_t buttons);
+    void PressReset(uint32_t buttons);
     Wish PressGi(uint32_t buttons);
     void Remember();
     void StartSliders();
@@ -219,6 +232,8 @@ private:
     bool on_shadow_ = false;
     Adjust adjust_;
     int on_adjust_ = 0;
+    Tones tones_before_{-1, -1};
+    Palette before_piece_{};
     std::vector<Colour> piece_start_;  // what the sliders start from when it's in colours of the player's own
     int gi_ = 0;
     std::vector<int> order_;

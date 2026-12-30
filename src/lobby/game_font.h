@@ -17,7 +17,7 @@ std::optional<Bytes> Inflate(std::span<const uint8_t> packed, size_t most);
 // The first file in a zip whose name ends with `name`.
 std::optional<Bytes> FromZip(std::span<const uint8_t> zip, std::string_view name);
 // The font called `name` in an uncompressed Flash file, as a TrueType font. Its size is the height of the letter square, as
-// in the game: 24 here is as big as 24 there.
+// in the game: 24 here is as big as 24 there. Only its space is wider.
 std::optional<Bytes> FlashFontToTrueType(std::span<const uint8_t> flash, std::string_view name);
 
 // All of it: from the bytes of font.wad.zip.

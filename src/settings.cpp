@@ -417,8 +417,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       const std::string key = rex::cvar::GetFlagByName("bind_settings");
       if (ImGui::Button((key.empty() ? "Close###close" : "Close (" + (key == "Escape" ? "Esc" : key) + ")###close").c_str())) CloseMenu();
       ImGui::SameLine();
-      ImGui::TextDisabled("%s picks, %s closes, %s and %s switch pages", menu::ButtonName("A"), menu::ButtonName("B"), menu::ButtonName("LB"),
-                          menu::ButtonName("RB"));
+      ImGui::TextDisabled("%s picks, %s closes, %s and %s switch pages", menu::PromptName("A").c_str(), menu::PromptName("B").c_str(),
+                          menu::PromptName("LB").c_str(), menu::PromptName("RB").c_str());
       ImGui::SameLine();
       DrawQuit();
     }
@@ -679,7 +679,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     if (ImGui::RadioButton("The game's own", used == 0)) menu::UseMusicForAll(0);
     for (const int pack : music_) {
       ImGui::SameLine();
-      if (ImGui::RadioButton(("Music Pack " + std::to_string(pack)).c_str(), used == pack)) menu::UseMusicForAll(pack);
+      if (ImGui::RadioButton(("Pack " + std::to_string(pack)).c_str(), used == pack)) menu::UseMusicForAll(pack);
     }
     Note("It changes at once. A stage that the pack has no song for keeps its own. For one stage at a time: Content > Music Packs on the main menu.");
   }
@@ -877,13 +877,13 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::PushID(pad.place);
       ImGui::AlignTextToFramePadding();
       ImGui::Text("%d", pad.place + 1);
-      ImGui::SameLine(Px(30));
+      ImGui::SameLine(Px(40));
       // A long name mustn't reach the players next to it.
       const ImVec2 at = ImGui::GetCursorScreenPos();
-      ImGui::PushClipRect(at, ImVec2(at.x + Px(320), at.y + ImGui::GetFrameHeight()), true);
+      ImGui::PushClipRect(at, ImVec2(at.x + Px(340), at.y + ImGui::GetFrameHeight()), true);
       ImGui::TextUnformatted(Plain(pad.name.empty() ? "Controller" : pad.name).c_str());
       ImGui::PopClipRect();
-      ImGui::SameLine(Px(365));
+      ImGui::SameLine(Px(395));
       int player = pad.player;
       if (PickPlayer("##of", player, /*nobody=*/true)) {
         menu::GivePad(pad.place, player);
@@ -1217,6 +1217,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     for (const HotkeyRow& row : kHotkeyRows)
       if (rex::cvar::GetFlagInfo(row.cvar)) names.push_back(row.cvar);
     rex::cvar::SaveConfigSubset(user_settings_path_, names);
+    ReadKeyNames();
   }
 
   void SaveBasic() { rex::cvar::SaveConfigSubset(user_settings_path_, BasicCvarNames()); }
@@ -1719,6 +1720,10 @@ int VolumePercentFromAmplitude(double amplitude) {
 
 void MoveKeyOffEscape() {
   if (rex::cvar::GetFlagByName("keybind_back") == "Escape") rex::cvar::SetFlagByName("keybind_back", "Tab");
+}
+
+void ReadKeyNames() {
+  for (const KeyRow& row : kKeyRows) menu::SetKeyName(row.button, rex::cvar::GetFlagByName(row.cvar));
 }
 
 void ApplySettingDefaults() {

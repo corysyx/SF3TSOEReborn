@@ -50,13 +50,16 @@ Bytes FlashFont(bool brief = false)
     tag.push_back(0x84), tag.push_back(1);
     tag.push_back(5);
     for (const char c : {'T', 'e', 's', 't', '\0'}) tag.push_back(uint8_t(c));
-    Little(tag, 1, 2);
-    Little(tag, 4, 2);
-    Little(tag, uint32_t(4 + shape.out.size()), 2);
+    // Two letters: the square, and a space that's too narrow
+    Little(tag, 2, 2);
+    Little(tag, 6, 2);
+    Little(tag, uint32_t(6 + shape.out.size()), 2);
+    Little(tag, uint32_t(8 + shape.out.size()), 2);
     tag.insert(tag.end(), shape.out.begin(), shape.out.end());
-    Little(tag, 'A', 2);
+    Little(tag, 0x10, 2);  // no lines at all
+    Little(tag, 'A', 2), Little(tag, ' ', 2);
     Little(tag, 18000, 2), Little(tag, 2000, 2), Little(tag, 0, 2);
-    Little(tag, 12000, 2);
+    Little(tag, 12000, 2), Little(tag, 3280, 2);
 
     Bytes flash = {'G', 'F', 'X', 8, 0, 0, 0, 0, 0, 0, 24, 1, 0};
     Little(flash, 75 << 6 | 63, 2);
@@ -89,6 +92,19 @@ Bytes Zip(const Bytes& data, const std::string& name)
     return zip;
 }
 
+// How far a letter moves on, by its place in the font
+int Advance(const Bytes& font, size_t place)
+{
+    const auto big = [&](size_t at, int bytes) {
+        size_t value = 0;
+        for (int i = 0; i < bytes; ++i) value = value << 8 | font.at(at + size_t(i));
+        return value;
+    };
+    for (size_t table = 12; table < 12 + 16 * big(4, 2); table += 16)
+        if (big(table, 4) == 0x686D7478) return int(big(big(table + 8, 4) + 4 * place, 2));  // "hmtx"
+    return -1;
+}
+
 int Real(const char* from, const char* to)
 {
     std::ifstream in(from, std::ios::binary);
@@ -116,6 +132,8 @@ int main(int count, char** arguments)
     const auto font = FlashFontToTrueType(flash, "Test");
     CHECK(font && font->size() > 200 && font->size() % 4 == 0);
     CHECK(FlashFontToTrueType(FlashFont(true), "Test") == font);
+    // In the order of their codes, after "no such letter": the space is made wider, the others stay
+    CHECK(font && Advance(*font, 1) >= 2048 * 0.32 && Advance(*font, 1) < 2048 * 0.4 && Advance(*font, 2) == 1200);
     CHECK(!FlashFontToTrueType(flash, "Other"));
     CHECK(FromZip(Zip(flash, "font/font_lib.gfx"), "font_lib.gfx") == flash);
     CHECK(!FromZip(Zip(flash, "font/other.gfx"), "font_lib.gfx"));

@@ -431,3 +431,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   stage, and its rules count from the start of the match (the timer still ran). `[demo]` lines in the log say what a scene does.
 - 2026-12-29 (Track A): demo mode has scenes 5 to 8: Ken, Sean and Akuma parry a kick and win with the Shin Shoryuken, and Sean does with his Shin Dragon Smash. Each ran to the K.O. from three
   places on the test bench. All four also work in the real game (corysyx recorded them). Local Match only, so the online version stays 26.
+- 2026-12-30 (Track A): Colour Edit goes in two steps, a part and then its colour, as approved by corysyx (docs/colours.md, Two steps); every fighter's parts have names; the space of the menus' font
+  is wider; menus show keys when the keyboard was used last. Fixed: projectile colours never showed for a look picked after loading, and the ring sparks weren't the ones that show. Checked with
+  corysyx's own files on the bench (5021 looks, 34267 parts), not yet in the real game. Only drawing and menus, so the online version stays 26.

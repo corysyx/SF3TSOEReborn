@@ -94,6 +94,7 @@ using Contour = std::vector<Point>;
 
 constexpr int kShrink = 10;  // Flash's 20480 units to a letter square become TrueType's 2048
 constexpr int kEm = 2048;
+constexpr int kSpace = 656;  // 0.32 of it. The font's own space is half that, and words run together
 
 // One letter's outline. Both formats use lines and the same kind of curve.
 std::optional<std::vector<Contour>> ReadShape(std::span<const uint8_t> data)
@@ -287,6 +288,8 @@ std::optional<Bytes> ReadFont(std::span<const uint8_t> tag, std::string_view wan
     for (Glyph& glyph : glyphs) glyph.code = uint16_t(in.Next(2));
     in.Next(2), in.Next(2), in.Next(2);
     for (Glyph& glyph : glyphs) glyph.advance = int16_t(in.Next(2)) / kShrink;
+    for (Glyph& glyph : glyphs)
+        if (glyph.code == ' ') glyph.advance = std::max(glyph.advance, kSpace);
     if (!in.ok || !count) return std::nullopt;
     for (uint32_t i = 0; i < count; ++i) {
         if (places[i] >= tag.size()) return std::nullopt;

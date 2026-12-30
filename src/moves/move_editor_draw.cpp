@@ -212,7 +212,7 @@ void DrawMoves(Canvas& canvas, const MoveEditor& editor)
     if (move) canvas.Text(1030, 612, 18, has && (move->choice || changed) ? kChanged : has ? kDim : kOff, move->kind == Move::kEffect ? (has ? "ON" : "OFF") : move->choice ? "ADDED" : changed ? "CHANGED" : has ? "ORIGINAL MOVE" : "TAKEN OFF", 0.5f);
     const std::string owner = has ? OwnerName(editor, *move) : "";
     if (move && move->kind == Move::kEffect) canvas.Text(1030, 638, 17, kText, move->from, 0.5f);
-    if (!owner.empty()) canvas.Text(1030, 638, 17, kText, owner + " VERSION:   " + AboutVersion(editor.Fighter(), editor.Now(), *move), 0.5f);
+    if (!owner.empty()) canvas.Text(1030, 638, 17, kText, owner + " VERSION: " + AboutVersion(editor.Fighter(), editor.Now(), *move), 0.5f);
     float x = canvas.Button(60, 660, "A", kGreen, editor.OnAdd() ? "SEE WHAT THERE IS" : move->kind == Move::kEffect ? (has ? "TURN IT OFF" : "TURN IT ON") : has ? "TAKE IT OFF" : "PUT IT BACK", kSelected);
     if (has && CanChange(editor.Fighter(), *move)) x = canvas.Button(x, 660, "X", kBlue, "CHANGE INPUT");
     if (!owner.empty()) canvas.Button(x, 660, "Y", kYellow, "OTHER VERSION");
@@ -245,16 +245,19 @@ void DrawInput(Canvas& canvas, const MoveEditor& editor)
     canvas.Text(1030, 584, 22, kSelected, move.name, 0.5f);
     if (clash) {
         canvas.Text(1030, 612, 18, kOff, std::string(clash->name) + " HAS THAT ONE", 0.5f);
-        canvas.Button(60, 660, "A", kGreen, std::string("SWAP:  ") + clash->name + " GETS THIS ONE'S", kSelected);
+        canvas.Button(60, 660, "A", kGreen, std::string("SWAP: ") + clash->name + " GETS THIS ONE'S", kSelected);
         const float x = canvas.Button(60, 694, "X", kBlue, std::string("TAKE ") + clash->name + " OFF");
         canvas.Button(x, 694, "B", kRed, "BACK");
         return;
     }
     canvas.Text(1030, 612, 18, kChanged, "PICK AN INPUT FOR IT", 0.5f);
     canvas.Button(60, 660, "A", kGreen, "USE THIS ONE", kSelected);
-    canvas.Text(300, 660, 20, kText, "LEFT / RIGHT:");
-    canvas.Text(420, 660, 20, editor.Kick() ? kDim : kSelected, "PUNCH");
-    canvas.Text(495, 660, 20, editor.Kick() ? kSelected : kDim, "KICK");
+    float x = 300;
+    const auto word = [&](const char* text, ImU32 colour, float gap) {
+        canvas.Text(x, 660, 20, colour, text);
+        x += canvas.Width(text, 20) + gap;
+    };
+    word("LEFT / RIGHT:", kText, 14), word("PUNCH", editor.Kick() ? kDim : kSelected, 18), word("KICK", editor.Kick() ? kSelected : kDim, 0);
     canvas.Button(60, 694, "B", kRed, "BACK");
 }
 
@@ -272,7 +275,7 @@ void DrawAdd(Canvas& canvas, const MoveEditor& editor)
         const bool at = int(i) == editor.Row();
         if (at) Bar(canvas, 60, 820, y, step * 0.9f);
         canvas.Text(92, y - step * 0.17f, std::min(25.0f, step * 0.42f), at ? kSelected : kText, rows[i]->name);
-        canvas.Text(92, y + step * 0.22f, std::min(16.0f, step * 0.32f), kDim, rows[i]->choice == kShinSmash ? rows[i]->from : std::string("FROM:  ") + rows[i]->from);
+        canvas.Text(92, y + step * 0.22f, std::min(16.0f, step * 0.32f), kDim, rows[i]->choice == kShinSmash ? rows[i]->from : std::string("FROM: ") + rows[i]->from);
         Motion(canvas, 804, y, rows[i]->motion, at ? kSelected : kText);
     }
     if (const Move* const move = editor.Shown()) canvas.Text(1030, 584, 22, kSelected, move->name, 0.5f);
@@ -316,10 +319,10 @@ void Draw(ImDrawList& list, const ImVec2& window, const MoveEditor& editor, cons
     canvas.Text(640, 104, 22, kSelected,
                 on == Screen::kFighters ? "PICK A FIGHTER"
                 : on == Screen::kSlots ? who + "   PICK ONE OF FIVE"
-                : on == Screen::kMoves ? who + "   >   " + editor.Title()
-                : on == Screen::kInput ? who + "   >   INPUT FOR " + editor.Changing()->name
-                : on == Screen::kAdd   ? who + "   >   ADD A MOVE"
-                                       : who + "   >   GIVE IT A NAME",
+                : on == Screen::kMoves ? who + "  >  " + editor.Title()
+                : on == Screen::kInput ? who + "  >  INPUT FOR " + editor.Changing()->name
+                : on == Screen::kAdd   ? who + "  >  ADD A MOVE"
+                                       : who + "  >  GIVE IT A NAME",
                 0.5f);
     if (on == Screen::kName) return DrawName(canvas, editor, seconds);
     if (on == Screen::kMoves) DrawMoves(canvas, editor);

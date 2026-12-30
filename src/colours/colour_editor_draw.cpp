@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 
@@ -31,13 +33,13 @@ void Panel(Canvas& canvas, float x, float y, float right, float bottom, bool lit
     canvas.Frame(x, y, right, bottom, lit ? kSelected : IM_COL32(80, 80, 80, 255));
 }
 
-// The fighter, standing at the bottom of the box, or an effect in the middle. `flash`: these boxes go towards white, by `amount` 0 to 1.
+// The fighter, standing at the bottom of the box, or an effect in the middle, a dot at most `most` big. `flash`: these boxes go towards white, by `amount` 0 to 1.
 void DrawFighter(Canvas& canvas, float x, float y, float right, float bottom, const Look& look, const Palette& palette,
-                 Part flash = {0, -1, ""}, float amount = 0)
+                 Part flash = {0, -1, ""}, float amount = 0, float most = 3)
 {
     const Picture* const picture = look.picture.get();
     if (!picture) return canvas.Text((x + right) / 2, (y + bottom) / 2, 20, kDim, "NO PICTURE", 0.5f);
-    const float size = std::min({look.stands ? 3.0f : 5.0f, (right - x - 16) / float(picture->width), (bottom - y - 24) / float(picture->height)});
+    const float size = std::min({look.stands ? most : most + 2, (right - x - 16) / float(picture->width), (bottom - y - 24) / float(picture->height)});
     const float left = (x + right - size * float(picture->width)) / 2, high = size * float(picture->height);
     const float top = look.stands ? bottom - 12 - high : (y + bottom - high) / 2;
     std::array<ImU32, kColours> colours;
@@ -130,7 +132,7 @@ void DrawPick(Canvas& canvas, const Editor& editor)
                 else DrawChip(canvas, left, top, left + 57, top + 58, palettes[size_t(number)], shown, own && pack != kCustomPack);
                 const std::string_view button = kPicked[size_t(column)].button;
                 canvas.Text(left + 28, top + 76, 15, at ? kSelected : kText,
-                            pack == kCustomPack ? std::to_string(column + 1) : editor.Fighter() == kGill ? ButtonOf(kGill, number) : button.contains('+') ? "ALL 3" : menu::ButtonName(kPicked[size_t(column)].button), 0.5f);
+                            pack == kCustomPack ? std::to_string(column + 1) : editor.Fighter() == kGill ? ButtonOf(kGill, number) : button.contains('+') ? "ALL 3" : menu::PromptName(kPicked[size_t(column)].button), 0.5f);
                 any |= own && pack != kCustomPack;
             }
         }
@@ -185,14 +187,14 @@ void DrawPick(Canvas& canvas, const Editor& editor)
     canvas.Text(1030, 612, 18, editor.HasOwn() ? kChanged : kDim, editor.HasOwn() ? "YOUR COLOURS" : IsCustom(editor.Button()) && !look.IsEffect() && fighter ? "EMPTY: STARTS FROM THESE" : "ORIGINAL COLOURS", 0.5f);
 
     const bool projectile = on_list && editor.CanLookLike();
-    float x = canvas.Button(60, 660, "A", kGreen, !on_list ? "NEXT" : projectile ? "WHICH PROJECTILE" : "CHANGE THE COLOURS", kSelected);
+    float x = canvas.Button(60, 660, "A", kGreen, !on_list ? "NEXT" : "CHANGE THE COLOURS", kSelected);
     if (on_list && editor.CanWearGi()) x = canvas.Button(x, 660, "Y", kYellow, "READY-MADE GI");
     if (step_now == Step::kButton) {
         x = canvas.Button(x, 660, "BACK", kGrey, "COPY THIS WHOLE LOOK");
         if (editor.HasCopy()) canvas.Button(x, 660, "START", kGrey, "PASTE IT HERE", kSelected);
     }
     if (projectile) {
-        x = canvas.Button(x, 660, "Y", kYellow, "ITS COLOURS");
+        x = canvas.Button(x, 660, "Y", kYellow, "ANOTHER PROJECTILE");
         x = canvas.Button(x, 660, "RT", kGrey, "THROW IT");
         if (look.like >= 0) {
             x = canvas.Button(x, 660, "LB", kGrey, "SMALLER");
@@ -234,7 +236,8 @@ void DrawGis(Canvas& canvas, const Editor& editor)
 }
 
 // All ready-made colours: the hues from light to dark, and a little apart from them the greys, the browns, and the whites and blacks.
-void DrawChart(Canvas& canvas, float x, float y, float right, float bottom, int picked, ImU32 frame)
+// `picked`: in a frame that stands out by `edge`.
+void DrawChart(Canvas& canvas, float x, float y, float right, float bottom, int picked, ImU32 frame, float edge = 4, bool all = true)
 {
     constexpr float kApart = 8, kBetween = 1.5f;
     const float wide = (right - x) / kTintColumns, high = (bottom - y - kApart) / kTintRows;
@@ -242,7 +245,7 @@ void DrawChart(Canvas& canvas, float x, float y, float right, float bottom, int 
         const int row = tint / kTintColumns;
         return ImVec2(x + wide * float(tint % kTintColumns), y + high * float(row) + (row >= kGreyRow ? kApart : 0));
     };
-    for (int i = 0; i < kTints; ++i) {
+    for (int i = 0; all && i < kTints; ++i) {
         const ImVec2 at = place(i);
         const ImU32 colour = Full(TintSample(i));
         canvas.Box(at.x, at.y, at.x + wide - kBetween, at.y + high - kBetween, colour, colour);
@@ -251,109 +254,196 @@ void DrawChart(Canvas& canvas, float x, float y, float right, float bottom, int 
     // Bigger than the others and with a black edge, so that it shows on every colour
     const ImVec2 at = place(picked);
     const ImU32 colour = Full(TintSample(picked));
-    canvas.Box(at.x - 6, at.y - 6, at.x + wide + 4.5f, at.y + high + 4.5f, kBlack, kBlack);
-    canvas.Box(at.x - 4, at.y - 4, at.x + wide + 2.5f, at.y + high + 2.5f, frame, frame);
-    canvas.Box(at.x - 1.5f, at.y - 1.5f, at.x + wide, at.y + high, colour, colour);
+    const float inner = edge - 3, end = at.x + wide - kBetween, low = at.y + high - kBetween;
+    canvas.Box(at.x - edge - 2, at.y - edge - 2, end + edge + 2, low + edge + 2, kBlack, kBlack);
+    canvas.Box(at.x - edge, at.y - edge, end + edge, low + edge, frame, frame);
+    canvas.Box(at.x - inner, at.y - inner, end + inner, low + inner, kBlack, kBlack);
+    canvas.Box(at.x - inner + 1, at.y - inner + 1, end + inner - 1, low + inner - 1, colour, colour);
 }
 
-// The part, its colour, and what that looks like, all on one screen.
-void DrawPieces(Canvas& canvas, const Editor& editor, double seconds)
+// The two steps of changing colours, one under the other. The one that you're on is open, the other one is only a line.
+constexpr float kStepLeft = 524, kStepRight = 1220;
+constexpr ImU32 kQuiet = IM_COL32(28, 28, 34, 255), kQuietText = IM_COL32(135, 135, 138, 255), kEdge = IM_COL32(80, 80, 80, 255), kGround = IM_COL32(14, 14, 18, 255);
+
+void Solid(Canvas& canvas, float x, float y, float right, float bottom, ImU32 colour) { canvas.Box(x, y, right, bottom, colour, colour); }
+
+void Thick(Canvas& canvas, float x, float y, float right, float bottom, ImU32 colour, float wide)
 {
-    const Look& look = editor.Current();
-    canvas.Text(640, 104, 22, kSelected, Title(editor), 0.5f);
-    Panel(canvas, 60, 130, 460, 632);
-    // The part blinks when it's picked, so that it's clear what it is.
-    const double since = editor.PieceFor(seconds);
-    const float amount = since < 1.2 ? 0.45f - 0.45f * float(std::cos(since * 15.7)) : 0;
-    const auto& pieces = editor.Pieces();
-    const Piece& piece = pieces[size_t(editor.PieceAt())];
-    Palette shown = editor.Comparing() ? editor.Original() : editor.Own();
-    if (amount > 0)
-        for (const int i : piece.colours) {
-            Colour& c = shown[size_t(i)];
-            const auto lighter = [&](uint8_t part) { return uint8_t(float(part) + float(31 - part) * amount); };
-            c = {lighter(c.red), lighter(c.green), lighter(c.blue)};
-        }
-    DrawFighter(canvas, 60, 130, 460, 632, look, shown);
+    Solid(canvas, x, y, right, y + wide, colour), Solid(canvas, x, bottom - wide, right, bottom, colour);
+    Solid(canvas, x, y, x + wide, bottom, colour), Solid(canvas, right - wide, y, right, bottom, colour);
+}
 
-    canvas.Text(490, 144, 18, kDim, "1   WHAT TO COLOUR");
-    constexpr int kAcross = 3;
-    const int lines = (int(pieces.size()) + kAcross - 1) / kAcross;
-    const float high = std::min(46.0f, 150.0f / float(std::max(lines, 1)));
-    for (int i = 0; i < int(pieces.size()); ++i) {
-        const float x = 490 + 244 * float(i % kAcross), y = 162 + high * float(i / kAcross);
-        const bool at = i == editor.PieceAt();
-        canvas.Box(x, y, x + 236, y + high - 6, at ? kBlack : IM_COL32(44, 44, 52, 255), at ? kBlack : IM_COL32(24, 24, 30, 255));
-        canvas.Frame(x, y, x + 236, y + high - 6, at ? kSelected : IM_COL32(80, 80, 80, 255));
-        const float middle = y + (high - 6) / 2;
-        // Its lightest, middle and darkest colour
-        std::vector<Colour> shades;
-        for (const int c : pieces[size_t(i)].colours) shades.push_back(editor.Own()[size_t(c)]);
-        std::ranges::sort(shades, {}, [](Colour c) { return -Brightness(c); });
-        for (int k = 0; k < 3; ++k) {
-            const ImU32 colour = Full(shades[(shades.size() - 1) * size_t(k) / 2]);
-            canvas.Box(x + 8 + 11 * float(k), middle - 9, x + 19 + 11 * float(k), middle + 9, colour, colour);
-        }
-        canvas.Text(x + 50, middle, pieces[size_t(i)].name.size() > 13 ? 16.0f : 19.0f, at ? kSelected : kText, pieces[size_t(i)].name);
-    }
+// As big as it can be up to `size`
+float Fitting(const Canvas& canvas, const std::string& text, float size, float room) { return std::min(size, size * room / std::max(1.0f, canvas.Width(text, size))); }
 
-    // The middle one of the part's shades, before the sliders
-    const auto shades_of = [&](int which) {
-        std::vector<Colour> shades;
-        for (const int c : pieces[size_t(which)].colours) shades.push_back(editor.Original()[size_t(c)]);
-        const Editor::Tones& dye = editor.PieceTones();
-        if (dye.light >= 0) shades = TwoTone(shades, dye.light, dye.shadow, look.glows);
-        std::ranges::sort(shades, {}, [](Colour c) { return -Brightness(c); });
-        return shades[shades.size() / 3];
-    };
-    const Editor::Tones& tones = editor.PieceTones();
+float Prompt(Canvas& canvas, float x, float y, const char* button, ImU32 colour, const std::string& what, bool main = false)
+{
+    const float words = canvas.Badge(x, y, button, colour);
+    canvas.Text(words, y, 20, main ? kSelected : kText, what);
+    return words + canvas.Width(what, 20) + 30;
+}
+float Prompt(Canvas& canvas, float x, float y, bool only_sides, const std::string& what)
+{
+    const float words = canvas.Arrows(x, y, only_sides);
+    canvas.Text(words, y, 20, kText, what);
+    return words + canvas.Width(what, 20) + 30;
+}
+
+void OpenStep(Canvas& canvas, float y, const char* number, const std::string& what, const std::string& more)
+{
+    Solid(canvas, kStepLeft, y, kStepRight, y + 40, kSelected);
+    canvas.Plain(kStepLeft + 14, y + 20, 24, kBlack, number);
+    canvas.Plain(kStepLeft + 44, y + 20, 24, kBlack, what);
+    canvas.Plain(kStepRight - 14, y + 20, 19, kBlack, more, 1);
+}
+
+void OtherStep(Canvas& canvas, float y, const char* number, const std::string& what, const std::string& picked)
+{
+    Solid(canvas, kStepLeft, y, kStepRight, y + 36, kQuiet);
+    canvas.Plain(kStepLeft + 14, y + 18, 20, kQuietText, number);
+    canvas.Plain(kStepLeft + 44, y + 18, 20, kQuietText, what);
+    canvas.Plain(kStepLeft + 44 + canvas.Width(what + "  ", 20), y + 18, 20, kText, picked);
+}
+
+// The part's lightest, middle and darkest colour
+void Shades(Canvas& canvas, const Piece& piece, const Palette& palette, float x, float y, float right, float bottom)
+{
+    std::vector<Colour> shades;
+    for (const int c : piece.colours) shades.push_back(palette[size_t(c)]);
+    std::ranges::sort(shades, {}, [](Colour c) { return -Brightness(c); });
+    for (int k = 0; k < 3; ++k) Solid(canvas, x + (right - x) * float(k) / 3, y, x + (right - x) * float(k + 1) / 3, bottom, Full(shades[(shades.size() - 1) * size_t(k) / 2]));
+}
+
+std::string TonesName(const Editor::Tones& tones)
+{
     const auto name = [](int tint) { return tint == -1 ? std::string("ORIGINAL") : tint < 0 ? "YOUR OWN" : TintName(tint); };
-    // Right under the parts, so that few parts leave more room for the colours
-    constexpr float kLow = 556, kChartLeft = 582, kChartRight = 1220;
-    const float top = std::clamp(162 + high * float(lines) + 48, 288.0f, 360.0f), head = top - 22;
-    canvas.Text(490, head, 18, kDim, editor.OnShadow() ? "2   THE SHADOWS" : "2   ITS COLOUR");
-    canvas.Text(1220, head, 20, kSelected, tones.light == tones.shadow ? name(tones.light) : name(tones.light) + ",  SHADOWS " + name(tones.shadow), 1);
+    return tones.light == tones.shadow ? name(tones.light) : name(tones.light) + " + " + name(tones.shadow);
+}
+
+void DrawParts(Canvas& canvas, const Editor& editor)
+{
+    const auto& pieces = editor.Pieces();
+    OpenStep(canvas, 72, "1", "CHOOSE A PART", editor.Unsaved() ? "NOT SAVED YET" : "");
+    constexpr int kAcross = Editor::kPiecesAcross;
+    const int count = int(pieces.size()), rows = (count + kAcross - 1) / kAcross;
+    const float high = std::min(112.0f, 480.0f / float(rows));
+    for (int i = 0; i < count; ++i) {
+        const float x = kStepLeft + 352 * float(i % kAcross), y = 122 + high * float(i / kAcross), right = count == 1 ? kStepRight : x + 344, bottom = y + high - 8;
+        const bool at = i == editor.PieceAt(), changed = editor.Differs(i, editor.Original());
+        Solid(canvas, x, y, right, bottom, at ? kBlack : IM_COL32(34, 34, 41, 255));
+        if (at) Thick(canvas, x - 2, y - 2, right + 2, bottom + 2, kSelected, 4);
+        else canvas.Frame(x, y, right, bottom, kEdge);
+        const float middle = (y + bottom) / 2, block = std::min(high - 28, 60.0f);
+        Shades(canvas, pieces[size_t(i)], editor.Own(), x + 14, middle - block / 2, x + 86, middle + block / 2);
+        const std::string& name = pieces[size_t(i)].name;
+        canvas.Text(x + 102, changed ? middle - 10 : middle, Fitting(canvas, name, 26, right - x - 114), at ? kSelected : kText, name);
+        if (changed) canvas.Text(x + 102, middle + 16, 16, kChanged, "CHANGED");
+    }
+    OtherStep(canvas, 604, "2", "CHOOSE A COLOUR", "");
+
+    float x = Prompt(canvas, 62, 668, false, "MOVE");
+    x = Prompt(canvas, x, 668, "A", kGreen, "CHANGE THIS PART", true);
+    x = Prompt(canvas, x, 668, "START", kGrey, "SAVE AND EXIT", editor.Unsaved());
+    Prompt(canvas, x, 668, "B", kRed, "BACK");
+    x = Prompt(canvas, 62, 699, "X", kBlue, "ALL PARTS TO ORIGINAL");
+    Prompt(canvas, x, 699, "Y", kYellow, "EVERY SINGLE SHADE");
+}
+
+void DrawColour(Canvas& canvas, const Editor& editor)
+{
+    const Piece& piece = editor.Pieces()[size_t(editor.PieceAt())];
+    const bool glows = editor.Current().glows;
+    const int on = editor.OnAdjust();
+    OtherStep(canvas, 72, "1", "PART:", piece.name);
+    OpenStep(canvas, 114, "2", on == 1 ? "BRIGHTNESS" : on == 2 ? "SATURATION" : editor.OnShadow() ? "CHOOSE THE SHADOW COLOUR" : "CHOOSE A COLOUR", editor.OnShadow() ? "TWO TONE" : "");
+
+    // How it was and how it is, in the frames that mark both in the chart
+    const Editor::Tones &now = editor.PieceTones(), &old = editor.TonesBefore();
+    const auto one = [&](float x, const char* what, const Palette& palette, const Editor::Tones& tones, ImU32 colour) {
+        Shades(canvas, piece, palette, x + 4, 166, x + 68, 198);
+        Thick(canvas, x, 162, x + 72, 202, colour, 3);
+        canvas.Text(x + 84, 172, 16, kDim, what);
+        const std::string name = TonesName(tones);
+        canvas.Text(x + 84, 191, Fitting(canvas, name, 21, 252), colour, name);
+    };
+    one(kStepLeft, "BEFORE", editor.Before(), old, kWhite);
+    one(kStepLeft + 350, "NOW", editor.Own(), now, kSelected);
+
+    constexpr float kTop = 216, kLow = 500, kChart = 626, kChartEnd = kStepRight + 1.5f, kOriginalEnd = kStepLeft + 90;
+    const auto of = [&](const Editor::Tones& tones) { return editor.OnShadow() ? tones.shadow : tones.light; };
     const bool original = editor.ChartColumn() == 0;
-    canvas.Box(490, top, 570, kLow, original ? kBlack : IM_COL32(44, 44, 52, 255), original ? kBlack : IM_COL32(24, 24, 30, 255));
-    canvas.Frame(490, top, 570, kLow, original ? kSelected : IM_COL32(80, 80, 80, 255));
-    canvas.Text(530, (top + kLow) / 2, 15, original ? kSelected : kText, editor.OnShadow() ? "THE SAME" : "ORIGINAL", 0.5f);
-    DrawChart(canvas, kChartLeft, top, kChartRight, kLow, original ? -1 : TintAt(editor.ChartRow(), editor.ChartColumn() - 1), kSelected);
+    Solid(canvas, kStepLeft, kTop, kOriginalEnd, kLow, IM_COL32(34, 34, 41, 255));
+    canvas.Frame(kStepLeft, kTop, kOriginalEnd, kLow, kEdge);
+    canvas.Text((kStepLeft + kOriginalEnd) / 2, (kTop + kLow) / 2, 16, original ? kSelected : kText, editor.OnShadow() ? "SAME" : now.light == -2 && original ? "YOURS" : "ORIGINAL", 0.5f);
+    if (of(old) < 0) Thick(canvas, kStepLeft + 4, kTop + 4, kOriginalEnd - 4, kLow - 4, kWhite, 3);
+    if (original) Thick(canvas, kStepLeft - 3, kTop - 3, kOriginalEnd + 3, kLow + 3, kSelected, 4);
+    DrawChart(canvas, kChart, kTop, kChartEnd, kLow, of(old), kWhite, 3);
+    if (!original) DrawChart(canvas, kChart, kTop, kChartEnd, kLow, TintAt(editor.ChartRow(), editor.ChartColumn() - 1), kSelected, 6, false);
+    if (on) Solid(canvas, kStepLeft - 8, kTop - 10, kStepRight + 10, kLow + 8, IM_COL32(14, 14, 18, 170));
 
     // What the sliders do shows on them: the part's own middle colour, from the one end to the other
-    const auto place = shades_of(editor.PieceAt());
+    std::vector<Colour> shades;
+    for (const int c : piece.colours) shades.push_back(editor.Original()[size_t(c)]);
+    if (now.light >= 0) shades = TwoTone(shades, now.light, now.shadow, glows);
+    std::ranges::sort(shades, {}, [](Colour c) { return -Brightness(c); });
+    const Colour middle_shade = shades[shades.size() / 3];
+    const Adjust set = editor.PieceAdjust();
     for (int which = 1; which <= 2; ++which) {
-        const float y = kLow + 23 + 32 * float(which - 1);
-        const bool at = editor.OnAdjust() == which;
-        const Adjust now = editor.PieceAdjust();
-        const int value = which == 1 ? now.brightness : now.saturation;
-        if (at) {
-            canvas.Box(490, y - 15, 1220, y + 15, kBlack, kBlack);
-            canvas.Triangle(490, y - 11, 498, y, 490, y + 11, kSelected);
-        }
-        canvas.Text(506, y, 19, at ? kSelected : kText, which == 1 ? "BRIGHTNESS" : "SATURATION");
-        constexpr float kFrom = 660, kTo = 1148;
+        const float top = 516 + 64 * float(which - 1), bottom = top + 58, y = (top + bottom) / 2;
+        const bool at = on == which;
+        const int value = which == 1 ? set.brightness : set.saturation;
+        Solid(canvas, kStepLeft, top, kStepRight, bottom, at ? kBlack : kQuiet);
+        if (at) Thick(canvas, kStepLeft - 2, top - 2, kStepRight + 2, bottom + 2, kSelected, 4);
+        canvas.Text(canvas.Badge(kStepLeft + 14, y, which == 1 ? "LB" : "RB", kGrey) + 4, y, 22, at ? kSelected : kText, which == 1 ? "BRIGHTNESS" : "SATURATION");
+        constexpr float kFrom = 780, kTo = 1130;
         constexpr int kStops = 2 * kMostAdjust;
-        const auto stop = [&](int i) { return Full(Adjusted(place, which == 1 ? Adjust{i - kMostAdjust, now.saturation} : Adjust{now.brightness, i - kMostAdjust})); };
+        const float half = at ? 15.0f : 8.0f;
         for (int i = 0; i <= kStops; ++i) {
-            const float left = kFrom + (kTo - kFrom) * float(i) / (kStops + 1), right = kFrom + (kTo - kFrom) * float(i + 1) / (kStops + 1);
-            canvas.Box(left, y - 8, right, y + 8, stop(i), stop(i));
+            const Adjust there = which == 1 ? Adjust{i - kMostAdjust, set.saturation} : Adjust{set.brightness, i - kMostAdjust};
+            Solid(canvas, kFrom + (kTo - kFrom) * float(i) / (kStops + 1), y - half, kFrom + (kTo - kFrom) * float(i + 1) / (kStops + 1), y + half, Full(Adjusted(middle_shade, there)));
         }
-        const float handle = kFrom + (kTo - kFrom) * (float(value + kMostAdjust) + 0.5f) / (kStops + 1);
-        canvas.Box(handle - 8, y - 14, handle + 8, y + 14, kBlack, kBlack);
-        canvas.Box(handle - 6, y - 12, handle + 6, y + 12, at ? kSelected : kWhite, at ? kSelected : kWhite);
-        canvas.Text(1210, y, 19, at ? kSelected : value ? kChanged : kDim, (value > 0 ? "+" : "") + std::to_string(value), 1);
+        if (!at) Solid(canvas, kFrom, y - half, kTo, y + half, IM_COL32(14, 14, 18, 120));
+        else canvas.Triangle(kFrom - 22, y, kFrom - 8, y - 11, kFrom - 8, y + 11, kSelected), canvas.Triangle(kTo + 22, y, kTo + 8, y - 11, kTo + 8, y + 11, kSelected);
+        const float handle = kFrom + (kTo - kFrom) * (float(value + kMostAdjust) + 0.5f) / (kStops + 1), tall = at ? 21.0f : 12.0f;
+        Solid(canvas, handle - 9, y - tall - 2, handle + 9, y + tall + 2, kBlack);
+        Solid(canvas, handle - 6, y - tall, handle + 6, y + tall, at ? kSelected : kText);
+        canvas.Text(kStepRight - 14, y, 24, at ? kSelected : value ? kChanged : kDim, (value > 0 ? "+" : "") + std::to_string(value), 1);
     }
 
-    float x = canvas.Button(60, 660, "LB", kGrey, "", kText);
-    x = canvas.Button(x - 28, 660, "RB", kGrey, "WHAT TO COLOUR", kSelected);
-    const std::string arrows = editor.OnAdjust() ? "LEFT, RIGHT   CHANGE IT      UP   THE COLOURS" : "ARROWS   ITS COLOUR,  DOWN TO THE SLIDERS";
-    canvas.Text(x, 660, 18, kText, arrows);
-    canvas.Button(x + canvas.Width(arrows, 18) + 26, 660, "RT", kGrey, editor.OnShadow() ? "BACK TO ONE COLOUR FOR ALL" : "TWO TONE: THE SHADOWS", kSelected);
-    x = canvas.Button(60, 694, "A", kGreen, "SAVE", editor.Unsaved() ? kSelected : kText);
-    x = canvas.Button(x, 694, "B", kRed, "BACK");
-    x = canvas.Button(x, 694, "X", kBlue, "ALL ORIGINAL");
-    canvas.Button(x, 694, "Y", kYellow, "EVERY SINGLE SHADE");
-    if (!editor.Notice().empty()) canvas.Text(1220, 660, 20, kChanged, editor.Notice(), 1);
+    float x = Prompt(canvas, 62, 668, on != 0, on ? "CHANGE IT" : "MOVE");
+    x = Prompt(canvas, x, 668, "A", kGreen, "KEEP IT", true);
+    x = Prompt(canvas, x, 668, "B", kRed, "CANCEL");
+    Prompt(canvas, x, 668, "X", kBlue, "ORIGINAL");
+    x = Prompt(canvas, 62, 699, "LB", kGrey, on == 1 ? "BACK TO COLOURS" : "BRIGHTNESS");
+    x = Prompt(canvas, x, 699, "RB", kGrey, on == 2 ? "BACK TO COLOURS" : "SATURATION");
+    if (!on) Prompt(canvas, x, 699, "RT", kGrey, editor.OnShadow() ? "BACK TO ONE COLOUR" : "TWO TONE");
+}
+
+void DrawSteps(Canvas& canvas, const Editor& editor, double seconds)
+{
+    const Look& look = editor.Current();
+    const Piece& piece = editor.Pieces()[size_t(editor.PieceAt())];
+    const std::string title = Title(editor);
+    canvas.Text(60, 44, 30, kText, "COLOUR & PROJECTILE EDIT");
+    canvas.Text(1220, 44, Fitting(canvas, title, 24, 720), kSelected, title, 1);
+    Panel(canvas, 60, 72, 500, 640);
+    Solid(canvas, 61, 592, 499, 639, kBlack);
+    // On the first step the part breathes, so that it's clear what it is.
+    const bool colouring = editor.On() == Editor::Screen::kColour;
+    const float amount = colouring ? 0 : 0.2f - 0.2f * float(std::cos(editor.PieceFor(seconds) * 4.5));
+    Palette shown = editor.Own();
+    for (const int i : piece.colours) {
+        Colour& c = shown[size_t(i)];
+        const auto lighter = [&](uint8_t part) { return uint8_t(float(part) + float(31 - part) * amount); };
+        c = {lighter(c.red), lighter(c.green), lighter(c.blue)};
+    }
+    DrawFighter(canvas, 60, 72, 500, 596, look, shown, {0, -1, ""}, 0, 5);
+    if (look.picture && std::ranges::none_of(piece.colours, [&](int i) { return look.picture->dots[size_t(i)] > 6; }))
+        canvas.Text(280, 90, 16, kChanged, "THIS PART SHOWS IN OTHER MOVES", 0.5f);
+    canvas.Text(280, 616, Fitting(canvas, piece.name, 26, 410), kSelected, piece.name, 0.5f);
+    if (colouring) DrawColour(canvas, editor);
+    else DrawParts(canvas, editor);
+    if (!editor.Notice().empty()) canvas.Text(1220, 699, 20, kChanged, editor.Notice(), 1);
 }
 
 constexpr float kLeft = 716, kEnd = 1224;  // the right half of the screen
@@ -531,24 +621,36 @@ void DrawTry(Canvas& canvas, const Editor& editor, double seconds)
     canvas.Frame(60, 130, 1220, 640, IM_COL32(80, 80, 80, 255));
 
     float x = canvas.Button(60, 680, "B", kRed, "BACK");
-    x = canvas.Button(x, 680, "A", kGreen, "ANOTHER PROJECTILE");
-    x = canvas.Button(x, 680, "Y", kYellow, "ITS COLOURS");
+    x = canvas.Button(x, 680, "A", kGreen, "CHANGE THE COLOURS");
+    x = canvas.Button(x, 680, "Y", kYellow, "ANOTHER PROJECTILE");
     if (look.like < 0) return;
     x = canvas.Button(x, 680, "LB", kGrey, "SMALLER");
     canvas.Button(x, 680, "RB", kGrey, "BIGGER");
 }
 
+// A question in the middle, with everything else dark
+void DrawAsk(Canvas& canvas, const std::string& question, const std::string& about, std::span<const char* const> answers, int at)
+{
+    Solid(canvas, -2000, -2000, 3280, 2720, IM_COL32(0, 0, 0, 180));
+    const float bottom = 356 + 48 * float(answers.size());
+    Panel(canvas, 380, 220, 900, bottom);
+    Thick(canvas, 378, 218, 902, bottom + 2, kSelected, 3);
+    canvas.Text(640, 262, 28, kSelected, question, 0.5f);
+    canvas.Text(640, 300, Fitting(canvas, about, 20, 490), kText, about, 0.5f);
+    for (int i = 0; i < int(answers.size()); ++i) {
+        const float y = 352 + 48 * float(i);
+        if (i == at) Solid(canvas, 381, y - 22, 899, y + 22, kBlack), canvas.Triangle(390, y - 11, 402, y, 390, y + 11, kSelected);
+        canvas.Text(640, y, 26, i == at ? kSelected : kText, answers[size_t(i)], 0.5f);
+    }
+}
+
 void DrawLeave(Canvas& canvas, const Editor& editor)
 {
-    canvas.Box(-2000, -2000, 3280, 2720, IM_COL32(0, 0, 0, 170), IM_COL32(0, 0, 0, 170));
-    Panel(canvas, 440, 250, 840, 470, true);
-    canvas.Text(640, 284, 24, kText, "SAVE YOUR COLOURS?", 0.5f);
-    for (int i = 0; i < int(Editor::kLeaving.size()); ++i) {
-        const float y = 336 + 42 * float(i);
-        const bool at = i == editor.LeavingAt();
-        if (at) canvas.Box(441, y - 19, 839, y + 19, kBlack, kBlack);
-        canvas.Text(640, y, 24, at ? kSelected : kText, Editor::kLeaving[size_t(i)], 0.5f);
-    }
+    std::string changed;
+    const auto names = editor.NotSaved();
+    for (size_t i = 0; i < names.size() && i < 3; ++i) changed += (i ? ", " : "YOU CHANGED:  ") + names[i];
+    if (names.size() > 3) changed += " AND " + std::to_string(names.size() - 3) + " MORE";
+    DrawAsk(canvas, "SAVE YOUR COLOURS?", changed, Editor::kLeaving, editor.LeavingAt());
 }
 
 }  // namespace
@@ -558,16 +660,19 @@ void Draw(ImDrawList& list, const ImVec2& window, const Editor& editor, const Fo
     if (window.x < 1 || window.y < 1) return;
     Canvas canvas(list, window, fonts);
     canvas.Box(-3000, -3000, 4280, 3720, IM_COL32(26, 26, 32, 255), IM_COL32(4, 4, 6, 255));
+    using Screen = Editor::Screen;
+    if (const Screen on = editor.On(); on == Screen::kPieces || on == Screen::kColour || on == Screen::kLeave || on == Screen::kReset) {
+        canvas.Box(-3000, -3000, 4280, 3720, kGround, kGround);
+        DrawSteps(canvas, editor, seconds);
+        if (on == Screen::kLeave) DrawLeave(canvas, editor);
+        if (on == Screen::kReset) DrawAsk(canvas, "ALL PARTS TO ORIGINAL?", "IT TAKES YOUR COLOURS OFF EVERY PART.", Editor::kResetting, editor.LeavingAt());
+        return;
+    }
     canvas.Text(640, 62, 38, kText, "COLOUR & PROJECTILE EDIT", 0.5f);
     if (editor.On() == Editor::Screen::kLikes) return DrawLikes(canvas, editor);
     if (editor.On() == Editor::Screen::kTry) return DrawTry(canvas, editor, seconds);
     if (editor.On() == Editor::Screen::kGi) return DrawGis(canvas, editor);
-    if (editor.On() == Editor::Screen::kPieces) return DrawPieces(canvas, editor, seconds);
     if (editor.On() == Editor::Screen::kPick) return DrawPick(canvas, editor);
-    if (editor.On() == Editor::Screen::kLeave) {
-        DrawPieces(canvas, editor, seconds);
-        return DrawLeave(canvas, editor);
-    }
     DrawEdit(canvas, editor, seconds);
 }
 

@@ -127,7 +127,7 @@ int main()
     CHECK(editor.OnList() && press(P::kY) == Wish::kNothing && editor.On() == Editor::Screen::kGi);  // his outfit has suits instead
     press(P::kB), press(P::kDown);
     CHECK(editor.Current().thrown == hadoken);
-    press(P::kA);
+    press(P::kY);
     CHECK(editor.On() == Editor::Screen::kLikes && editor.LikeAt() == -1);
     press(P::kRight), press(P::kRight);
     CHECK(editor.LikeAt() == 2);  // without the unread one
@@ -138,11 +138,11 @@ int main()
     }
     press(P::kB);
     CHECK(editor.On() == Editor::Screen::kPick && editor.Current().like == -1);
-    press(P::kA), press(P::kDown), press(P::kDown);
+    press(P::kY), press(P::kDown), press(P::kDown);
     CHECK(editor.LikeAt() == 9);
     CHECK(press(P::kA) == Wish::kSaveLikeAndTry && editor.Current().like == 9 && editor.Row() == SwapRow(hadoken, 9) && editor.Original()[3].red == 9);
     CHECK(!editor.HasOwn() && editor.Swapped().looks.at(hadoken) == 9 && editor.AllSwaps()[1].looks.empty());
-    press(P::kY), press(P::kRight);  // its colours: the first tint
+    press(P::kA), press(P::kA), press(P::kRight), press(P::kA);  // its colours: the first tint
     CHECK(press(P::kStart) == Wish::kSave && editor.Swapped().colours.contains(SwapRow(hadoken, 9)) && !editor.AllChanges().contains(19));
     editor.Saved(true);
     CHECK(editor.On() == Editor::Screen::kPick && editor.HasOwn());
@@ -151,7 +151,7 @@ int main()
     to_button(P::kRight);
     CHECK(editor.Button() == 1 && editor.Current().thrown == hadoken && editor.Current().like == -1);
     // Its colours belong to the button too, and are what the other player is told.
-    press(P::kY), press(P::kRight), press(P::kA);
+    press(P::kA), press(P::kA), press(P::kRight), press(P::kA), press(P::kStart);
     editor.Saved(true);
     CHECK(editor.Swapped().looks.at(hadoken) == 0);
     const auto told = UnpackLook(PackLook({11, {}, editor.Swapped()}));
@@ -163,7 +163,7 @@ int main()
     CHECK(press(P::kStart) == Wish::kSaveLook && editor.AllSwaps()[2] == editor.AllSwaps()[0]);
     press(P::kLeft), press(P::kLeft), press(P::kA), press(P::kDown);
     CHECK(editor.Current().thrown == hadoken);
-    press(P::kA);
+    press(P::kY);
     for (int i = 0; i < 10 && editor.LikeAt() >= 0; ++i) press(P::kLeft);
     CHECK(press(P::kA) == Wish::kSaveLikeAndTry && editor.Current().like == -1 && editor.Row() == 19 && editor.Original()[3].red == 0);
     // Sizes fit by themselves, never get bigger that way, and stop at both ends.
@@ -171,7 +171,7 @@ int main()
     CHECK(press(P::kLB) == Wish::kNothing && press(P::kRT) == Wish::kTry && editor.On() == Editor::Screen::kPick);
     editor.Try({});  // the pictures couldn't be read
     CHECK(editor.On() == Editor::Screen::kPick);
-    press(P::kA);
+    press(P::kY);
     for (int i = 0; i < 20 && editor.LikeAt() != 6; ++i) press(P::kRight);
     press(P::kA);
     CHECK(editor.Size() == 80 && !editor.HasSize() && press(P::kLB) == Wish::kSaveLike && editor.Size() == 70 && editor.HasSize());
@@ -188,7 +188,7 @@ int main()
     press(P::kB);
     CHECK(editor.On() == Editor::Screen::kPick);
     // Round and round never ends on a place that isn't there.
-    press(P::kA);
+    press(P::kY);
     for (int i = 0; i < 40; ++i) {
         press(i % 3 ? P::kDown : i % 2 ? P::kRight : P::kUp);
         CHECK(editor.LikeAt() >= -1 && editor.LikeAt() < int(looks.size()) && editor.LikeAt() != 1);

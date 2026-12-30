@@ -54,6 +54,9 @@ void ApplySettingDefaults();
 // loaded.
 void MoveKeyOffEscape();
 
+// Tells our menus which keys are set for the buttons (menu/button_icons.h).
+void ReadKeyNames();
+
 // Subscribes to the "settings.language_option" mod-registry event so a mod
 // can add its own entry to the Language dropdown without patching this file.
 // A publishing mod calls, from its own IModPlugin::OnCreateDialogs:

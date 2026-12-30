@@ -122,9 +122,9 @@ void DrawPick(ImDrawList& list, const ImVec2& window, const PickView& view, cons
     chip(view.look, at.x - 2, at.y - 2, at.x + kWide + 2, at.y + kHigh + 2);
 
     canvas.Box(x + 1, bottom - 34, right - 1, bottom - 1, kInk, kInk);
-    const std::string name = (view.look < kLooksEach ? "ORIGINAL   " : "") + LookName(view.fighter, view.look) + (empty(view.look) ? "   EMPTY" : "");
+    const std::string name = (view.look < kLooksEach ? "ORIGINAL  " : "") + LookName(view.fighter, view.look) + (empty(view.look) ? "  EMPTY" : "");
     canvas.Text(x + 14, bottom - 17, 19, taken ? kDim : kSelected, name);
-    canvas.Text(right - 14, bottom - 17, 15, kDim, taken ? (player ? "1P HAS THIS ONE" : "2P HAS THIS ONE") : "ARROWS CHANGE IT,  ANY ATTACK TAKES IT", 1);
+    canvas.Text(right - 14, bottom - 17, 15, kDim, taken ? (player ? "1P HAS THIS ONE" : "2P HAS THIS ONE") : "ARROWS CHANGE IT, ATTACK TAKES IT", 1);
 }
 
 }  // namespace sf3tsoereborn::colours

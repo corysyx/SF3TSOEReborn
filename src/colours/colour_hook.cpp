@@ -375,7 +375,21 @@ std::array<std::array<Colour, kColours>, 2> sf3tsoereborn::colours::BuiltInSpark
     return sparks;
 }
 
-// Puts the sparks' colours into the table, in row 7 and row 15 of each player, and gives them to the graphics card.
+// A look is picked after the fighter's file has loaded, and a rematch doesn't load it again. So as a fight starts, the projectiles are
+// got ready once more, for the look that each player has now. The other player's has arrived by then, too.
+void PrepareForFight(PPCContext& ctx, uint8_t* base)
+{
+    const auto own = OwnSide(base);
+    for (uint32_t player = 0; player < 2; ++player) {
+        const int fighter = base[kFighterOf + player], outfit = base[kOutfitOf + player];
+        if (fighter >= kFighters) continue;
+        const bool other = own && *own != player;
+        const SentLook look = LookOf(fighter, other ? -1 : LookWorn(base, player, fighter, outfit), other);
+        PrepareProjectiles(ctx, base, int(player), fighter, look.swaps);
+    }
+}
+
+// Puts the sparks' colours into the table, in row 7 and row 15 of each player, and gives them to the graphics card. Each fight starts with it.
 REX_EXTERN(__imp__sub_8230A170);
 REX_EXTERN(sub_8230B140);  // (first colour, 64 colours) for what's drawn in another way
 REX_EXTERN(sub_8230B4E0);  // sends those
@@ -397,6 +411,7 @@ REX_HOOK_RAW(sub_8230A170)
         for (const uint32_t row : {first, second}) SendRow(ctx, base, row);
         REXLOG_INFO("[colours] hit sparks of player {}: {} colours changed", player + 1, found->second.size());
     }
+    PrepareForFight(ctx, base);
 }
 
 #endif

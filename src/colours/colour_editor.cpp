@@ -7,6 +7,7 @@
 
 #include "colours/fighters.h"
 #include "colours/gis.h"
+#include "colours/part_names.h"
 #include "colours/tints.h"
 
 namespace sf3tsoereborn::colours {
@@ -176,6 +177,15 @@ void Editor::FindPieces()
         }
         return;
     }
+    if (!look.IsEffect())
+        for (const NamedPart& part : NamedParts(fighter_)) {
+            Piece piece{part.name, {}};
+            for (const auto& range : part.ranges)
+                for (int i = std::max(range.first, 1); i <= range.last; ++i)
+                    if (look.Has(i)) piece.colours.push_back(i);
+            if (!piece.colours.empty()) pieces_.push_back(std::move(piece));
+        }
+    if (!pieces_.empty()) return;
     const bool named = std::ranges::any_of(parts_, [](const Part& part) { return *part.name; });
     if (look.IsEffect() || (fighter_ >= kFighters && !named)) add("EVERYTHING", {{1, kColours - 1}});
     if (parts_.size() > 1)
@@ -234,60 +244,75 @@ Editor::Wish Editor::PressGi(uint32_t buttons)
     return Wish::kNothing;
 }
 
-// Everything at once: which part, and its colour, which shows right away.
+bool Editor::Differs(int piece, const Palette& from) const
+{
+    const auto& colours = pieces_[size_t(piece)].colours;
+    const auto other = [&](int i) { return own_[size_t(i)] != from[size_t(i)]; };
+    std::vector<int> rest = colours;  // without those of the parts in it
+    bool holds = false;
+    for (int i = 0; i < int(pieces_.size()); ++i) {
+        const auto& inside = pieces_[size_t(i)].colours;
+        if (i == piece || inside.size() >= colours.size() || !std::ranges::all_of(inside, [&](int c) { return std::ranges::contains(colours, c); })) continue;
+        holds = true;
+        if (std::ranges::none_of(inside, other)) return false;
+        std::erase_if(rest, [&](int c) { return std::ranges::contains(inside, c); });
+    }
+    return holds ? rest.empty() || std::ranges::any_of(rest, other) : std::ranges::any_of(colours, other);
+}
+
+std::vector<std::string> Editor::NotSaved() const
+{
+    std::vector<int> changed;
+    for (int i = 0; i < int(pieces_.size()); ++i) {
+        // A whole suit comes before its parts, and then those needn't be said too.
+        const auto& colours = pieces_[size_t(i)].colours;
+        const bool said = std::ranges::any_of(changed, [&](int k) { return std::ranges::all_of(colours, [&](int c) { return std::ranges::contains(pieces_[size_t(k)].colours, c); }); });
+        if (!said && Differs(i, saved_)) changed.push_back(i);
+    }
+    std::vector<std::string> names;
+    for (const int i : changed) names.push_back(pieces_[size_t(i)].name);
+    return names;
+}
+
+// Around the edges, and to the last part when there is none in that place.
+void Editor::MovePiece(uint32_t buttons)
+{
+    const int count = int(pieces_.size()), rows = (count + kPiecesAcross - 1) / kPiecesAcross;
+    int row = piece_ / kPiecesAcross, column = piece_ % kPiecesAcross;
+    if (buttons & Presses::kUp) row = (row + rows - 1) % rows;
+    if (buttons & Presses::kDown) row = (row + 1) % rows;
+    if (buttons & Presses::kLeft) column = (column + kPiecesAcross - 1) % kPiecesAcross;
+    if (buttons & Presses::kRight) column = (column + 1) % kPiecesAcross;
+    const int to = std::min(row * kPiecesAcross + column, count - 1);
+    if (to != piece_) PickPiece(to);
+}
+
+// The first step: a part. Everything about the whole look is here too.
 Editor::Wish Editor::PressPieces(uint32_t buttons)
 {
-    const int count = int(pieces_.size());
-    if (buttons & (Presses::kLB | Presses::kRB)) {
-        PickPiece((piece_ + (buttons & Presses::kRB ? 1 : count - 1)) % count);
-        return Wish::kNothing;
-    }
-    if (buttons & (Presses::kLT | Presses::kRT)) {  // the same chart, for the shadows only
-        if (tones_.light < 0) {
-            notice_ = "PICK A COLOUR FIRST";
-            return Wish::kNothing;
-        }
-        on_shadow_ = !on_shadow_;
-        on_adjust_ = 0;
-        const int tint = on_shadow_ ? tones_.shadow : tones_.light;
-        column_ = tint % kTintColumns + 1, line_ = tint / kTintColumns;
-        return Wish::kNothing;
-    }
     if (buttons & kDirections) {
-        constexpr int kWide = kTintColumns + 1, kAdjusts = 2;
-        if (on_adjust_ && (buttons & (Presses::kLeft | Presses::kRight))) {
-            int& at = on_adjust_ == 1 ? adjust_.brightness : adjust_.saturation;
-            at = std::clamp(at + (buttons & Presses::kRight ? 1 : -1), -kMostAdjust, kMostAdjust);
-            DyePiece();
+        MovePiece(buttons);
+    } else if (buttons & Presses::kA) {
+        PickPiece(piece_);
+        before_piece_ = own_;
+        tones_before_ = tones_;
+        on_adjust_ = 0;
+        screen_ = Screen::kColour;
+    } else if (buttons & Presses::kStart) {
+        if (!Unsaved()) {
+            screen_ = Screen::kPick;
             return Wish::kNothing;
         }
-        // Down from the last row of the chart are the sliders, and then its first row again. ORIGINAL is as high as the chart.
-        const bool up = buttons & Presses::kUp, down = buttons & Presses::kDown;
-        if (on_adjust_ && (up || down)) {
-            on_adjust_ += down ? 1 : -1;
-            if (on_adjust_ >= 1 && on_adjust_ <= kAdjusts) return Wish::kNothing;
-            on_adjust_ = 0;
-            line_ = down ? 0 : kTintRows - 1;
-            if (column_ == 0) return Wish::kNothing;
-        } else if (up || down) {
-            if (column_ == 0 || line_ == (down ? kTintRows - 1 : 0)) {
-                on_adjust_ = down ? 1 : kAdjusts;
-                return Wish::kNothing;
-            }
-            line_ += down ? 1 : -1;
-        }
-        if (buttons & Presses::kLeft) column_ = (column_ + kWide - 1) % kWide;
-        if (buttons & Presses::kRight) column_ = (column_ + 1) % kWide;
-        const int tint = line_ * kTintColumns + column_ - 1;
-        if (column_ == 0) tones_ = on_shadow_ ? Tones{tones_.light, tones_.light} : Tones{-1, -1};  // for the shadows: as the rest
-        else if (on_shadow_) tones_.shadow = tint;
-        else tones_ = {tint, tones_.light >= 0 && tones_.shadow != tones_.light ? tones_.shadow : tint};
-        DyePiece();
-    }
-    if (buttons & Presses::kX) {
-        own_ = Original();
-        PickPiece(piece_);
-        notice_ = "ORIGINAL COLOURS BACK";
+        asked_from_ = Screen::kPieces;
+        leave_after_save_ = true;
+        return Save();
+    } else if (buttons & Presses::kB) {
+        screen_ = Unsaved() ? Screen::kLeave : Screen::kPick;
+        asked_from_ = Screen::kPieces;
+        leaving_ = 0;
+    } else if (buttons & Presses::kX) {
+        if (own_ == Original()) notice_ = "ALL PARTS ARE ORIGINAL";
+        else screen_ = Screen::kReset, leaving_ = 0;
     } else if (buttons & Presses::kY) {
         screen_ = Screen::kBoxes;
         box_ = pieces_[size_t(piece_)].colours[0];
@@ -298,16 +323,71 @@ Editor::Wish Editor::PressPieces(uint32_t buttons)
         }
         whole_part_ = true;
         before_.clear();
-    } else if (buttons & (Presses::kA | Presses::kStart)) {
-        asked_from_ = Screen::kPieces;
-        leave_after_save_ = true;
-        return Save();
-    } else if (buttons & Presses::kB) {
-        screen_ = Unsaved() ? Screen::kLeave : Screen::kPick;
-        asked_from_ = Screen::kPieces;
-        leaving_ = 0;
     }
     return Wish::kNothing;
+}
+
+void Editor::PressReset(uint32_t buttons)
+{
+    if (buttons & (Presses::kUp | Presses::kDown)) leaving_ = 1 - leaving_;
+    if (buttons & Presses::kB) screen_ = Screen::kPieces;
+    else if (buttons & Presses::kA) {
+        screen_ = Screen::kPieces;
+        if (leaving_ == 0) return;
+        own_ = Original();
+        PickPiece(piece_);
+        notice_ = "ORIGINAL COLOURS BACK";
+    }
+}
+
+// The second step: the part's colour, which shows right away. A button for each of the sliders goes to it, and back to the chart.
+void Editor::PressColour(uint32_t buttons)
+{
+    if (buttons & (Presses::kA | Presses::kStart)) {
+        PickPiece(piece_);
+        screen_ = Screen::kPieces;
+    } else if (buttons & Presses::kB) {
+        own_ = before_piece_;
+        PickPiece(piece_);
+        screen_ = Screen::kPieces;
+    } else if (buttons & Presses::kX) {
+        for (const int i : pieces_[size_t(piece_)].colours) own_[size_t(i)] = Original()[size_t(i)];
+        PickPiece(piece_);
+    } else if (buttons & Presses::kLB) {
+        on_adjust_ = on_adjust_ == 1 ? 0 : 1;
+    } else if (buttons & Presses::kRB) {
+        on_adjust_ = on_adjust_ == 2 ? 0 : 2;
+    } else if ((buttons & Presses::kRT) && !on_adjust_) {  // the same chart, for the shadows only
+        if (tones_.light < 0) {
+            notice_ = "PICK A COLOUR FIRST";
+            return;
+        }
+        on_shadow_ = !on_shadow_;
+        const int tint = on_shadow_ ? tones_.shadow : tones_.light;
+        column_ = tint % kTintColumns + 1, line_ = tint / kTintColumns;
+    } else if (on_adjust_ && (buttons & (Presses::kLeft | Presses::kRight))) {
+        int& at = on_adjust_ == 1 ? adjust_.brightness : adjust_.saturation;
+        at = std::clamp(at + (buttons & Presses::kRight ? 1 : -1), -kMostAdjust, kMostAdjust);
+        DyePiece();
+    } else if (!on_adjust_ && (buttons & kDirections)) {
+        MoveInChart(buttons);
+    }
+}
+
+// Left and right go around, by way of ORIGINAL, which is as high as the chart. Up and down stop at its edges.
+void Editor::MoveInChart(uint32_t buttons)
+{
+    constexpr int kWide = kTintColumns + 1;
+    const int column = column_, line = line_;
+    if (column_) line_ = std::clamp(line_ + (buttons & Presses::kDown ? 1 : 0) - (buttons & Presses::kUp ? 1 : 0), 0, kTintRows - 1);
+    if (buttons & Presses::kLeft) column_ = (column_ + kWide - 1) % kWide;
+    if (buttons & Presses::kRight) column_ = (column_ + 1) % kWide;
+    if (column == column_ && line == line_) return;
+    const int tint = line_ * kTintColumns + column_ - 1;
+    if (column_ == 0) tones_ = on_shadow_ ? Tones{tones_.light, tones_.light} : Tones{-1, -1};  // for the shadows: as the rest
+    else if (on_shadow_) tones_.shadow = tint;
+    else tones_ = {tint, tones_.light >= 0 && tones_.shadow != tones_.light ? tones_.shadow : tint};
+    DyePiece();
 }
 
 bool Editor::HasOwn(const Look& look) const
@@ -482,13 +562,9 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         screen_ = Screen::kGi;
         return PressGi(0);
     }
-    // A on a projectile is for which one it is. Its colours are on another button, so that nobody paints one by accident.
-    if (CanLookLike()) {
-        if (buttons & Presses::kA) screen_ = Screen::kLikes, like_at_ = Current().like;
-        else if (buttons & Presses::kY) OpenPieces();
-    } else if (buttons & Presses::kA) {
-        OpenPieces();
-    }
+    // A is for the colours, whatever it is. A projectile can also be another one.
+    if (buttons & Presses::kA) OpenPieces();
+    else if ((buttons & Presses::kY) && CanLookLike()) screen_ = Screen::kLikes, like_at_ = Current().like;
     return Wish::kNothing;
 }
 
@@ -694,11 +770,15 @@ Editor::Wish Editor::Press(uint32_t buttons, uint32_t held)
     if (screen_ == Screen::kLeave) return PressLeave(buttons);
     if (screen_ == Screen::kLikes) return PressLikes(buttons);
     if (screen_ == Screen::kPieces) return PressPieces(buttons);
+    if (screen_ == Screen::kColour || screen_ == Screen::kReset) {
+        screen_ == Screen::kColour ? PressColour(buttons) : PressReset(buttons);
+        return Wish::kNothing;
+    }
     if (screen_ == Screen::kGi) return PressGi(buttons);
     if (screen_ == Screen::kTry) {
         if (buttons & Presses::kB) screen_ = Screen::kPick;
-        if (buttons & Presses::kA) screen_ = Screen::kLikes, like_at_ = Current().like;
-        if (buttons & Presses::kY) OpenPieces();
+        if (buttons & Presses::kA) OpenPieces();
+        else if (buttons & Presses::kY) screen_ = Screen::kLikes, like_at_ = Current().like;
         return buttons & (Presses::kLB | Presses::kRB) ? PressSize(buttons) : Wish::kNothing;
     }
 

@@ -61,6 +61,7 @@ File numbers skip 15: Chun-Li is fighter 15 in the game, and `pl16`. Picture 1 i
 | `menu_row.cpp` | Makes a copy of the player's `screens.zip` with a COLOUR & PROJECTILE row in `mainMenu.gfx`, each time the game starts |
 | `colour_screen.cpp` | Shows the game that copy (`data/colour_edit`), opens on the row's message (`0x822734A8`), takes the controller, saves |
 | `colour_editor.cpp` | What each press does |
+| `part_names.h` | The parts of the fighters without a gi: which colours each one is |
 | `colour_editor_draw.cpp` | The drawing, with the lobby menu's canvas, now in `src/lobby/canvas.h` |
 
 If the row is missing, the log says why (`[colours] ...`).
@@ -98,6 +99,12 @@ there, so they're on this screen and in the message. No packet of ours, so `kOnl
 
 The list of players: `*0x83358608`, eight places from `+0x18`. A player: `+4` side in the fight, `+0x2A8` has a set, `+0x2AC` the set,
 `+0x3AC` outfit, `+0x294` + fighter: colour pack.
+
+### Two steps
+
+Since 30 December: first a part (`kPieces`), then its colour (`kColour`). LB is brightness and RB saturation, and the same button again goes back to the chart; RT is two tone.
+A or Start keeps the colour, B takes back this part only, X is the original for it. Start on the first step saves and leaves, X there puts all parts back and asks first (`kReset`).
+On the list before that, A is always the colours; Y swaps a projectile for another one.
 
 ## Projectiles, effects, hit sparks, life bars
 
@@ -161,6 +168,13 @@ colours themselves, not their place in the chart, so the chart can change.
 **Hit sparks** have their colours in the program, at `0x820FF1C8` (player 1, orange) and `0x820FF248` (player 2, green), 64 each, big
 end first. `0x8230A170` puts them in rows 7 and 15 of the table for player 1, 23 and 31 for player 2. **Hooked.** Colours 1 to 8 are a hit, 16 to 23 a
 flash, 48 to 55 a ring. Found from a screenshot, whose colours fit exactly. Only on the player's own screen: `data/colours/hit-sparks.txt`, `outfit 0` and `outfit 1` are the players.
+
+Which row a spark is drawn with is in the list of kinds at `0x820F2D00` (12 bytes each: the animation at +2, at +9 an index into `0x820F29EC`; 0 is the player who
+hits). The hits and the flash are the player's; the blocks and the rings that show (pictures 1265 to 1274) are in shared row 32, so they have entries of their own. RINGS of
+player 1 and 2 are ROUND FLASH since 30 December. Landing dust (row 32, 56 to 62) has no entry yet.
+
+**A look is picked after the fighter's file has loaded** (`0x8230A300`), so what is got ready there is for the wrong look. Projectiles are got ready again as a fight starts
+(`PrepareForFight`, at the end of `0x8230A170`, which each fight and each rematch calls).
 
 **Life bars** are `hirez/hud/main.dds` in `assets/zip/hirez.wad.zip`, 1232 by 1280, DXT5. `life_bars.cpp` has the places. Each of 7 parts has 8 shades from light to dark;
 a changed shade moves the dots near it, by changing only the two colours of each square of 4 by 4. A changed copy of the zip is made as the
