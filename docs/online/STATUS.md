@@ -486,3 +486,4 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   (3) A black strip in the water at the right end when the camera rises: the far picture has all 32 tiles now, and the hook tells the game (`0x8210226C`). The game's
   own loader takes all 62 tiles. Piers made before have 57 and still work as they were; "Make it again..." in Extras gives the new one.
   Also: where everything stands on all 15 stages of 2nd Impact, in [old-stages.md](../old-stages.md). `kOnlineVersion` stays 27. None of it seen in the real game yet.
+- 2026-12-31 (Track A): what changes between rounds on the old stages, from two playlists that the player found, in [old-stages.md](../old-stages.md). Notes only.

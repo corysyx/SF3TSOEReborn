@@ -58,3 +58,21 @@ Number in the list, then the left and upper edge of the thing on the 1024 by 512
 the camera goes, and where the colours are. Read out of the tables in the player's own disc and compared with the arcade game's: 129 lines are the same in
 both, and the pier's and São Paulo's come out exactly as measured before. Numbers only. Not there: Elena's stage in rounds 2 and 3 (its file isn't on
 the disc). Yun's thing 79 goes behind the near picture. Eight stages were drawn with it and looked at; none but the pier is in the game yet.
+
+### What changes between rounds, and what moves
+
+Seen in the "Fists Will Fly, at This Location" videos of the stages without fighters (YouTube playlists `PL8_5sYhn3Xynnsm_SbYUQSoExFfgTzUtp`, New Generation, and
+`PL8_5sYhn3XyniaU4wd46GHSrcpUHaJMPg`, 2nd Impact), 72 pictures of each, start to end. To look at only; nothing is taken from them.
+
+- **Elena, both games.** Round 1 is on a hanging bridge over the valley with Kilimanjaro. At its end a big bird flies past, the bridge gives way, everybody falls out
+  of the picture and it goes black. Round 2 is another place: the winner lands among trees, a waterfall and an elephant. New Generation has it by day with two wrestlers on a beam,
+  people and a rider on the elephant; 2nd Impact by night with a fire and the elephant asleep. In 2nd Impact those pictures are `B09`, which isn't on the disc.
+- **Yang, New Generation.** The video goes from the antique shop to the street with the tram (blue sky, other people than in 2nd Impact) and fades between them. That
+  fade looks like the video maker's; whether the game changes places between rounds isn't seen.
+- **Ibuki, New Generation.** After the K.O. the man in white, the big man and the child jump away, and others drop down from the trees.
+- The videos' maker says that these also differ and aren't shown: New Generation's Winter Street (more kinds), Onsen Town in round 2, Ninja Village in rounds 2 and 3.
+- 2nd Impact's others (rooftop, pier, London, resort, retreat, tram, shop, train, São Paulo, Egypt, shrine) stay the same for the whole video. They show single rounds, so that
+  isn't proof. Hugo's and Oro's aren't in the playlist; by the disc's tables Hugo's differs in each round and Gill's in round 2.
+- What moves: London the boys at the post box and the traffic light; the resort its waterfall and bathers; the shop the big man, the girl and the tank;
+  the train its windows and the big tube; São Paulo the flag; New Generation's alley the washing, its Christmas street the tree's lights and the flag, its
+  village the people, Oro's cave the parrot, the pot's smoke and the sea, Gill's ruins a wide row of flames; Ibuki's the leaves, the flowers and the people. The pier's things stand still.
