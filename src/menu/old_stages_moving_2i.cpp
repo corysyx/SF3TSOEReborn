@@ -727,8 +727,10 @@ constexpr auto kHermitCave9 = Here(353, 336, {
 constexpr auto kHermitCave11 = Here(721, 416, {
     {5, 79}, {5, 80},
 });
-// The parrot. It flies out at the right and later
-constexpr auto kHermitCave12 = Going<205>({
+// The parrot. After 5541 frames it's where it began. Its first 5400 were all that there was at first, and they alone count for the colours
+// (`counted`), so that the cave looks as it did. It flies out at the right and later
+constexpr size_t kParrotOnce = 205, kParrotBackOnce = 148;  // steps
+constexpr auto kHermitCave12 = Going<214>({
     {80, 357, 673, 398, 673, 398}, {2, 358, 673, 398, 673, 398}, {2, 359, 673, 398, 673, 398}, {4, 360, 673, 398, 673, 398},
     {88, 361, 673, 398, 673, 398}, {5, 362, 673, 398, 673, 398}, {5, 363, 673, 398, 673, 398}, {6, 362, 673, 398, 673, 398},
     {6, 363, 673, 398, 673, 398}, {18, 362, 673, 398, 673, 398}, {230, 361, 673, 398, 673, 398}, {4, 360, 673, 398, 673, 398},
@@ -767,7 +769,9 @@ constexpr auto kHermitCave12 = Going<205>({
     {4, 351, 755, 396, 778, 395}, {4, 352, 778, 395, 803, 394}, {4, 353, 803, 394, 831, 393}, {4, 354, 831, 393, 861, 392},
     {4, 355, 861, 392, 893, 391}, {4, 356, 893, 391, 926, 390}, {4, 351, 926, 390, 958, 390}, {4, 352, 958, 390, 990, 390},
     {4, 353, 990, 390, 1022, 390}, {4, 354, 1022, 390, 1054, 390}, {4, 355, 1054, 390, 1086, 390}, {1, 356, 1086, 390, 1094, 390},
-    {1, 356, 1094, 390, 1094, 390}, {972, -1, 0, 0, 0, 0},
+    {1, 356, 1094, 390, 1094, 390}, {972, -1, 0, 0, 0, 0}, {30, -1, 0, 0, 0, 0},
+    {4, 368, 673, 398, 673, 398}, {4, 369, 673, 398, 673, 398}, {40, 357, 673, 398, 673, 398}, {4, 366, 673, 398, 673, 398},
+    {20, 367, 673, 398, 673, 398}, {6, 366, 673, 398, 673, 398}, {32, 367, 673, 398, 673, 398}, {1, 357, 673, 398, 673, 398},
 });
 // The candle
 constexpr auto kHermitCave10 = Here(841, 352, {
@@ -780,8 +784,8 @@ constexpr auto kHermitCave5 = Here(801, 400, {
 constexpr auto kHermitCave6 = Here(793, 336, {
     {5, 28}, {5, 29}, {5, 30}, {5, 31}, {5, 32}, {5, 33}, {5, 34}, {5, 35}, {5, 36}, {5, 37}, {5, 38}, {5, 39},
 });
-// comes back from the left.
-constexpr auto kHermitCave13 = Going<148>({
+// comes back from the left, behind the others, and sits down again (368, 369: in the list above).
+constexpr auto kHermitCave13 = Going<172>({
     {5253, -1, 0, 0, 0, 0}, {2, 352, -22, 345, -8, 345}, {4, 353, -8, 345, 20, 345}, {4, 354, 20, 345, 48, 345}, {4, 355, 48, 345, 76, 345},
     {4, 356, 76, 345, 104, 345}, {4, 351, 104, 345, 132, 348}, {4, 352, 132, 348, 159, 350}, {4, 353, 159, 350, 186, 353},
     {4, 354, 186, 353, 211, 355}, {4, 355, 211, 355, 237, 358}, {4, 356, 237, 358, 261, 360}, {4, 351, 261, 360, 285, 362},
@@ -791,7 +795,9 @@ constexpr auto kHermitCave13 = Going<148>({
     {4, 352, 513, 384, 528, 385}, {4, 353, 528, 385, 541, 386}, {4, 354, 541, 386, 554, 387}, {4, 355, 554, 387, 566, 389},
     {4, 356, 566, 389, 578, 390}, {4, 351, 578, 390, 589, 391}, {4, 352, 589, 391, 599, 392}, {4, 353, 599, 392, 608, 393},
     {4, 354, 608, 393, 617, 393}, {4, 355, 617, 393, 625, 394}, {4, 356, 625, 394, 632, 395}, {4, 351, 632, 395, 639, 395},
-    {4, 352, 639, 395, 645, 396}, {1, 353, 645, 396, 645, 396},
+    {4, 352, 639, 395, 645, 396}, {1, 353, 645, 396, 645, 396}, {3, 353, 646, 396, 649, 396}, {4, 354, 650, 396, 654, 397},
+    {4, 355, 654, 397, 658, 397}, {4, 356, 658, 397, 661, 397}, {4, 351, 661, 397, 663, 398}, {4, 352, 663, 398, 664, 398},
+    {4, 353, 664, 398, 665, 398}, {3, 354, 665, 398, 665, 398}, {111, -1, 0, 0, 0, 0},
 });
 // Bats, three groups
 constexpr auto kHermitCave1 = Here(397, 192, {
@@ -817,11 +823,11 @@ constexpr MovingThing kHermitCaveThings[] = {
     {0, 95, 0, 64, false, false, false, 7, {}, 0, kHermitCave8},
     {0, 95, 0, 64, false, false, false, 7, {}, 0, kHermitCave9},
     {1, 90, 0, 64, false, false, false, 7, {}, 0, kHermitCave11},
-    {1, 86, 0, 88, false, false, false, 7, {}, 0, kHermitCave12},
+    {1, 86, 0, 88, false, false, false, 7, {}, 0, kHermitCave12, 64, 0, std::span(kHermitCave12).first(kParrotOnce)},
     {1, 83, 0, 64, false, false, false, 7, {}, 0, kHermitCave10},
     {1, 81, 0, 64, false, false, false, 7, {}, 0, kHermitCave5},
     {1, 80, 0, 64, false, false, false, 7, {}, 0, kHermitCave6},
-    {1, 80, 0, 88, false, false, false, 7, {}, 0, kHermitCave13},
+    {1, 80, 0, 88, false, false, false, 7, {}, 0, kHermitCave13, 64, 0, std::span(kHermitCave13).first(kParrotBackOnce)},
     {1, 79, 0, 88, false, false, false, 7, {}, 0, kHermitCave1},
     {1, 79, 0, 88, false, false, false, 7, {}, 0, kHermitCave2},
     {1, 79, 0, 88, false, false, false, 7, {}, 0, kHermitCave3},

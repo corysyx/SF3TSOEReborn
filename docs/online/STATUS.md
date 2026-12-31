@@ -554,3 +554,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-31 (Track A): **stage 3 of the music menu: playlists with names.** START on Content > Music: up to 30 of them, each for as many places as one likes, and five ready-made ones. They go on from stage to
   stage. There's a tab for them where songs are picked for a place. How: [add-ons.md](../add-ons.md). Only what this PC hears: `kOnlineVersion` stays 32. Two others checked it and found that a playlist couldn't
   take the place of several songs; that and the smaller things are put right. **Not yet in the real game.** Next: fighters' songs (stage 4), after the player has tried this.
+- 2026-12-31 (Track A): **filters, RANDOM, and three things that move. Needs `kOnlineVersion` 33: both PCs need the new version** (RANDOM draws another stage on an older one).
+  1. *DRAW FILTER* (was FILTER) has 13 choices, *CRT FILTER* 15, and *CURVED SCREEN* is a row of its own; all three can be on at once. How: [crt-filter.md](../crt-filter.md). The game's own FILTER byte never gets more
+  than its three values. Half the CRT strength no longer shows a second picture at the rim. 2. *RANDOM* on STAGE SELECT draws from the game's stages and the old ones as one list; online only from those that both have:
+  [old-stages.md](../old-stages.md). 3. *Old stages*: the parrot in 2nd Impact's grotto lands, the girl in New Generation's antique shop and the sleeper in its grotto move as a round starts. The stages have to be made again for
+  that. Compared on software Direct3D 12 and Vulkan, the options screen played by a script, RANDOM's hooks with a stand-in for the game. **Not yet in the real game.** Waiting for the player's choice: the title screen.

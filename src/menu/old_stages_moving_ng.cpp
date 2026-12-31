@@ -29,6 +29,7 @@ struct Written {
     std::span<const Row> rows;
     uint8_t scale = 64, rounds = 7, when = 0;
     std::span<const MovingStep> steps = {};  // instead of rows; it stays at the last one
+    std::span<const Row> counted = {};       // MovingThing::counted, as rows
 };
 struct WrittenStage {
     std::string_view id;
@@ -541,14 +542,20 @@ constexpr Row kFirstAntiqueShop4[] = {
     {91, 917, 20, 10, 0, 241, 376}, {7, 917, 20, 10, 91, 240, 376, -2}, {80, 926, 11, 8, 8, 238, 376, -30}, {96, 926, 11, 8, 80, 208, 376, -36},
     {30, 926, 11, 8, 80, 172, 376, -12}, {73, 849, 20, 8, 88, 161, 376}, {13, 849, 20, 8, 1, 162, 376, 4},
 };
+// The girl waits, fans herself three times and then reads on: 272 frames as each round starts. Without that she was the second list, which
+// still counts for the colours, so that the shop looks as it did.
 constexpr Row kFirstAntiqueShop5[] = {
+    {128, 784}, {48, 785, 6, 8}, {8, 789}, {8, 788}, {8, 787}, {24, 788, 3, 8}, {8, 789}, {8, 788}, {8, 787}, {24, 788, 3, 8},
+    {32, 791}, {24, 792, 3, 8}, {32, 795}, {8, 794}, {8, 793}, {8, 792},
+};
+constexpr Row kFirstAntiqueShop5Counted[] = {
     {5, 791}, {32, 792, 4, 8}, {24, 795}, {8, 794}, {8, 793}, {8, 792}, {32, 791},
 };
 constexpr Written kFirstAntiqueShopThings[] = {
     {kNear, 86, 1, 64, false, false, false, 273, 416, 1, {}, kFirstAntiqueShop1},
     {kNear, 86, 1, 80, false, false, false, 553, 424, 1, {}, kFirstAntiqueShop2},
     {kNear, 85, 1, 82, false, false, true, 0, 0, 0, {}, kFirstAntiqueShop3}, {kNear, 85, 1, 80, false, false, false, 0, 0, 1, {}, kFirstAntiqueShop4},
-    {kNear, 83, 1, 80, false, false, false, 497, 448, 1, {}, kFirstAntiqueShop5},
+    {kNear, 83, 1, 80, false, false, false, 497, 448, 10, {}, kFirstAntiqueShop5, 64, 7, kEachRound, {}, kFirstAntiqueShop5Counted},
 };
 constexpr uint16_t kFirstAntiqueShopInstead[] = {
     4, 5, 6, 7, 10,
@@ -1440,7 +1447,12 @@ constexpr Row kFirstHermitCave13[] = {
 constexpr Row kFirstHermitCave14[] = {
     {8, 346}, {8, 343}, {24, 345, 3, 8}, {32, 349, 2, 8, 8}, {8, 348}, {8, 347}, {72, 343}, {40, 344, 2, 8}, {18, 346},
 };
+// It sleeps, stirs and gets up: 244 frames as each round starts. The second list is what it was without that, for the colours.
 constexpr Row kFirstHermitCave15[] = {
+    {103, 320}, {10, 321}, {7, 322}, {5, 321}, {7, 322}, {7, 321}, {6, 322}, {7, 321}, {36, 322}, {4, 323}, {5, 324}, {5, 325}, {19, 326}, {23, 327},
+    {7, 328}, {7, 329}, {4, 327}, {4, 328}, {15, 329}, {6, 327}, {6, 328}, {14, 329}, {10, 330}, {12, 331}, {69, 327},
+};
+constexpr Row kFirstHermitCave15Counted[] = {
     {8, 329}, {34, 327, 5, 12, 38}, {57, 327}, {7, 328}, {7, 329}, {12, 327, 3, 4}, {11, 329}, {18, 327, 3, 6}, {8, 329},
 };
 constexpr Row kFirstHermitCave16[] = {
@@ -1467,7 +1479,7 @@ constexpr Written kFirstHermitCaveThings[] = {
     {kNear, 79, 0, 64, false, false, false, 817, 400, 1, {}, kFirstHermitCave12},
     {kNear, 77, 0, 88, false, false, false, 465, 408, 1, {}, kFirstHermitCave13},
     {kNear, 76, 0, 88, false, false, false, 473, 424, 1, {}, kFirstHermitCave14},
-    {kNear, 75, 0, 88, false, false, false, 494, 431, 1, {}, kFirstHermitCave15},
+    {kNear, 75, 0, 88, false, false, false, 494, 431, 14, {}, kFirstHermitCave15, 64, 7, kEachRound, {}, kFirstHermitCave15Counted},
     {kNear, 75, 0, 88, false, false, false, 412, 432, 1, {}, kFirstHermitCave16},
     {kNear, 74, 0, 88, false, false, false, 701, 456, 1, {}, kFirstHermitCave17},
 };
@@ -1565,12 +1577,13 @@ constexpr WrittenStage kStages[] = {
     {"ng-burning-ruins", kFirstBurningRuinsInstead, kFirstBurningRuinsInsteadBoxes, kFirstBurningRuinsThings},
 };
 
-std::vector<MovingStep> Steps(const Written& thing, uint16_t& again)
+std::vector<MovingStep> Steps(const Written& thing, std::span<const Row> rows, uint16_t& again)
 {
-    std::vector<MovingStep> steps(thing.steps.begin(), thing.steps.end());
+    std::vector<MovingStep> steps;
+    if (rows.data() == thing.rows.data()) steps.assign(thing.steps.begin(), thing.steps.end());
     if (!steps.empty()) again = uint16_t(steps.size() - 1);
-    for (size_t i = 0; i < thing.rows.size(); ++i) {
-        const Row& row = thing.rows[i];
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const Row& row = rows[i];
         if (i == thing.again) again = uint16_t(steps.size());
         for (int t = 0; t < row.frames; ++t) {
             MovingStep now{1, kGone, 0, 0};
@@ -1595,10 +1608,12 @@ Made Make()
     for (const WrittenStage& stage : kStages) {
         std::vector<MovingThing> things;
         for (const Written& thing : stage.things) {
-            uint16_t again = 0;
-            made.steps.push_back(Steps(thing, again));  // a vector that's moved keeps its place in memory
-            things.push_back({thing.onto, thing.depth, thing.list, thing.row, thing.mirrored, thing.many_colours, thing.one_row, thing.rounds, thing.boxes, again, made.steps.back(), thing.scale,
-                              thing.when});
+            uint16_t again = 0, none = 0;
+            made.steps.push_back(Steps(thing, thing.rows, again));  // a vector that's moved keeps its place in memory
+            const std::span<const MovingStep> steps = made.steps.back();
+            if (!thing.counted.empty()) made.steps.push_back(Steps(thing, thing.counted, none));
+            things.push_back({thing.onto, thing.depth, thing.list, thing.row, thing.mirrored, thing.many_colours, thing.one_row, thing.rounds, thing.boxes,
+                              again, steps, thing.scale, thing.when, thing.counted.empty() ? std::span<const MovingStep>() : made.steps.back()});
         }
         made.things.push_back(std::move(things));
         made.stages.push_back({stage.id, stage.instead, stage.instead_boxes, made.things.back()});

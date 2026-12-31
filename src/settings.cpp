@@ -140,12 +140,12 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 22> kBasicCvarNames = {
+constexpr std::array<const char*, 24> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
     "show_game_fps", "button_icons", "show_online_ping", "online_friends",
-    "online_friends_only", "crt_filter", "crt_strength", "fullscreen_in_front"};
+    "online_friends_only", "draw_filter", "crt_filter", "crt_strength", "screen_curve", "fullscreen_in_front"};
 
 
 // audio_volume is stored (and applied to samples by the SDL audio driver) as
@@ -858,9 +858,19 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     if (ImGui::Button("No, keep them")) hd_asks_ = 0;
   }
 
-  // The same setting as CRT FILTER on the game's own options screen
+  // The same settings as DRAW FILTER, CRT FILTER and CURVED SCREEN on the game's own options screen
   void DrawFilter() {
     if (!rex::cvar::GetFlagInfo("crt_filter")) return;
+    const size_t draw = video::DrawRow();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Draw filter");
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##draw", video::kDrawFilters[draw].words)) {
+      for (size_t i = 0; i < video::kDrawFilters.size(); ++i)
+        if (ImGui::Selectable(video::kDrawFilters[i].words, i == draw)) video::PickDraw(i);
+      ImGui::EndCombo();
+    }
     const size_t row = video::RowOf(rex::cvar::GetFlagByName("crt_filter"));
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("CRT filter");
@@ -871,9 +881,19 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
         if (ImGui::Selectable(video::kFilters[i].words, i == row)) video::Pick(i);
       ImGui::EndCombo();
     }
-    if (!row) return;
-    if (video::NeedsVulkan())
+    const size_t curve = video::CurveRowOf(rex::cvar::GetFlagByName("screen_curve"));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Curved screen");
+    ImGui::SameLine(Px(kLabelWidth));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##curve", video::kCurves[curve].words)) {
+      for (size_t i = 0; i < video::kCurves.size(); ++i)
+        if (ImGui::Selectable(video::kCurves[i].words, i == curve)) video::PickCurve(i);
+      ImGui::EndCombo();
+    }
+    if ((row || video::kDrawFilters[draw].shader || curve > 1) && video::NeedsVulkan())
       ImGui::TextWrapped("On this graphics chip the filters need Vulkan. Pick it below, under Graphics card and testing, and restart.");
+    if (!row) return Note("They show in fights, at once, and can all be on at the same time.");
     int strength = std::atoi(rex::cvar::GetFlagByName("crt_strength").c_str());
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("CRT strength");
@@ -883,7 +903,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       rex::cvar::SetFlagByName("crt_strength", std::to_string(strength), /*persist=*/true);
       SaveBasic();
     }
-    Note("Shows in fights, at once. It looks best full screen with the 4K drawing size. Smooth edges goes off with it, after a restart.");
+    Note("They show in fights, at once, and can all be on at the same time. It looks best full screen with the 4K drawing size. Smooth edges goes off with it, after a restart.");
   }
 
   void DrawFolder(const char* label, const std::filesystem::path& folder) {

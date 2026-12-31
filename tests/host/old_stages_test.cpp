@@ -197,6 +197,20 @@ int main(int count, char** words)
                 CHECK((*plain)[p + 2] == 2);
             }
         }
+        {
+            // A step more that doesn't count for the colours: those stay as they were without it, and the step is there
+            const MovingStep more[]{{4, 0, 300, 300}, {3, 0, 300, 300}, {5, 0, 340, 300}, {6, kNothingShown, 0, 0}, {9, 1, 520, 300}};
+            const MovingThing added[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 2, more, 64, 0, std::span(more).first(4)}, things[1]};
+            const MovingThing all_count[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 2, more}, things[1]};
+            const MovingStage longer{stage.id, instead, {}, added}, plain{stage.id, instead, {}, all_count};
+            const auto kept = MakeStage(stage, &longer, disc, game), shifted = MakeStage(stage, &plain, disc, game);
+            CHECK(kept && with && kept->colours == with->colours && kept->pictures == with->pictures && kept->moving.size() > with->moving.size());
+            CHECK(shifted && kept && shifted->moving.size() > 16 && kept->moving != with->moving);
+            const MovingStep other[]{{4, 0, 301, 300}};
+            const MovingThing not_there[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 2, more, 64, 0, other}};
+            const MovingStage wrong_count{stage.id, instead, {}, not_there};
+            CHECK(!MakeStage(stage, &wrong_count, disc, game));
+        }
         // Two that come when the round is decided: one that counts from the loser, and in half its size from its second step on. The still thing goes then.
         const MovingStep comes[]{{4, 1, -20, 300}, {6, 1, -10, 300, 32}};
         const MovingThing later[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 0, std::span(steps).first(1), 64, kUntilDecided},

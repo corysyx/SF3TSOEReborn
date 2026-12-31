@@ -88,6 +88,9 @@ add_host_test(stage_choice_test stage_choice_test.cpp ${REPO_SRC}/menu/stage_cho
 if(EXISTS ${REPO_SRC}/menu/old_stages_list.cpp)
     target_sources(stage_choice_test PRIVATE ${REPO_SRC}/menu/old_stages_list.cpp)
 endif()
+# The page's hooks themselves, with stand_in/ in place of the toolkit's headers
+add_host_test(stage_hook_test stage_hook_test.cpp ${REPO_SRC}/menu/stage_plate_hook.cpp ${REPO_SRC}/menu/stage_choice.cpp ${REPO_SRC}/menu/stage_plate.cpp)
+target_include_directories(stage_hook_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stand_in)
 add_host_test(hd_progress_test hd_progress_test.cpp ${REPO_SRC}/menu/hd_progress.cpp)
 add_host_test(hd_files_test hd_files_test.cpp ${REPO_SRC}/menu/hd_files.cpp)
 add_host_test(button_icons_test button_icons_test.cpp ${REPO_SRC}/menu/button_icons.cpp ${REPO_SRC}/colours/menu_row.cpp

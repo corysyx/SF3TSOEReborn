@@ -42,6 +42,9 @@ struct MovingThing {
     std::span<const MovingStep> steps;
     uint8_t scale = 64;         // of 64: how big its pieces are drawn, from their own 0, 0. For what's far away or drives off
     uint8_t when = 0;
+    // The steps that count for the stage's colours, when not all of them do: each is one of `steps`, at the same place. The rows of colours are
+    // chosen for the whole stage at once, so a step more would shift colours everywhere a little. Something that's added later isn't in here.
+    std::span<const MovingStep> counted = {};
 };
 struct MovingStage {
     std::string_view id;                  // OldStage::id

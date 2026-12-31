@@ -42,8 +42,9 @@ std::optional<StageFiles> MakeStage(const OldStage& stage, std::span<const uint8
 // The same with a list of what moves that isn't the stage's own; nullptr: nothing does
 std::optional<StageFiles> MakeStage(const OldStage& stage, const MovingStage* moving, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
 // What there is to know about it, as stage.txt beside the two files: `name`, `line1` to `line3`, `far` with two 16.16 numbers in hex, and `made`: kMadeNow.
-// That goes up when stages made before lack something, so that the player is told to make them again. 2: rounds and K.O.s; 3: the waterfall at night.
-inline constexpr int kMadeNow = 3;
+// That goes up when stages made before lack something, so that the player is told to make them again. 2: rounds and K.O.s; 3: the waterfall at night;
+// 4: how the parrot lands in 2nd Impact, and what the girl in the shop and the sleeper in the cave do as a round starts in New Generation.
+inline constexpr int kMadeNow = 4;
 std::string StageText(const OldStage& stage);
 StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
 

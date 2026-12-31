@@ -92,4 +92,14 @@ uint8_t StepAfter(uint8_t now, bool right, uint8_t games, uint64_t there)
     return right && step.before != kRandomStage && games == kRandomStage && !list.empty() ? list.front() : games;
 }
 
+uint8_t DrawStage(uint32_t number, uint64_t there, std::optional<uint8_t> last)
+{
+    std::vector<uint8_t> all;
+    for (uint8_t stage = 0; stage < kGamesStages; ++stage)
+        if (stage != kNoStage) all.push_back(stage);
+    std::ranges::copy(List(there), std::back_inserter(all));
+    if (last) std::erase(all, *last);  // the others stay as likely as each other
+    return all[number % all.size()];
+}
+
 }  // namespace sf3tsoereborn::menu

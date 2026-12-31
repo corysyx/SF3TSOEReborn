@@ -68,8 +68,20 @@ isn't there, is broken or isn't read yet, the round stays where the last one was
 **On the STAGE SELECT page** (`src/menu/stage_choice.*`, `stage_plate*`): to the right of the game's own stages and RANDOM come 2nd Impact's, then New Generation's. The page keeps
 the stage in the byte `0x8343650A` (20: RANDOM). An old stage is `0x40` + its number there (`OldStage::number`, for good), so the page's state is saved and played again online like the
 rest. `sub_822DF760` is left and right, `sub_822DF960` gives the match its stage (13 for all of ours), `sub_823700D8` draws the name, letter by letter from the plates of the game's own.
-Online the greeting has 64 bits, the stages that a PC has; only those that both have are there, and only in player matches with extras (`rules::ExtrasOnline`). RANDOM has the game's own only.
+Online the greeting has 64 bits, the stages that a PC has; only those that both have are there, and only in player matches with extras (`rules::ExtrasOnline`). **RANDOM** draws from
+the game's own stages and all of ours on the page as one list, each as likely as any other (below).
 Another fight mode forgets the pick; a rematch keeps it. Making them again swaps whole folders, so a match never loads half of one.
+
+**What RANDOM draws** (`DrawStage` in `src/menu/stage_choice.cpp`, the hook of `sub_822DF960` in `stage_plate_hook.cpp`). The game: with RANDOM (20) in the byte, `sub_822DF960` calls `0x8222D380`, which takes a
+number % 20 and makes 18 of 17, which is no stage, so 18 comes twice as often (run in the emulator: 375 of 4000, the others about 200). In a match online (`0x82494A18`) the number is the first one of a generator
+started from `0x83358A68`, and the draw (0 to `0x7FFFFFFF`) is left there for the next time. The match's host makes that number and sends it (`0x82215E48`, `0x82215F50`), and it's among what the game
+saves and winds back. On one PC another generator is used and `0x83358A68` stays. Arcade mode and the like take a fighter's home there, and have no such page. Ours: the game's 19 stages, then the page's others in its
+order, are one list, and the stage is number % how many. Online the number is what the game left in `0x83358A68`, and the list is what both PCs said they have as they connected, the same as for picking by hand:
+so both get the same stage, one that either lacks can't come, and a frame that's played again gives the same. If the game left no new number there, it's the game's own stage. On one PC the number is our own,
+and the stage of the match before doesn't come again. Online that isn't done: nothing that's saved and the same on both PCs knows the last stage, and a guess that differs would put the two on different stages.
+In ranked matches and tournaments, and with a friend whose version has none of this, RANDOM is the game's. The byte stays 20, so the page is on RANDOM again the next time; the match (files, song, the red
+colours) goes by what was drawn, like one picked by hand. While the stage loads (`0x83435DA0` is 3) the page's name is that of the drawn stage. A PC with an older version would draw another stage, so the
+online version has to differ. `tests/host/stage_hook_test.cpp` runs the hooks with a stand-in for the game, on one PC and on two with other stages.
 
 **The red moon** (`3s-red-moon`, number 33; `src/menu/red_moon.*`) stands on the same page, right after the game's own stages. Everybody has it, and nothing is made or read for it. In the arcade's 3rd Strike
 stage 15 is Shin Akuma's: Akuma's pictures, things and song with red colours. The game has only the green ones (`Colors/bg140.bin`, 17 rows). So it's the game's stage 14, and `MakeRed` turns the rows red as
@@ -100,6 +112,15 @@ San Francisco Pier and Ruins at Sunset have none, as nothing moves there. `stage
   place is the missing `B09`; ours is `2i-waterfall-at-night`. Her vulture flies away after 4 s, in each round.
 - **As a round is decided** (`when` in `old_stages_moving.h`): below, under "Rounds and K.O. in the disc's programs".
 - **Ours, not the disc's**: Oro's parrot flies on to the edges of our wider picture, at its last speed. The flag in São Paulo doesn't move in the disc's program, although it was noted from the video.
+- **The parrot's whole turn** in 2nd Impact is 5541 frames: it sits, flies out, comes back, lands (two pictures of its own) and sits for 103 more.
+  Until recipe 4 ours was cut at 5400, in the air, and it jumped onto its perch. New Generation's was whole.
+- **As a round starts** (recipe 4): New Generation's girl in the antique shop stands for 128 frames and fans herself three times before she reads (272
+  frames), and the one who sleeps in Oro's cave stirs and gets up (244 frames). The disc's program makes all things anew with each round, so both are
+  `kEachRound`. The lists had only what repeats after frame 300.
+- **`counted`** (`MovingThing`, and as rows in New Generation's list): the steps that count for the colours when not all do. The 64 rows are fitted to
+  the whole stage at once, and one step more made the maker choose other rows: up to 150,000 dots of a picture a shade off, though nothing was wrong
+  with either. So what's added later doesn't count, and `Colors/bg130.bin` of the three stages is the same file as before. Each counted step has to be
+  one of the thing's steps at the same place, or the stage isn't made.
 - `tests/host/old_stage_look.cpp` puts a made stage together from its files and gives pictures or a film. `check` says whether `stage13.ppg` is the same as `moving.bin` at its start.
 
 ## The pieces that stand on a picture (Double Impact disc)
@@ -119,7 +140,11 @@ holes: on the pier the front of the bicycle, the back of the bench, a rail and t
 - The disc's game moves two of the pier's things from where their numbers put them: the lamp with its flag 176 right and 176 up, onto the grey post, and the
   ropes 49 right. Measured from a picture of the whole stage.
 
-### Where things stand on two more stages (2nd Impact, measured from recordings of the arcade game; not in the game yet)
+### Where things stand on two more stages (2nd Impact, measured from recordings of the arcade game)
+
+Notes from before the stages were made. All three are in the game now, by the tables of the disc's program (next section) and not by these
+measurements: the monkey, the fish and the bamboo are placed, and the fish and the monkey move. The street's old man (310), woman in pink (390) and
+shop sign (290) are pieces of New Generation that are still in 2nd Impact's file: its program shows none of them, in any round.
 
 Number in the list, then the left and upper edge of the thing on the 1024 by 512 picture.
 
@@ -177,6 +202,36 @@ with the videos; none is in the game yet.
   near picture is the same drawing as New Generation's waterfall, and all 32 rows of its colours are in the disc's 2nd Impact program (`0x20456C`). Which row each square has is in
   `src/menu/old_stages_night.h`, looked up in the arcade game's map of the stage; every picture is from the player's disc. What 2nd Impact drew anew (elephant, ground, far trees, cliffs)
   is New Generation's drawing in 2nd Impact's colours, matched by brightness, so the elephant is awake. The stars are those of the bridge, and the fire is drawn by our program.
+
+### What still doesn't move, and why
+
+Looked for on 31 Dec 2026 in four ways, each for all stages and rounds. (1) Every piece that the disc's programs show in the recorded runs (2nd Impact
+10,800 frames, New Generation 7,200 or 16,000) against our lists and recipes: only the parrot's two landing pictures, the girl's seven and the
+sleeper's seven were missing; they're in now. One more is left: somebody in Ryu's village (kind 18, pieces 185 to 189) does something for 497 of 7,200
+frames that isn't in the stretch that ours repeats. (2) All of the program's memory that changes from frame to frame while it runs a stage (2nd
+Impact): only its things, the numbers of the pictures that take turns, the places of the layers, and a random number. No colours, no lines that are
+shifted. (3) Runs about four to eight times as long (40,000 and 60,000 frames): nothing new in 2nd Impact; in New Generation only other ways of what
+ours has one way of (London's carriage, the bridge's far birds, the parrot, one more cloud). (4) The things' first 300 frames against what they
+repeat: the girl and the sleeper, above.
+
+So what's left needs something that the stage's files and the game's reader don't have:
+
+- **Bystanders who flinch when a fighter is hit beside them.** The things ask `0x8C0D7DFC` (2nd Impact; New Generation's are under "Not done"): the
+  fighter's state (`+0x26` is 1, `+0x28` from 14 to 23) and how far he is. Run with that set by hand for half a second, both fighters at 150, 300, ...
+  900: in the tram street of both games six things, the birds in the cages among them, show 2 to 13 other pieces when it's at 750, and in New
+  Generation's alley three small things at the left (kind 70) when it's at 150. 24 stage-rounds of 2nd Impact read those two words; the others didn't
+  react to this one state, which doesn't prove that they never do. It would take a new `when` and, in the game, a hit's place and time from memory
+  that's kept for a match online.
+- **Somebody in Ryu's village** (New Generation, kind 18, pieces 185 to 189): the 497 frames named above, once in the two minutes that were recorded. Ours repeats 2136 frames without
+  them. It needs that thing's stretch cut anew, about twice as long, with the old one as `counted`: not done yet, nothing else stands in its way.
+- **Other ways and looks that the dice choose**: which of two men, a tree or a motorbike (`choices` in the New Generation file), how long somebody
+  waits, which way a carriage goes. Ours is one recorded way. Nothing stands still because of it.
+- **Something hidden behind the Christmas tree** (New Generation's Winter Street, piece 79 at 449, 397) is one dot further right for 1/60 s every 10
+  to 35 s. It can't be seen.
+- **15 pictures of the man at the table in São Paulo** (2nd Impact's `B0D`, 26 to 40) that no run showed, neither with a round decided nor with a hit
+  beside him. Not known when the disc shows them, so nothing is done with them. The same file has no second picture of the flag.
+- The rest is under "Not done" below: the vulture in front of the fighters, the bridge that gives way, the boards at the waterfall, the child's curve,
+  the petals.
 
 ### Rounds and K.O. in the disc's programs
 

@@ -1,4 +1,4 @@
-// The last step of a fight's picture: our CRT filters and "Smooth", in the place of the game's own scan line shader
+// The last step of a fight's picture: our draw and CRT filters, in the place of the game's own scan line shader
 // (PS_SF3Scanline, 3CA0229867680A80). For Direct3D 12, with the same inputs as the toolkit's translation of that shader.
 // scripts/build_shaders.py makes src/video/final_picture_shader.h of it.
 #define vec2 float2
@@ -10,8 +10,9 @@
 #define GLOBAL static
 
 cbuffer System : register(b0) { uint4 system_[16]; };       // the toolkit's: 0 flags, 11 how colours are kept, 15 a factor
-cbuffer Settings : register(b1) { float4 settings[3]; };    // 0 is the game's mBlendConsts; w is ours: filter + strength / 2,
-                                                            // and 16 more when the bars' pictures are bound
+cbuffer Settings : register(b1) { float4 settings[3]; };    // 0 is the game's mBlendConsts; w is ours: CRT filter + strength / 2,
+                                                            // 16 more when the bars' pictures are bound, 32 times the draw filter
+                                                            // and 512 times how round the glass is
 // 0: y the sampler, z the picture. 2: x the layer of the bars, w how near the fight is; 1: y how near the bars are.
 // The game has its scan lines, noise and shade in those three; video/crt_filter.cpp puts ours there.
 cbuffer Where : register(b4) { uint4 where_[4]; };
@@ -60,8 +61,11 @@ float Bars(vec2 at)
     return Near(where_[1].y, at) > Near(where_[2].w, at) ? 0.0 : much;
 }
 
+CONSTANT vec2 kDots = vec2(384.0, 224.0);  // of the arcade picture
+vec3 All(float value) { return vec3(value, value, value); }
+
+#include "draw.glsl"
 #include "crt.glsl"
-#include "smooth.glsl"
 
 struct Input {
     linear float4 base : TEXCOORD0;  // xy: the place on the picture, 0 to 1
@@ -76,11 +80,14 @@ struct Input {
 float4 main(Input input) : SV_Target0
 {
     float high = 1.0 / max(abs(ddy(input.base.y)), 0.00001);
-    float own = settings[0].w;
+    int rounded = int(floor(settings[0].w / 512.0));
+    float rest = settings[0].w - float(rounded) * 512.0;
+    int draw = int(floor(rest / 32.0));
+    float own = rest - float(draw) * 32.0;
     g_layers = own >= 16.0;
     if (g_layers) own -= 16.0;
     int type = int(floor(own + 0.001));
-    vec3 colour = type == 7 ? Smooth(input.base.xy, high) : Crt(input.base.xy, input.screen.xy, high, type, saturate((own - type) * 2.0), 1.0);
+    vec3 colour = Crt(input.base.xy, input.screen.xy, high, type, saturate((own - type) * 2.0), 1.0, draw, rounded);
     float factor = asfloat(system_[15].x);
     colour *= factor;
     if (system_[0].x & (1u << 10)) colour = ToGamma(colour);

@@ -1,5 +1,6 @@
 #include "video/crt_filter.h"
 
+#include <atomic>
 #include <bit>
 #include <fstream>
 #include <span>
@@ -20,13 +21,18 @@
 #include "video/final_picture_spirv.h"
 
 REXCVAR_DEFINE_STRING(crt_filter, "off", "Video", "Makes fights look like an old screen")
-    .allowed({"off", "arcade", "trinitron", "dots", "tv", "cabinet", "lines"});
+    .allowed({"off", "arcade", "trinitron", "dots", "tv", "cabinet", "lines", "light", "cga", "vga", "glowdots", "trinitron-tv", "old-tv", "handheld", "mono"});
 REXCVAR_DEFINE_INT32(crt_strength, 100, "Video", "How strong the CRT filter is, 0 to 100").range(0, 100);
+REXCVAR_DEFINE_STRING(draw_filter, "game", "Video", "How the arcade's dots are drawn in fights. game: as the game's own setting says")
+    .allowed({"game", "crisp", "smooth", "hd-smooth", "scale2x", "scale3x", "eagle", "hq", "xbr-square", "xbr-round", "bold", "blend", "soft", "none"});
+REXCVAR_DEFINE_STRING(screen_curve, "auto", "Video", "How round the screen's front is in fights. auto: as the CRT filter has it")
+    .allowed({"auto", "off", "slight", "medium", "strong"});
 
 namespace sf3tsoereborn::video {
 
 struct State {
     bool ready = false, needs_vulkan = false;
+    std::atomic<uint8_t> games{0};  // the game's own FILTER setting, as it was last seen
     std::filesystem::path settings, folder;
 };
 State& TheState()
@@ -37,6 +43,22 @@ State& TheState()
 
 bool Ready() { return TheState().ready; }
 bool NeedsVulkan() { return TheState().needs_vulkan; }
+
+size_t DrawRow() { return DrawRowOf(rex::cvar::GetFlagByName("draw_filter"), TheState().games); }
+
+void PickDraw(size_t row)
+{
+    if (row >= kDrawFilters.size() || rex::cvar::GetFlagByName("draw_filter") == kDrawFilters[row].value) return;
+    rex::cvar::SetFlagByName("draw_filter", kDrawFilters[row].value, /*persist=*/true);
+    if (!TheState().settings.empty()) rex::cvar::SaveConfigSubset(TheState().settings, std::vector<std::string>{"draw_filter"});
+}
+
+void PickCurve(size_t row)
+{
+    if (row >= kCurves.size() || rex::cvar::GetFlagByName("screen_curve") == kCurves[row].value) return;
+    rex::cvar::SetFlagByName("screen_curve", kCurves[row].value, /*persist=*/true);
+    if (!TheState().settings.empty()) rex::cvar::SaveConfigSubset(TheState().settings, std::vector<std::string>{"screen_curve"});
+}
 
 void Pick(size_t row)
 {
@@ -145,7 +167,7 @@ void Write(uint8_t* base, uint32_t at, uint32_t value)
     for (int i = 0; i < 4; ++i) base[at + uint32_t(i)] = uint8_t(value >> (24 - 8 * i));
 }
 
-thread_local bool t_filling_options = false;
+thread_local bool t_filling_options = false, t_reading_options = false;
 thread_local float t_number = 0.0f;  // for our shader, while a picture's put together
 
 }  // namespace
@@ -153,41 +175,61 @@ thread_local float t_number = 0.0f;  // for our shader, while a picture's put to
 REX_EXTERN(sub_8222A5F8);  // the list of signed-in players
 REX_EXTERN(sub_8222B5B0);  // (list, player number): that player's saved data, or 0
 REX_EXTERN(sub_82231C48);  // whether a fight is on the screen
+
+namespace {
+
+// The saved data of the player whose settings count, or 0. The game's functions run on a copy of the registers, further down the stack, so that its
+// own call carries on untouched.
+uint32_t SavedData(const PPCContext& ctx, uint8_t* base)
+{
+    const uint32_t game = Read(base, kGame);
+    if (!game || Read(base, game + 0x44) == ~0u) return 0;
+    PPCContext call = ctx;
+    call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
+    sub_8222A5F8(call, base);
+    if (!call.r3.u32) return 0;
+    call.r4.u64 = Read(base, game + 0x44);
+    sub_8222B5B0(call, base);
+    return call.r3.u32;
+}
+
+}  // namespace
+
 REX_EXTERN(__imp__sub_82231C98);
 REX_EXTERN(__imp__sub_82232148);
+REX_EXTERN(__imp__sub_8227BE48);
 REX_EXTERN(__imp__sub_8227BEA0);
+REX_EXTERN(__imp__sub_8227B8F8);
+REX_EXTERN(__imp__sub_824D7F30);
 REX_EXTERN(__imp__sub_8227B338);
 REX_EXTERN(__imp__sub_824D4000);
+REX_EXTERN(__imp__sub_8227ACA0);
 
 // Puts the picture together, once a frame. Its last step is the game's scan line shader, now ours, and only runs with scan lines on.
 REX_HOOK_RAW(sub_82231C98)
 {
-    const auto original = [&] { __imp__sub_82231C98(ctx, base); };
-    const uint32_t game = Read(base, kGame);
-    if (!TheState().ready || !game || Read(base, game + 0x44) == ~0u) return original();
-    PPCContext call = ctx;  // a copy, further down the stack, so that the game's own call carries on untouched
-    call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
-    sub_8222A5F8(call, base);
-    if (!call.r3.u32) return original();
-    call.r4.u64 = Read(base, game + 0x44);
-    sub_8222B5B0(call, base);
-    const uint32_t saved = call.r3.u32;
-    if (!saved) return original();
+    const uint32_t saved = TheState().ready ? SavedData(ctx, base) : 0;
+    if (!saved) return __imp__sub_82231C98(ctx, base);
 
-    uint8_t& smoothing = base[saved + kSmoothing];
-    const uint8_t before = smoothing;
+    uint8_t& own = base[saved + kSmoothing];
+    if (own > 2) own = 0;  // the game looks it up in a table of three
+    const uint8_t before = own;
+    TheState().games = before;
+    const DrawFilter& draw = kDrawFilters[DrawRow()];
     const int kind = kFilters[RowOf(rex::cvar::GetFlagByName("crt_filter"))].shader;
-    const int shown = kind ? kind : before == 1 ? kSmooth : 0;
-    Write(base, saved + kScanLines, shown ? 1 : 0);
-    if (!shown) return original();
-    t_number = ForShader(shown, shown == kSmooth ? 100 : REXCVAR_GET(crt_strength));
+    const int curve = int(CurveRowOf(rex::cvar::GetFlagByName("screen_curve")));
+    const bool ours = kind || draw.shader || curve > 1;  // 0 leaves it to the CRT filter, and 1 is flat
+    Write(base, saved + kScanLines, ours ? 1 : 0);
 
-    // Our shader wants the arcade's dots as they are, which is what "Crisp" leaves
+    PPCContext call = ctx;
+    call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
     sub_82231C48(call, base);
-    const bool swap = call.r3.u32 && before;
-    if (swap) smoothing = 0;
-    original();
-    if (swap && !smoothing) smoothing = before;
+    // Our shader wants the arcade's dots as they are, which is what "Crisp" leaves. Outside of fights the game's own setting stays.
+    const uint8_t now = !call.r3.u32 ? before : ours ? 0 : draw.games;
+    own = now;
+    if (ours) t_number = ForShader(kind, REXCVAR_GET(crt_strength), draw.shader, curve);
+    __imp__sub_82231C98(ctx, base);
+    if (own == now) own = before;
     t_number = 0.0f;
 }
 
@@ -212,6 +254,38 @@ REX_HOOK_RAW(sub_82232148)
     for (int i = 0; all && i < 3; ++i) Write(base, kDrawing + kSlots[i], own[i]);
 }
 
+// The options screen says which value of the filter row was picked. The game keeps the nearest of its own three.
+REX_HOOK_RAW(sub_8227BE48)
+{
+    if (const size_t row = ctx.r3.u32 & 0xFF; TheState().ready && row < kDrawFilters.size()) {
+        PickDraw(row);
+        ctx.r3.u64 = kDrawFilters[row].games;
+    }
+    __imp__sub_8227BE48(ctx, base);
+}
+
+// All values of the options screen at once, as it's left. The game writes the filter row's itself and saves the player's data right after, so it's put
+// right as the game asks the screen for it: a number that isn't one of its three must never get into the file.
+REX_HOOK_RAW(sub_8227B8F8)
+{
+    t_reading_options = TheState().ready;
+    __imp__sub_8227B8F8(ctx, base);
+    t_reading_options = false;
+}
+// (object, ..., name, value): fills in the value, a kind and then a number of eight bytes
+REX_HOOK_RAW(sub_824D7F30)
+{
+    const uint32_t name = ctx.r5.u32, value = ctx.r6.u32;
+    __imp__sub_824D7F30(ctx, base);
+    if (!t_reading_options || std::string_view(reinterpret_cast<const char*>(base + name)) != "filterMode") return;
+    const double number = std::bit_cast<double>(uint64_t(Read(base, value + 8)) << 32 | Read(base, value + 12));
+    const size_t row = number >= 0 && number < double(kDrawFilters.size()) ? size_t(number) : 0;
+    PickDraw(row);
+    const auto games = std::bit_cast<uint64_t>(double(kDrawFilters[row].games));
+    Write(base, value + 8, uint32_t(games >> 32));
+    Write(base, value + 12, uint32_t(games));
+}
+
 // The options screen says which value of the scan line row was picked.
 REX_HOOK_RAW(sub_8227BEA0)
 {
@@ -232,13 +306,40 @@ REX_HOOK_RAW(sub_8227B338)
 // (object, ..., name, value): the value is a kind and then a number of eight bytes
 REX_HOOK_RAW(sub_824D4000)
 {
-    if (t_filling_options && std::string_view(reinterpret_cast<const char*>(base + ctx.r5.u32)) == "scanLines") {
-        const auto number = std::bit_cast<uint64_t>(double(RowOf(rex::cvar::GetFlagByName("crt_filter"))));
+    const std::string_view name = t_filling_options ? reinterpret_cast<const char*>(base + ctx.r5.u32) : "";
+    if (name == "scanLines") {  // once a filling: our own row's value as well, under a name that only our steps on the screen ask for
+        PPCContext call = ctx;  // further down the stack, with room for a name and a value
+        call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
+        const uint32_t shown = call.r1.u32 + 0x80, value = call.r1.u32 + 0xC0;
+        for (uint32_t i = 0; i <= kCurveShown.size(); ++i) base[shown + i] = i < kCurveShown.size() ? uint8_t(kCurveShown[i]) : 0;
+        constexpr uint32_t kNumber = 3;
+        const auto number = std::bit_cast<uint64_t>(double(CurveRowOf(rex::cvar::GetFlagByName("screen_curve"))));
+        Write(base, value, 0);
+        Write(base, value + 4, kNumber);
+        Write(base, value + 8, uint32_t(number >> 32));
+        Write(base, value + 12, uint32_t(number));
+        call.r5.u64 = shown;
+        call.r6.u64 = value;
+        __imp__sub_824D4000(call, base);
+    }
+    if (name == "scanLines" || name == "filterMode") {
+        const size_t row = name == "scanLines" ? RowOf(rex::cvar::GetFlagByName("crt_filter")) : DrawRow();
+        const auto number = std::bit_cast<uint64_t>(double(row));
         Write(base, ctx.r6.u32 + 8, uint32_t(number >> 32));
         Write(base, ctx.r6.u32 + 12, uint32_t(number));
     }
     sf3tsoereborn::menu::AddToControlsPage(ctx, base);
     __imp__sub_824D4000(ctx, base);
+}
+
+// (options screen, message, values): what the screen tells the game. Ours is the CURVED SCREEN row's value, the number at the end of the word.
+// The game's own steps compare the word with the ones they know and leave any other alone.
+REX_HOOK_RAW(sub_8227ACA0)
+{
+    const std::string_view message(reinterpret_cast<const char*>(base + ctx.r4.u32));
+    if (!message.starts_with(kCurvePicked)) return __imp__sub_8227ACA0(ctx, base);
+    const std::string_view row = message.substr(kCurvePicked.size());
+    if (TheState().ready && row.size() == 1 && row[0] >= '0' && row[0] < char('0' + kCurves.size())) PickCurve(size_t(row[0] - '0'));
 }
 
 #endif

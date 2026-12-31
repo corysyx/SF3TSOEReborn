@@ -61,17 +61,23 @@ float Bars(vec2 at)
     return NEAR(bars_near, at) > NEAR(fight_near, at) ? 0.0 : much;
 }
 
+CONSTANT vec2 kDots = vec2(384.0, 224.0);  // of the arcade picture
+vec3 All(float value) { return vec3(value, value, value); }
+
+#include "draw.glsl"
 #include "crt.glsl"
-#include "smooth.glsl"
 
 void main()
 {
     float high = 1.0 / max(abs(dFdy(base.y)), 0.00001);
-    float own = settings[0].w;
+    int rounded = int(floor(settings[0].w / 512.0));
+    float rest = settings[0].w - float(rounded) * 512.0;
+    int draw = int(floor(rest / 32.0));
+    float own = rest - float(draw) * 32.0;
     g_layers = own >= 16.0;
     if (g_layers) own -= 16.0;
     int type = int(floor(own + 0.001));
-    vec3 colour = type == 7 ? Smooth(base.xy, high) : Crt(base.xy, gl_FragCoord.xy, high, type, clamp((own - float(type)) * 2.0, 0.0, 1.0), 1.0);
+    vec3 colour = Crt(base.xy, gl_FragCoord.xy, high, type, clamp((own - float(type)) * 2.0, 0.0, 1.0), 1.0, draw, rounded);
     colour *= system_.factor.x;
     if ((system_.flags & 524288u) != 0u) colour = ToGamma(colour);
     shown_colour = vec4(colour, system_.factor.x);

@@ -1,11 +1,13 @@
 // The old stages on the game's STAGE SELECT page (stage_choice.h), of a Local Match and of a match online. Online the page is part of what both PCs
 // play with the same buttons, and wind back and play again: the byte with the stage is among what the game saves for that (0x821F8128). So a step
-// here goes by that byte and by what both said when they connected, never by what only this PC knows.
+// here goes by that byte and by what both said when they connected, never by what only this PC knows. The same goes for what RANDOM draws: online
+// it's made of the number that both games drew, which is saved too.
 
 #include "menu/stage_choice.h"
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -51,6 +53,7 @@ uint64_t sf3tsoereborn::menu::StagesHere() { return StageBits(*Choices()); }
 
 #include <array>
 #include <cstring>
+#include <random>
 
 #include <rex/hook.h>
 
@@ -72,8 +75,15 @@ constexpr uint32_t kSharp = 0x82EFC698, kSharpOwners = kSharp + 4, kSharpFirst =
 constexpr uint32_t kFromLeft = 0x00, kFromTop = 0x04, kToRight = 0x0C, kToBottom = 0x10, kPartLeft = 0x18, kPartTop = 0x1C, kPartRight = 0x20, kPartBottom = 0x24;
 constexpr uint32_t kKind = 4;            // of an object: 0 a player's handicap, 1 the stage
 constexpr uint8_t kStageName = 1;
+// RANDOM: online the game starts its generator from this number, which the host sent, and leaves its draw (up to 0x7FFFFFFF) there for the next
+// one (0x8222D380). It's saved and wound back like the stage's byte. On one PC it draws from another generator, and this stays as it is.
+constexpr uint32_t kDrawn = 0x83358A68;
+constexpr uint32_t kStep = 0x83435DA0;  // of the screen with this page: 3 from the moment the stage is decided until it's loaded (0x822DE4B0, 0x822DE608)
+constexpr uint8_t kLoads = 3;
 
 std::atomic<int> g_picked = -1;                    // the number of an old stage
+std::atomic<int> g_drawn = -1;                     // what RANDOM came to, as the byte would have it, while the page still shows; -1: nothing
+std::optional<uint8_t> g_last;                     // the stage of the last match on this PC alone, so RANDOM gives another. The game's thread
 std::atomic<const uint8_t*> g_memory = nullptr;  // the game's
 
 uint32_t Half(const uint8_t* base, uint32_t at) { return uint32_t(base[at]) << 8 | base[at + 1]; }
@@ -105,6 +115,13 @@ uint64_t StagesThere(const uint8_t* base)
     return both ? both->ours & both->theirs : 0;
 }
 
+// A number for RANDOM on one PC
+uint32_t OwnNumber()
+{
+    static std::mt19937 numbers{std::random_device{}()};
+    return uint32_t(numbers());
+}
+
 }  // namespace
 
 std::optional<std::string> sf3tsoereborn::menu::PickedOldStage()
@@ -120,6 +137,7 @@ std::optional<std::string> sf3tsoereborn::menu::PickedOldStage()
 
 REX_HOOK_RAW(sub_822DF760)
 {
+    g_drawn = -1;  // picking again: RANDOM is RANDOM
     const uint32_t buttons = Half(base, kButtons);
     const uint64_t there = StagesThere(base);
     const uint8_t now = base[kStage];
@@ -131,31 +149,53 @@ REX_HOOK_RAW(sub_822DF760)
 }
 
 // Runs once for a match, when both have picked, and what it gives is what the game loads next. A rematch doesn't come here: it's on the same stage.
+// RANDOM is drawn here too, from the game's stages and the page's others as one list: see DrawStage. The byte stays RANDOM, as the game leaves it.
 REX_HOOK_RAW(sub_822DF960)
 {
+    const uint32_t before = Word(base, kDrawn);
     __imp__sub_822DF960(ctx, base);
-    const uint8_t mode = base[kMode], kept = base[kStage];
-    const bool old = (mode == kVersus || mode == kOnline) && IsOldStage(kept);
+    const uint8_t mode = base[kMode], games = uint8_t(ctx.r3.u32);
+    const bool page = mode == kVersus || mode == kOnline;
+    uint8_t kept = base[kStage];
+    const uint64_t there = page && kept == kRandomStage ? StagesThere(base) : 0;
+    const bool random = there != 0 && games < kGamesStages;  // not without others on the page: ranked matches are as the game has them
+    if (random && mode == kVersus) kept = DrawStage(OwnNumber(), there, g_last);
+    // Online the game's own draw is the number: both have the same one, and it's the same again when this is wound back and played again. If the
+    // game didn't draw online, it stays with what the game says. Which stage came last isn't looked at: nothing that's saved and the same
+    // on both PCs knows it.
+    else if (random && Word(base, kDrawn) != before) kept = DrawStage(Word(base, kDrawn), there);
+    else if (random) REXLOG_WARN("[stages] RANDOM: the game made no number for both PCs, so it's the game's own stage {}", games);
+    const bool drew = kept != base[kStage], old = page && IsOldStage(kept);
     if (old) ctx.r3.u64 = GamesStageFor(OldStageOf(kept));
+    else if (drew) ctx.r3.u64 = kept;
     g_memory = base;
     g_picked = old ? OldStageOf(kept) : -1;
-    if (!old) return;
+    g_drawn = drew ? kept : -1;
+    if (mode == kVersus) g_last = old || drew ? kept : games;
+    if (!old) {
+        if (drew) REXLOG_INFO("[stages] RANDOM: the game's stage {}, of {} with ours", kept, std::popcount(there) + kGamesStages - 1);
+        return;
+    }
     const auto choices = Choices();
     const auto place = PlaceOf(*choices, OldStageOf(kept));
-    if (place) REXLOG_INFO("[stages] {} was picked", (*choices)[*place].id);
+    if (place) REXLOG_INFO("[stages] {} was {}", (*choices)[*place].id, drew ? "drawn by RANDOM" : "picked");
     else REXLOG_WARN("[stages] old stage {} was picked, and isn't on this PC: the game's own stage takes its place", OldStageOf(kept));
 }
 
 // The name of the stage. The game draws all of it for each of the page's three lines, three times over itself, and so are ours, letter by letter from
 // the same picture. It isn't changed, so a sharper one from scripts/hd_menus.py still takes its place.
+// While the stage loads, RANDOM's place has the name of what was drawn.
 REX_HOOK_RAW(sub_823700D8)
 {
-    const uint8_t kept = base[kStage];
-    if (base[ctx.r3.u32 + kKind] != kStageName || !IsOldStage(kept)) return __imp__sub_823700D8(ctx, base);
+    const uint8_t byte = base[kStage];
+    const int drawn = g_drawn;
+    const uint8_t kept = byte == kRandomStage && drawn >= 0 && base[kStep] == kLoads ? uint8_t(drawn) : byte;
+    if (base[ctx.r3.u32 + kKind] != kStageName || (!IsOldStage(kept) && kept == byte)) return __imp__sub_823700D8(ctx, base);
     const uint32_t before = Word(base, kSharp);
-    base[kStage] = kPlaceOfOldStages;
+    base[kStage] = IsOldStage(kept) ? kPlaceOfOldStages : kept;
     __imp__sub_823700D8(ctx, base);
-    base[kStage] = kept;
+    base[kStage] = byte;
+    if (!IsOldStage(kept)) return;
 
     const auto choices = Choices();
     const auto place = PlaceOf(*choices, OldStageOf(kept));

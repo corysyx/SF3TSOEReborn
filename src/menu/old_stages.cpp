@@ -455,6 +455,7 @@ struct Showing {
         bool operator==(const Step&) const = default;
     };
     std::vector<Step> steps;
+    std::vector<Step> counted;  // for the colours, when it isn't all of `steps` (MovingThing::counted)
 };
 struct Together {
     std::array<Cells, 2> still;  // far, near
@@ -726,10 +727,10 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         const size_t which = order[i].which;
         const MovingThing& mover = movers[which];
         const bool as_it_is = goes_past[which] || uncut[which];
-        Showing whole{mover.onto, goes_past[which], mover.rounds, mover.when, mover.again, {}};
+        Showing whole{mover.onto, goes_past[which], mover.rounds, mover.when, mover.again, {}, {}};
         // The same again on mirrored edges and copied parts: far and near, left and right
         std::array<Showing, 4> others;
-        for (size_t part = 0; part < 4; ++part) others[part] = {uint8_t(part / 2), false, mover.rounds, mover.when, mover.again, {}};
+        for (size_t part = 0; part < 4; ++part) others[part] = {uint8_t(part / 2), false, mover.rounds, mover.when, mover.again, {}, {}};
         std::map<std::array<int, 3>, std::array<Showing::Step, 5>> known;
         for (const MovingStep& step : mover.steps) {
             std::array<Showing::Step, 5> now;
@@ -792,6 +793,18 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
                 (part ? others[part - 1] : whole).steps.push_back(now[part]);
             }
         }
+        for (const MovingStep& step : mover.counted) {
+            std::array<Showing::Step, 5> now;
+            if (step.which >= 0) {
+                const auto found = known.find({look_of(step), step.x, step.y});
+                if (found == known.end()) return {};  // not one of its steps
+                now = found->second;
+            }
+            for (size_t part = 0; part < 5; ++part) {
+                now[part].frames = step.frames;
+                (part ? others[part - 1] : whole).counted.push_back(now[part]);
+            }
+        }
         const auto shown = [](const Showing& one) { return std::ranges::any_of(one.steps, [](const Showing::Step& step) { return step.picture >= 0; }); };
         if (shown(whole)) out.things.push_back(std::move(whole));
         for (Showing& one : others)
@@ -822,7 +835,7 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
                 if (cell.from != kNowhere && front[cell.from / kDots][cell.from % kDots] > i) cover.dots[At(x, y)] = cell.dot;
             }
         std::ranges::fill(passed, 0);
-        Showing trees{mover.onto, false, 7, uint8_t(all_later ? kDecided : 0), 0, {pictures.Add(cover)}};
+        Showing trees{mover.onto, false, 7, uint8_t(all_later ? kDecided : 0), 0, {pictures.Add(cover)}, {}};
         all_later = true;
         trees.steps[0].frames = 60;
         if (trees.steps[0].picture >= 0) out.things.push_back(std::move(trees));
@@ -1236,7 +1249,7 @@ std::vector<Counts> CountAll(const Together& all, const std::function<bool(int l
     for (const Showing& thing : all.things) {
         uint64_t whole = 0;
         std::map<std::array<int, 3>, uint64_t> times;
-        for (const Showing::Step& step : thing.steps) {
+        for (const Showing::Step& step : thing.counted.empty() ? thing.steps : thing.counted) {
             whole += step.frames;
             if (step.picture >= 0) times[{step.picture, step.left, step.top}] += step.frames;
         }

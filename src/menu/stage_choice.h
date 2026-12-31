@@ -55,4 +55,10 @@ StageStep StepBefore(uint8_t now, bool right, uint64_t there);
 // What the game's own step came to, for one that began at `now`: past the last of its stages come ours.
 uint8_t StepAfter(uint8_t now, bool right, uint8_t games, uint64_t there);
 
+// RANDOM: the game's own stages and those in `there` are one list, and each is as likely as any other. (The game's own draw has 20 numbers and
+// makes 18 of 17, which is no stage, so that one comes twice as often.) `number` is any 32 bits: online the one that both PCs' games drew, so
+// both get the same stage, and `there` has only what both have. `last` doesn't come again, if there's another. Gives what the byte has for it.
+inline constexpr uint8_t kGamesStages = 20, kNoStage = 17;
+uint8_t DrawStage(uint32_t number, uint64_t there, std::optional<uint8_t> last = std::nullopt);
+
 }  // namespace sf3tsoereborn::menu

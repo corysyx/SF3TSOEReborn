@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <map>
 #include <random>
 #include <set>
 
@@ -126,6 +128,59 @@ void Online()
     }
 }
 
+// RANDOM: the game's 19 and ours are one list, each as likely as any other, and never one that isn't on the page.
+void Random()
+{
+    const uint64_t there = StageBits(WithRedMoon({{"ng-hot-spring", {}}, {"san-francisco", {}}, {"2i-sao-paulo", {}}}));
+    // Every number in turn: each of the 23 comes exactly as often, and 17, which is no stage, never
+    std::map<uint8_t, int> times;
+    for (uint32_t number = 0; number < 23 * 100; ++number) ++times[DrawStage(number, there)];
+    CHECK(times.size() == 23 && !times.contains(kNoStage) && !times.contains(kRandomStage));
+    for (const auto& [stage, often] : times) CHECK(often == 100 && (stage < kGamesStages || (IsOldStage(stage) && (there >> OldStageOf(stage) & 1))));
+    for (const std::string_view id : {kRedMoon, std::string_view("ng-hot-spring"), std::string_view("san-francisco"), std::string_view("2i-sao-paulo")}) CHECK(times.contains(Kept(id)));
+    // In the page's order: the game's, then ours
+    CHECK(DrawStage(0, there) == 0 && DrawStage(16, there) == 16 && DrawStage(17, there) == 18 && DrawStage(18, there) == 19 && DrawStage(19, there) == Kept(kRedMoon) &&
+          DrawStage(22, there) == Kept("ng-hot-spring") && DrawStage(23, there) == 0);
+    // Any numbers, as the games draw them online (up to 0x7FFFFFFF): about as often
+    std::mt19937 random(11);
+    times.clear();
+    for (int i = 0; i < 23 * 2000; ++i) ++times[DrawStage(uint32_t(random()) >> 1, there)];
+    CHECK(times.size() == 23);
+    for (const auto& [stage, often] : times) CHECK(often > 1750 && often < 2250);
+    // With nothing of ours it's the game's 19, each as often: the game itself has 18 twice
+    times.clear();
+    for (uint32_t number = 0; number < 19 * 7; ++number) ++times[DrawStage(number, 0)];
+    CHECK(times.size() == 19 && std::ranges::all_of(times, [](const auto& one) { return one.second == 7 && one.first < kGamesStages && one.first != kNoStage; }));
+
+    // Not the same stage twice in a row, and the others stay as likely as each other
+    for (const uint8_t last : {uint8_t(0), uint8_t(18), Kept(kRedMoon), Kept("ng-hot-spring")}) {
+        times.clear();
+        for (uint32_t number = 0; number < 22 * 50; ++number) ++times[DrawStage(number, there, last)];
+        CHECK(times.size() == 22 && !times.contains(last) && std::ranges::all_of(times, [](const auto& one) { return one.second == 50; }));
+    }
+    uint8_t before = kRandomStage;
+    for (int i = 0; i < 5000; ++i) {
+        const uint8_t now = DrawStage(uint32_t(random()), there, before == kRandomStage ? std::nullopt : std::optional(before));
+        CHECK(now != before);
+        before = now;
+    }
+    // What came last isn't on the page any more, or was never a stage: it's any of them
+    times.clear();
+    for (uint32_t number = 0; number < 23; ++number) ++times[DrawStage(number, there, Kept("2i-london"))];
+    CHECK(times.size() == 23 && DrawStage(5, there, kNoStage) == 5 && DrawStage(5, there, kRandomStage) == 5);
+
+    // Two PCs with other stages: both say what they have as they connect, and both draw from what both have, with the number that both games made.
+    const uint64_t first = 0x3F0F0F0F1, second = 0x2FF00FF0F, both = first & second;
+    std::set<uint8_t> seen;
+    for (int i = 0; i < 20000; ++i) {
+        const uint32_t number = uint32_t(random()) >> 1;
+        const uint8_t here = DrawStage(number, first & second), friends = DrawStage(number, second & first);
+        CHECK(here == friends && here != kNoStage && (here < kGamesStages || (IsOldStage(here) && (both >> OldStageOf(here) & 1))));
+        seen.insert(here);
+    }
+    CHECK(int(seen.size()) == 19 + std::popcount(both));  // and all of those do come
+}
+
 void Plates()
 {
     CHECK(PlatePieces({}).empty() && PlatePieces({"", "...", ""}).empty());
@@ -166,6 +221,7 @@ int main()
     TheRedMoon();
     Red();
     Online();
+    Random();
     Plates();
     if (!g_failed) std::printf("ok\n");
     return g_failed ? 1 : 0;
