@@ -30,6 +30,23 @@ files, for every match; both of ours are read there. `sub_82383420` would start 
 300,116 bytes (a list of sizes in the game, `0x82E35F70`, not the file's), so a stage can't be bigger, with the 16 bytes. The colours are 8192. No folder is put on top of
 the game's files: the list of those, with their sizes, is made once as the program starts.
 
+**What moves** is in `moving.bin` beside the two files (format in `src/menu/old_stage_moving_file.h`). Without it, or when it's broken or from another making than
+`stage13.ppg`, the stage stands still and the log says why. The game's own stages are never touched.
+
+- **Where the dots are.** Each tile is a texture of its own (`0x82370F40`): 128 by 128, a byte a dot, plain lines of 256 bytes (32,768 in all, a new page), nothing swapped. The picture at
+  `0x83376C00` (near: `+8`) points to a table at `+8`, whose first number is at `+0xC`: tile t of picture p is number `0x84 + 64 * p + t`, 4 bytes each, a texture's number first.
+  `0x83310C00 + 0xB8 * number + 0x90` is what the game made, its first word the texture, and there `+0x1C` has how the graphics card is told, `+0x20` the dots' address with the format in the low 12 bits.
+- **When they're written**: by the thread that draws, just after it has shown a picture (`RegisterTick`, from the swap in its list of commands), all at once. Nothing of the next picture
+  is drawn yet, so none has half of a change. It's also the thread that takes the dots to the graphics card. From another one, a write at just that moment would be missed for good.
+  `TriggerPhysicalMemoryCallbacks` tells the engine which pages change; textures, their number and their size stay, so nothing is added to the engine's memory of pictures.
+- **Putting together** happens in a thread of its own, for the next picture: only the squares of 16 by 16 where a thing went away or came, and only those that look different are written.
+- **Time** is real time, 60 ticks a second, from the match's start. It stops when the fight does (`0x834363D0`, top bit), and frames that are played again online don't count.
+- **Rounds**: `0x83436208` counts from 0. It goes up before the screen is dark, so the change waits for `0x8232CFB0`, which puts the pictures back: the screen has been dark for four frames then and stays so for five.
+- **The end**: before the game lets go of a tile (`0x823712E8`) or makes new ones, writing stops, under a lock. Before each write the tiles are looked up again, and before the first one
+  their dots have to be those of `stage13.ppg`.
+- **Not with `texture_dump_enabled`**: the engine would save each new picture of a tile.
+- `moving.bin` needs the rows of colours that `stage13.ppg` has, and in `still` also what was put onto the far picture for the near one's two missing tiles (`SaveCorner`), or it goes where something passes.
+
 **On the STAGE SELECT page** (`src/menu/stage_choice.*`, `stage_plate*`): to the right of the game's own stages and RANDOM come 2nd Impact's, then New Generation's. The page keeps
 the stage in the byte `0x8343650A` (20: RANDOM). An old stage is `0x40` + its number there (`OldStage::number`, for good), so the page's state is saved and played again online like the
 rest. `sub_822DF760` is left and right, `sub_822DF960` gives the match its stage (13 for all of ours), `sub_823700D8` draws the name, letter by letter from the plates of the game's own.
@@ -38,6 +55,26 @@ Another fight mode forgets the pick; a rematch keeps it. Making them again swaps
 
 **Music**: each has its fighter's song from Music Pack 1 (New Generation) or 2 (2nd Impact), or Urien's without the pack (`SongOfStage`). Which song is whose was found by comparing all 25
 songs of the packs with those on the disc, whose program lists them by fighter: every one had one clear match. The packs play them at 0.84 of the speed that we took for the disc's files.
+
+## What moves while playing
+
+Each stage's folder also has `moving.bin` (format: `src/menu/old_stage_moving_file.h`): the two pictures without what moves, all pictures of what moves, and when each is where.
+San Francisco Pier and Ruins at Sunset have none, as nothing moves there. `stage13.ppg` shows how the stage starts, so without `moving.bin` it's the still stage.
+
+- **The lists** (`src/menu/old_stages_moving_2i.cpp`, `old_stages_moving_ng.cpp`; numbers only): for each thing its pieces or parts of the sheets, from the back to the front, with its steps in
+  1/60 s, and what of the still recipe it's instead of. 2nd Impact's are from runs of the disc's own program over three minutes for each stage and round. Nearly all go round exactly;
+  the child with the doll at the fair and the two behind the table in São Paulo have a stretch of 30 to 40 s, cut where it's the same as at its start.
+- **Pictures that take turns** aren't things on the disc. In 2nd Impact's program, kind 14 of the things has scripts at `0x8C17D8DC` (20 bytes each; each step a time and a number) and writes the
+  number to `0x8C71866C` + 4 * channel; `0x8C0F8D94` draws the stage's sheets by it, from lists of ten 32-bit numbers (layer, x, how wide, y, how high, sheet, x and y there, two more). That's
+  Ibuki's and Akuma's waterfalls, Akuma's fire, Ibuki's lanterns and Elena's river. Hugo's sails open as each round starts (`0x8C6B0B20` counts 11/60 s each; ours do it once for a match). The disc draws four of
+  those 13 pictures from the same place, most likely by mistake: ours are each from their own. The land behind Necro's train is the third picture, 5 dots to the right in each 1/60 s.
+- **The maker** cuts each picture down to what isn't covered by something that stands still in front, so it can go on top. Mirrored edges and copied parts go along with what they're from; only things that
+  wander aren't seen in copied parts. What would take too many cut pictures (clouds) stays whole, and what stands in front comes once more on top. The land behind the train is `behind`: only seen through holes.
+- **Colours**: a square's row suits all that's ever on it, by how long it's there. The nearest colour is the one with the least 3 r² + 5 g² + 2 b².
+- **By rounds**: at Hugo's fair the big mug and a crate are only there in round 1, one sleeps on the pier from round 2 on, and a table comes in round 3. Gill's shooting stars are in round 1 only. Elena's second
+  place is the missing `B09`, so hers is the bridge in all rounds. Her vulture flies away after 4 s, for good.
+- **Ours, not the disc's**: Oro's parrot flies on to the edges of our wider picture, at its last speed. The flag in São Paulo doesn't move in the disc's program, although it was noted from the video.
+- `tests/host/old_stage_look.cpp` puts a made stage together from its files and gives pictures or a film. `check` says whether `stage13.ppg` is the same as `moving.bin` at its start.
 
 ## The pieces that stand on a picture (Double Impact disc)
 

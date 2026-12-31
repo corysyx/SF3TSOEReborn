@@ -24,6 +24,7 @@
 #include <rex/system/xmemory.h>
 
 #include "menu/old_stage_file.h"
+#include "menu/old_stage_moving_here.h"
 #include "menu/old_stages_here.h"
 
 namespace {
@@ -33,7 +34,7 @@ constexpr uint32_t kFarTiles = 0x8210226C;  // of stage 13, a bit for each of th
 constexpr uint32_t kOfTheJungle = 0xFFFFFF38, kAll = 0xFFFFFFFF;
 
 // Everything that's loaded for a stage is asked for at once, as a group with the stage's number and 20
-constexpr uint32_t kGroupOfTheJungle = 20 + 13;
+constexpr uint32_t kFirstGroup = 20, kGroupOfTheJungle = kFirstGroup + 13, kStages = 22;
 constexpr std::string_view kPicturesName = "Stage/stage13.ppg", kColoursName = "Colors/bg130.bin";
 // Of what reads a file in the background: done, where to, how long
 constexpr uint32_t kDone = 0x1C, kWhere = 0x20, kLong = 0x24;
@@ -107,8 +108,10 @@ REX_HOOK_RAW(sub_8230DC30)
             const std::string shown(name.begin(), name.end());
             if (g_files) REXLOG_INFO("[stages] {} is loaded in place of stage 13", shown);
             else REXLOG_ERROR("[stages] {} can't be used, so it's the game's own stage 13: {}", shown, wrong);
+            if (g_files) sf3tsoereborn::menu::LoadMoving(stage->folder, *g_files);
         }
     }
+    if (const uint32_t group = uint16_t(ctx.r3.u32); !g_files && group >= kFirstGroup && group < kFirstGroup + kStages) sf3tsoereborn::menu::NothingMoves();
     __imp__sub_8230DC30(ctx, base);
 }
 
@@ -141,6 +144,7 @@ REX_HOOK_RAW(sub_822CD028)
 {
     g_old = false;
     g_far.reset();
+    sf3tsoereborn::menu::PictureGoes(0);
     if (*At(base, kStage) == 13 && Read(At(base, kFarTiles)) == kOfTheJungle) {
         if (const auto loaded = Loaded(base); loaded && loaded->tiles == sf3tsoereborn::menu::kAllTiles) {
             g_old = true;
@@ -156,6 +160,26 @@ REX_HOOK_RAW(sub_822CD028)
     }
     __imp__sub_822CD028(ctx, base);
     if (told) Write(base, kOfTheJungle);
+    if (told) sf3tsoereborn::menu::TilesAreMade(base);
+}
+
+// (number): lets go of a texture. What moves is written over the stage's, so it has to stop before. (0x823049F0 would let go of all, but nothing in the
+// game calls it.)
+REX_EXTERN(__imp__sub_823712E8);
+
+REX_HOOK_RAW(sub_823712E8)
+{
+    if (ctx.r3.u32) sf3tsoereborn::menu::PictureGoes(ctx.r3.u32);
+    __imp__sub_823712E8(ctx, base);
+}
+
+// (): puts the pictures back to where a round begins, once the screen is dark after the last one (0x82335C08)
+REX_EXTERN(__imp__sub_8232CFB0);
+
+REX_HOOK_RAW(sub_8232CFB0)
+{
+    sf3tsoereborn::menu::RoundBegins(base);
+    __imp__sub_8232CFB0(ctx, base);
 }
 
 // (): draws the stage's pictures and works out where all that stands on them goes. Nothing in it keeps where the far picture is, so it's
@@ -164,6 +188,7 @@ REX_EXTERN(__imp__sub_822D6090);
 
 REX_HOOK_RAW(sub_822D6090)
 {
+    sf3tsoereborn::menu::StageIsDrawn(base);
     if (!g_far || *At(base, kStage) != 13) return __imp__sub_822D6090(ctx, base);
     const uint8_t moved = *At(base, kMovedByItself);
     const uint8_t* near_one = At(base, kNear);

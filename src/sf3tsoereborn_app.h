@@ -42,6 +42,7 @@
 #include "menu/dlc_install.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
+#include "menu/old_stage_moving_here.h"
 #include "menu/old_stages_here.h"
 #include "name.h"
 #include "menu/pad_players.h"
@@ -158,6 +159,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // instantaneous FPS, smoothed by only recomputing every ~0.2s.
     runtime()->mod_registry()->RegisterTick(
         [this] { guest_frame_count_.fetch_add(1, std::memory_order_relaxed); });
+    // What moves on the old stages, between two pictures
+    runtime()->mod_registry()->RegisterTick([] { sf3tsoereborn::menu::OnShownPicture(); });
     SetGuestFrameStats([this]() -> rex::ui::FrameStats {
       rex::ui::FrameStats stats;
       uint64_t count = guest_frame_count_.load(std::memory_order_relaxed);

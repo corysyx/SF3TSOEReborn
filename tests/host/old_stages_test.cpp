@@ -11,6 +11,7 @@
 
 #include "lobby/game_font.h"
 #include "menu/old_stage_file.h"
+#include "menu/old_stages_moving.h"
 
 using namespace sf3tsoereborn::menu;
 
@@ -134,6 +135,62 @@ int main(int count, char** words)
         CHECK(!MakeStage(stage, disc, game));
     }
 
+    // What the list of what moves says has to be possible too.
+    ids.clear();
+    for (const MovingStage& moving : MovingStages()) {
+        const auto stage = std::ranges::find(OldStages(), moving.id, &OldStage::id);
+        CHECK(stage != OldStages().end() && ids.insert(moving.id).second && !moving.things.empty());
+        if (stage == OldStages().end()) continue;
+        CHECK(std::ranges::all_of(moving.instead, [&](size_t i) { return i < stage->recipe.things.size(); }));
+        CHECK(std::ranges::all_of(moving.instead_boxes, [&](size_t i) { return i < stage->recipe.boxes.size(); }));
+        for (const MovingThing& thing : moving.things) {
+            CHECK(thing.onto <= kNear && thing.rounds && thing.rounds <= 7 && thing.again < thing.steps.size() && thing.steps.size() <= 0xFFFF);
+            CHECK(std::ranges::all_of(thing.steps, [&](const MovingStep& step) { return step.frames && step.which >= kNothingShown && (thing.boxes.empty() || step.which < int(thing.boxes.size())); }));
+            for (const MovingBox& box : thing.boxes)
+                CHECK(box.sheet < 2 && box.wide > 0 && box.high > 0 && box.from_x >= 0 && box.from_y >= 0 && box.from_x + box.wide <= 1024 && box.from_y + box.high <= 1024);
+        }
+    }
+    CHECK(!ids.contains("san-francisco") && !ids.contains("2i-desert-ruins"));
+    {
+        // One thing that's here, then there, then gone; and one that's only there in round 2. The made-up disc's things have one square of 16 by 16.
+        OldStage stage = *std::ranges::find(OldStages(), "san-francisco", &OldStage::id);
+        const Thing still[]{{kNear, 80, 0, 0, 300, 300, 0, false, false, false}};
+        const ColourRows rows[]{{0, 0, 18, 1}};
+        stage.recipe.things = still, stage.recipe.colours = rows;
+        const MovingStep steps[]{{4, 0, 300, 300}, {3, 0, 300, 300}, {5, 0, 340, 300}, {6, kNothingShown, 0, 0}}, second[]{{60, 1, 400, 300}};
+        const MovingThing things[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 2, steps}, {kNear, 80, 0, 0, false, false, false, 2, {}, 0, second}};
+        const uint16_t instead[]{0};
+        const MovingStage moving{stage.id, instead, {}, things};
+        const auto without = MakeStage(stage, nullptr, disc, game), with = MakeStage(stage, &moving, disc, game);
+        CHECK(without && without->moving.empty() && with && with->moving.size() > 16);
+        if (with && with->moving.size() > 16) {
+            const auto& file = with->moving;
+            const auto four = [&](size_t i) { return size_t(file[i]) | size_t(file[i + 1]) << 8 | size_t(file[i + 2]) << 16 | size_t(file[i + 3]) << 24; };
+            CHECK(std::ranges::equal(std::span(file).first(4), std::string_view("oMOV"), {}, {}, [](char c) { return uint8_t(c); }) && four(4) == 1);
+            const auto plain = sf3tsoereborn::lobby::Inflate(std::span(file).subspan(14, file.size() - 18), four(8));
+            CHECK(plain && plain->size() == four(8));
+            size_t p = 4096 + 4 * 1024 * 512;
+            const auto two = [&] { return p += 2, int(int16_t((*plain)[p - 2] | (*plain)[p - 1] << 8)); };
+            if (plain && plain->size() > p + 2 * (2 + 256) + 60) {
+                CHECK(two() == 1 && two() == 16 && two() == 16);  // both are the same picture
+                CHECK(uint16_t(two()) == 0xFC1F);
+                p += 2 * 255;
+                CHECK(two() == 2);
+                CHECK((*plain)[p] == kNear && !(*plain)[p + 1] && (*plain)[p + 2] == 7);
+                p += 4;
+                // The first two steps look the same, so they're one, and it goes on with the second then
+                CHECK(two() == 1 && two() == 3);
+                const int x = 300 - 8 - 8, y = 300 - 100 - 8;
+                for (const int wanted : {7, 0, x, y, 5, 0, x + 40, y, 6, -1, 0, 0}) CHECK(two() == wanted);
+                CHECK((*plain)[p + 2] == 2);
+            }
+        }
+        MovingStep wrong[]{{4, 99, 300, 300}};
+        const MovingThing bad[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 0, wrong}};
+        const MovingStage no{stage.id, {}, {}, bad};
+        CHECK(!MakeStage(stage, &no, disc, game));
+    }
+
     if (count > 2) {
         const auto start = std::chrono::steady_clock::now();
         size_t asked = 0;
@@ -145,6 +202,9 @@ int main(int count, char** words)
             const auto real = ReadOldStage(StageFolder(words[2], stage.id), wrong);
             const auto look = real ? LookThrough(real->pictures) : std::nullopt;
             if (!look) std::printf("%s: %s\n", std::string(stage.id).c_str(), wrong.c_str());
+            std::error_code none;
+            const auto size = std::filesystem::file_size(StageFolder(words[2], stage.id) / "moving.bin", none);
+            CHECK(ids.contains(stage.id) ? !none && size < (3u << 20) : bool(none));
             CHECK(look && look->tiles == kAllTiles && look->speed == (FarSpeed{int32_t(stage.far_x), int32_t(stage.far_y)}));
         }
         CHECK(!AddStages(words[2], words[2]).empty());

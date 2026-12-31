@@ -9,12 +9,13 @@
 
 #include "menu/old_stage_file.h"
 #include "menu/old_stages.h"
+#include "menu/old_stages_moving.h"
 #include "menu/stage_choice.h"
 
 namespace sf3tsoereborn::menu {
 namespace {
 
-std::atomic<size_t> g_here = 0;
+std::atomic<size_t> g_here = 0, g_still = 0;
 std::mutex g_lock;
 std::filesystem::path g_data;  // under the lock
 
@@ -24,6 +25,7 @@ void LookForOldStages(const std::filesystem::path& data)
 {
     std::vector<StageChoice> choices;
     std::string bad;
+    size_t still = 0;
     for (const OldStage& stage : OldStages()) {
         const auto folder = StageFolder(data, stage.id);
         std::error_code error;
@@ -36,10 +38,14 @@ void LookForOldStages(const std::filesystem::path& data)
             bad += " " + std::string(stage.id) + " (" + (files ? "an older one" : wrong) + ")";
             continue;
         }
+        // Made before the stages could move
+        if (std::ranges::find(MovingStages(), stage.id, &MovingStage::id) != MovingStages().end() && !std::filesystem::exists(folder / "moving.bin", error)) ++still;
         choices.push_back({std::string(stage.id), {std::string(stage.lines[0]), std::string(stage.lines[1]), std::string(stage.lines[2])}});
     }
     REXLOG_INFO("[stages] {} of {} old stages can be picked{}{}", choices.size(), OldStages().size(), bad.empty() ? "" : "; to be made again:", bad);
     g_here = choices.size();
+    g_still = still;
+    if (still) REXLOG_INFO("[stages] {} stand still until they're made again", still);
     {
         const std::lock_guard hold(g_lock);
         g_data = std::filesystem::absolute(data);
@@ -49,6 +55,7 @@ void LookForOldStages(const std::filesystem::path& data)
 
 size_t OldStagesHere() { return g_here; }
 size_t OldStagesThere() { return OldStages().size(); }
+size_t OldStagesStill() { return g_still; }
 
 std::optional<StageOfMatch> OldStageOfMatch()
 {

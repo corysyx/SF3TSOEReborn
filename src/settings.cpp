@@ -685,6 +685,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::TextWrapped("The stages of New Generation and 2nd Impact, for the STAGE SELECT page of a match.");
     }
     if (here && here < all) ImGui::TextWrapped("%zu are missing. Press Make them again to get them all.", all - here);
+    if (here && menu::OldStagesStill()) ImGui::TextWrapped("The stages can move now, but yours were made before that. Press Make them again and pick the same folder.");
     ImGui::BeginDisabled(busy);
     if (ImGui::Button(here ? "Make them again..." : "Make them from my disc...")) menu::MakeStagesFromPickedFolder();
     ImGui::EndDisabled();

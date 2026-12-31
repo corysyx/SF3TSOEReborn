@@ -114,9 +114,14 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/menu_pages.cpp
     src/menu/game_sets.cpp
     src/menu/old_stage_file.cpp
+    src/menu/old_stage_moving_file.cpp
+    src/menu/old_stage_moving_here.cpp
     src/menu/old_stages.cpp
     src/menu/old_stages_here.cpp
     src/menu/old_stages_list.cpp
+    src/menu/old_stages_moving.cpp
+    src/menu/old_stages_moving_2i.cpp
+    src/menu/old_stages_moving_ng.cpp
     src/menu/old_stages_hook.cpp
     src/menu/stage_choice.cpp
     src/menu/stage_plate.cpp

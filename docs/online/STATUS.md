@@ -504,3 +504,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-31 (Track A): old stages **seen in the real game** (the player's recording): the STAGE SELECT page with all names, and New Generation's burning ruins, right colours and no holes. Mended: the large T of EGYPT
   and MEDITERRANEAN SEA, which is put together from three letters, fell apart, as the game draws the pieces the other way round than we thought; it doesn't matter any more. HERMIT'S GROTTO and
   TRANS-SIBERIAN RAILWAY have their signs. `kOnlineVersion` stays 29. Being made: what moves on the stages.
+- 2026-12-31 (Track A): **the old stages move.** 31 of 33 (the pier and the desert ruins stand still on the disc too). `kOnlineVersion` stays 29: nothing that's kept for a match online is touched, so two
+  players may even see different things. The stages have to be **made again** in Extras, which says so; until then they stand still as before. `moving.bin` beside a stage's two files has all pictures of
+  what moves; `src/menu/old_stage_moving_here.cpp` writes the changed squares over the game's own tiles, between two shown pictures. What moves is in `src/menu/old_stages_moving_{ng,2i}.cpp`,
+  from runs of the disc's own programs. How: [old-stages.md](../old-stages.md).
+  Checked here by two who hadn't made it: the game's own loader and texture maker in the emulator against a picture put together separately, on all 31; the 420 saved places on eight, with frames taken
+  back and rounds; the engine's own notice of written memory; every stage looked at. **Not yet in the real game.** If nothing moves there, the log says why after `[stages]`: `moves`, `stands still` or
+  `nothing moves`. Not there: Elena's place in rounds 2 and 3 of 2nd Impact (not on the disc), rounds in another place, what goes on after a K.O., things at a speed between the two pictures.

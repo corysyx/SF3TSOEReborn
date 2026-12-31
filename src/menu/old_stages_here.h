@@ -12,6 +12,7 @@ namespace sf3tsoereborn::menu {
 void LookForOldStages(const std::filesystem::path& data);
 size_t OldStagesHere();  // how many
 size_t OldStagesThere();  // how many there could be
+size_t OldStagesStill();  // how many of those that are here stand still, but would move if they were made again
 
 struct StageOfMatch {
     int game;  // 1 New Generation, 2 2nd Impact

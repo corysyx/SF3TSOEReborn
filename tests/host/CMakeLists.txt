@@ -95,7 +95,12 @@ add_host_test(crt_filter_test crt_filter_test.cpp ${REPO_SRC}/video/filter_row.c
 # Add-ons, and the game's screens without what a PC has no use for (Track A)
 add_host_test(dlc_files_test dlc_files_test.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp)
-add_host_test(old_stages_test old_stages_test.cpp ${REPO_SRC}/menu/old_stages.cpp ${REPO_SRC}/menu/old_stages_list.cpp ${REPO_SRC}/menu/old_stage_file.cpp ${REPO_SRC}/lobby/game_font.cpp)
+add_host_test(old_stages_test old_stages_test.cpp ${REPO_SRC}/menu/old_stages.cpp ${REPO_SRC}/menu/old_stages_list.cpp ${REPO_SRC}/menu/old_stages_moving.cpp
+              ${REPO_SRC}/menu/old_stages_moving_ng.cpp ${REPO_SRC}/menu/old_stages_moving_2i.cpp ${REPO_SRC}/menu/old_stage_file.cpp ${REPO_SRC}/lobby/game_font.cpp)
+# To look at made stages: no test
+add_executable(old_stage_look old_stage_look.cpp ${REPO_SRC}/menu/old_stage_file.cpp ${REPO_SRC}/lobby/game_font.cpp)
+target_include_directories(old_stage_look PRIVATE ${REPO_SRC})
 add_host_test(old_stage_file_test old_stage_file_test.cpp ${REPO_SRC}/menu/old_stage_file.cpp)
 add_host_test(tidy_screens_test tidy_screens_test.cpp ${REPO_SRC}/menu/tidy_screens.cpp ${REPO_SRC}/menu/menu_pages.cpp ${REPO_SRC}/menu/menu_pad.cpp
               ${REPO_SRC}/colours/menu_row.cpp ${REPO_SRC}/lobby/game_font.cpp)
+add_host_test(old_stage_moving_test old_stage_moving_test.cpp ${REPO_SRC}/menu/old_stage_moving_file.cpp ${REPO_SRC}/lobby/game_font.cpp)

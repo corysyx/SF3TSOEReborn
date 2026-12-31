@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "menu/old_stages_list.h"
+#include "menu/old_stages_moving.h"
 
 namespace sf3tsoereborn::menu {
 
@@ -24,11 +25,14 @@ std::optional<StageBytes> FromDisc(const std::filesystem::path& track, std::stri
 std::optional<std::filesystem::path> FindDisc(const std::filesystem::path& folder);
 
 struct StageFiles {
-    StageBytes pictures, colours;  // Stage/stage13.ppg and Colors/bg130.bin
+    StageBytes pictures, colours;  // Stage/stage13.ppg and Colors/bg130.bin: how the stage looks as it starts
+    StageBytes moving;             // moving.bin (old_stage_moving_file.h); empty when nothing moves
 };
 std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);  // SFNG2/B0C.PK, SFNG2/SF3_2ND.BIN
 // The stage's own file, B*.PK, and the disc's program: SFNG/SF3_1ST.BIN or SFNG2/SF3_2ND.BIN. Nothing when they aren't what they should be.
 std::optional<StageFiles> MakeStage(const OldStage& stage, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
+// The same with a list of what moves that isn't the stage's own; nullptr: nothing does
+std::optional<StageFiles> MakeStage(const OldStage& stage, const MovingStage* moving, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
 // What the game needs to know about it, as stage.txt beside the two files: `name`, `line1` to `line3`, and `far` with two 16.16 numbers in hex
 std::string StageText(const OldStage& stage);
 StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
