@@ -533,3 +533,5 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-31 (Track A): **Content > Music: any song in any place, playlists, and the old stages.** Each stage, old stage and menu can have any stage's song of all five sets, or the bonus games', endings'
   and so on, one or several, another one each match. Only on this PC, so `kOnlineVersion` isn't touched by it. Choices from before stay. How: [add-ons.md](../add-ons.md). **Not yet heard in the real game:**
   songs that are one file in a fight, and a playlist moving on, also in a rematch. Known: when online play takes back the very frame that asks for a song, the song begins again.
+- 2026-12-31 (Track A): **the version of 16:37 (`0f184bf`) didn't build on Windows**: "unexpected size", in `music_choice.cpp` and `music_draw.cpp`. Microsoft's library 14.51 can't search a list of a type of 3
+  bytes whose `==` is the default one. `SongRef` has its own `==` now. Before a push, compile with clang 23 and that library (github.com/microsoft/STL, tag `msvc-build-tools-14.51`): MinGW doesn't show it.

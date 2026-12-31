@@ -24,7 +24,8 @@ struct SongRef {
     uint8_t set = 0;   // a SongSet, or kOtherSongs
     uint8_t from = 0;  // whose song it is: a place, or a song's number
     uint8_t part = 0;  // 0: as that stage has them, each round its own. Else only its first, second, ...
-    bool operator==(const SongRef&) const = default;
+    // Not the default one: Microsoft's library of 2026 (14.51) searches such types by their size, and stops at one of 3 bytes: "unexpected size".
+    constexpr bool operator==(const SongRef& other) const { return set == other.set && from == other.from && part == other.part; }
 };
 using SongList = std::vector<SongRef>;  // with more than one it's a playlist: another one each match
 
