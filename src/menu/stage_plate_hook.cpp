@@ -8,6 +8,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 #include <rex/logging.h>
 
@@ -16,7 +17,7 @@ namespace {
 using namespace sf3tsoereborn::menu;
 
 std::mutex g_mutex;
-std::shared_ptr<const std::vector<StageChoice>> g_choices = std::make_shared<std::vector<StageChoice>>();
+std::shared_ptr<const std::vector<StageChoice>> g_choices = std::make_shared<std::vector<StageChoice>>(WithRedMoon({}));
 
 std::shared_ptr<const std::vector<StageChoice>> Choices()
 {
@@ -34,6 +35,7 @@ std::optional<size_t> PlaceOf(const std::vector<StageChoice>& choices, int numbe
 
 void sf3tsoereborn::menu::SetStageChoices(std::vector<StageChoice> choices)
 {
+    choices = WithRedMoon(std::move(choices));
     for (const StageChoice& choice : choices) {
         if (!NumberOf(choice.id)) REXLOG_WARN("[stages] {} has no number in stage_choice.cpp, so it can't be picked", choice.id);
         for (const std::string& line : choice.plate)
@@ -134,14 +136,14 @@ REX_HOOK_RAW(sub_822DF960)
     __imp__sub_822DF960(ctx, base);
     const uint8_t mode = base[kMode], kept = base[kStage];
     const bool old = (mode == kVersus || mode == kOnline) && IsOldStage(kept);
-    if (old) ctx.r3.u64 = kPlaceOfOldStages;
+    if (old) ctx.r3.u64 = GamesStageFor(OldStageOf(kept));
     g_memory = base;
     g_picked = old ? OldStageOf(kept) : -1;
     if (!old) return;
     const auto choices = Choices();
     const auto place = PlaceOf(*choices, OldStageOf(kept));
     if (place) REXLOG_INFO("[stages] {} was picked", (*choices)[*place].id);
-    else REXLOG_WARN("[stages] old stage {} was picked, and isn't on this PC: the jungle takes its place", OldStageOf(kept));
+    else REXLOG_WARN("[stages] old stage {} was picked, and isn't on this PC: the game's own stage takes its place", OldStageOf(kept));
 }
 
 // The name of the stage. The game draws all of it for each of the page's three lines, three times over itself, and so are ours, letter by letter from

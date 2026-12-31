@@ -30,6 +30,7 @@
 #include "colours/pack_looks.h"
 #include "colours/projectile_hook.h"
 #include "colours/projectiles.h"
+#include "menu/red_moon.h"
 #include "online/link_wire.h"
 #include "online/play_online.h"
 
@@ -242,6 +243,23 @@ REX_HOOK_RAW(sub_8230A300)
     const int player = int16_t(ctx.r3.u32), block = int16_t(ctx.r4.u32);
     const uint8_t kind = uint8_t(ctx.r5.u32);
     const bool shared = kind == 2 && uint16_t(ctx.r6.u32) == kFirstShared;  // default.bin, all of it
+    // A stage's own rows go to 300 and on. Nothing else ever writes those: a dark screen is drawn darker, and round 2 has the same ones.
+    // They aren't among what's kept for a match online either, so there's nothing to wind back.
+    constexpr uint32_t kFirstOfStage = 300;
+    uint8_t* stage_back = nullptr;
+    std::array<uint8_t, sf3tsoereborn::menu::kAkumasColours> stage_as_it_was;
+    if (kind == 2 && uint16_t(ctx.r6.u32) == kFirstOfStage && block >= 1 && sf3tsoereborn::menu::RedMoonLoads()) {
+        const uint32_t file = read(kBlocks + 12 * uint32_t(block)), size = read(kBlocks + 12 * uint32_t(block) + 4);
+        if (file && size == stage_as_it_was.size()) {
+            const std::span<uint8_t> colours{rex::memory::GuestPtr<uint8_t*>(base, file), size};
+            std::ranges::copy(colours, stage_as_it_was.begin());
+            if (!base[kBlocks + 12 * uint32_t(block) + kFreedAfter]) stage_back = colours.data();
+            sf3tsoereborn::menu::MakeRed(colours);
+            REXLOG_INFO("[stages] Akuma's stage gets its red moon");
+        } else {
+            REXLOG_WARN("[stages] the colours of Akuma's stage aren't as expected ({} bytes); they stay green", size);
+        }
+    }
     if (kind == kFighterFile && (player == 0 || player == 1) && block >= 1) {
         const int fighter = base[kFighterOf + player];
         const uint32_t file = read(kBlocks + 12 * uint32_t(block)), size = read(kBlocks + 12 * uint32_t(block) + 4);
@@ -333,6 +351,7 @@ REX_HOOK_RAW(sub_8230A300)
     if (put_back) std::ranges::copy(as_it_was, put_back);
     if (row_back) std::ranges::copy(row_as_it_was, row_back);
     if (gill_back) std::ranges::copy(gill_as_he_was, gill_back);
+    if (stage_back) std::ranges::copy(stage_as_it_was, stage_back);
     if (shared) g_shared.originals.clear();  // they're fresh
     if (shared || kind == kFighterFile) PaintShared(ctx, base);
     if (!look) return;

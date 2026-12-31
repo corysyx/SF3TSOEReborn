@@ -29,13 +29,21 @@ struct StageFiles {
     StageBytes moving;             // moving.bin (old_stage_moving_file.h); empty when nothing moves
 };
 std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);  // SFNG2/B0C.PK, SFNG2/SF3_2ND.BIN
+// Elena's second place in 2nd Impact, by night. Its file isn't on the disc, so this is ours: New Generation's waterfall, which is nearly the same drawing, in the
+// colours that 2nd Impact's program still has for it (old_stages_night.h). Not a stage that can be picked: rounds 2 and 3 of `2i-bridge-at-night`.
+struct NightSources {
+    std::span<const uint8_t> waterfall, first_game;  // SFNG/B09.PK, SFNG/SF3_1ST.BIN
+    std::span<const uint8_t> bridge, second_game;    // SFNG2/B08.PK, SFNG2/SF3_2ND.BIN
+};
+const OldStage& NightWaterfall();
+std::optional<StageFiles> MakeNightWaterfall(const NightSources& disc);
 // The stage's own file, B*.PK, and the disc's program: SFNG/SF3_1ST.BIN or SFNG2/SF3_2ND.BIN. Nothing when they aren't what they should be.
 std::optional<StageFiles> MakeStage(const OldStage& stage, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
 // The same with a list of what moves that isn't the stage's own; nullptr: nothing does
 std::optional<StageFiles> MakeStage(const OldStage& stage, const MovingStage* moving, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
 // What there is to know about it, as stage.txt beside the two files: `name`, `line1` to `line3`, `far` with two 16.16 numbers in hex, and `made`: kMadeNow.
-// That goes up when stages made before lack something, so that the player is told to make them again. 2: rounds and K.O.s.
-inline constexpr int kMadeNow = 2;
+// That goes up when stages made before lack something, so that the player is told to make them again. 2: rounds and K.O.s; 3: the waterfall at night.
+inline constexpr int kMadeNow = 3;
 std::string StageText(const OldStage& stage);
 StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
 

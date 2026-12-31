@@ -31,10 +31,20 @@ volume, first and last repeating piece, number. It picks a song by its number an
 the same kind of list, and its songs are the same kind of files. So the folders of
 both packs go on top of the game's files, like a mod (their names never meet), and the game's list is changed **in memory**.
 
-- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_screen.*`): each place, and "Everything", with five
-  sets: the two packs and the three of the game's own files. A: use, X: listen. The row in the Flash menu tells the game
-  "MusicPacks" (`src/colours/menu_row.cpp`), and we take that. Extras in the Esc menu has all of a pack at once.
-- The choice is in `data/music-choice.txt` as `place=pack`, such as `0=1 18=2`. Who had the older setting `music_pack` starts with that.
+- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_screen.*`). First the places: 3rd Strike's stages,
+  the old stages that this PC has, the character select and the main menu. Then the songs for that place: every stage's in each of the five sets, and
+  "Other music" (bonus games, endings, staff roll and so on). A: play only this, Y: add to the playlist or take out, X: listen. On the places Y puts the
+  normal song back. "Everything" has the five sets for all of 3rd Strike at once, as Extras in the Esc menu. The row in the Flash menu tells the game
+  "MusicPacks" (`src/colours/menu_row.cpp`), and we take that.
+- The choice is in `data/music-choice.txt` as `place=songs`: `0=1 14=3:13,4:0 ng-hot-spring=2:4`. A place is 0 to 18 or an old stage's id. A song is
+  `set`, the place's own one, or `set:place`, or `set:place:which` for only one of the two that a pack has there. Set 6 is the other music, by
+  the number in the game's list. Files from before have only `place=set` and work as they are. Who had the older setting `music_pack` starts with that.
+- A playlist plays another song each match: all of them once, in any order, then again. `sub_8231E928` (stage, round) asks for a round's song, and at
+  round 0 we move on before the song begins. What it asked for is at `0x8350EBD0`; the number there says which place it is.
+- A song that's one file gets kind 2 in a stage: the game then starts it again at its end. Kind 0 is for what's heard once.
+- **Q has songs (39 to 41, and in the other sets), but no stage.** The game asks for them only in arcade mode when the opponent is Q, whatever stage
+  that is. Its table of the stages' songs is at `0x820FC274`; the stage select page skips Q's number, and there's no stage17.ppg.
+- An old stage's own song is its fighter's in the music pack of that game. It has one choice for all rounds, also when its place changes between them.
 - `sub_821E2EC0` reads the list into a map at `*0x8334AF30`; `sub_821E3B20` finds a song in it by number: name (0x34 bytes), kind +0x34, place +0x38,
   volume +0x3C, first +0x40, last +0x44, number +0x48. Our hook writes the chosen songs over name, kind, volume and pieces, in both of the
   game's sets (the arcade one, and the one made for the Online Edition). When a name in memory isn't the one in the file, nothing is written.
@@ -43,7 +53,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be
 chosen, and the log says so. Checked with the game's own loader in an emulator: all 116 songs are where we expect them, and a changed one gives the
-right file names. **The menu hasn't been seen in the real game yet.** What's played is only for this PC; it's no part of the match.
+right file names. **The menu of 31 December 2026 (any song in any place, playlists) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
 
 ## Still to do
 

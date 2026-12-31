@@ -16,6 +16,7 @@
 #include "lobby/game_font.h"
 #include "menu/old_stage_file.h"
 #include "menu/old_stages_moving.h"
+#include "menu/old_stages_night.h"
 
 namespace sf3tsoereborn::menu {
 namespace {
@@ -1445,6 +1446,218 @@ std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::
     return MakeStage(*Named(kPier), disc_pictures, disc_game);
 }
 
+// ---- Elena's second place in 2nd Impact
+
+namespace {
+
+constexpr size_t kNightRows = 32, kSheets = 2 * 4096, kSkyRow = 3, kTreesRow = 3, kElephantRow = 9, kFirstWater = 20;
+constexpr ColourRows kDayRows{0x1c0d88, 64, 32, 0xa4d256e464bd7a79ull}, kNightRowsOnDisc{0x20456c, 64, 32, 0xc987fa4b69b083eeull};
+using RowsOfColours = std::array<std::array<Dot, kPieceColours>, kNightRows>;
+
+RowsOfColours ReadRows(std::span<const uint8_t> game, size_t at)
+{
+    RowsOfColours out{};
+    for (size_t row = 0; row < kNightRows; ++row)
+        for (size_t i = 0; i < kPieceColours; ++i) out[row][i] = Dot(Word(game, at + 2 * (row * kPieceColours + i)) & 0x7FFF);
+    return out;
+}
+
+// The sky by day is a blue that gets lighter towards the ground, from 0 on. By night it's as many steps, from nearly black to blue.
+std::optional<size_t> StepOfSky(Dot dot)
+{
+    const int blue = dot & 31, green = dot >> 5 & 31, red = dot >> 10 & 31;
+    if (blue != 31 || green > 27 || red > 14) return {};
+    return size_t(std::clamp(green - 22, 0, 4));
+}
+constexpr std::array<uint8_t, 16> kUpperSky{48, 48, 48, 48, 48, 48, 49, 50, 51, 52, 53, 54, 54, 54, 54, 54};  // of row 14, for 48 to 63 of the day's row
+constexpr size_t kLowerSky = 48;                                                                               // of row 15, the first of five
+
+// As on the disc, but each square with its own colours
+void PutSquare(StageBytes& out, const Square& square)
+{
+    std::vector<Dot> colours(square.begin(), square.end());
+    std::ranges::sort(colours);
+    colours.erase(std::ranges::unique(colours).begin(), colours.end());
+    if (colours.size() == 1 && !colours[0]) return Little(out, 0);
+    const bool few = colours.size() <= 16;
+    Little(out, uint32_t(colours.size()));
+    for (const Dot colour : colours) Little(out, colour);
+    const size_t at = out.size();
+    out.resize(at + (few ? 128 : 256));
+    for (int y = 0; y < kSquare; ++y)
+        for (int x = 0; x < kSquare; ++x) {
+            const int i = Turn(x, y) ^ (few ? 3 : 1);
+            const auto number = uint8_t(std::ranges::lower_bound(colours, square[size_t(y * kSquare + x)]) - colours.begin());
+            if (few) out[at + size_t(i / 2)] |= uint8_t(number << (i % 2 ? 4 : 0));
+            else out[at + size_t(i)] = number;
+        }
+}
+
+// The fire is drawn by us, after the one that 2nd Impact has there: the disc has none that would do. Waves run up its sides, and all are over after as many pictures
+// as there are, so the last one goes on into the first.
+constexpr int kFlameWide = 64, kFlameHigh = 80, kFlames = 16, kFlameSheetX = 608;
+constexpr std::array<uint8_t, 9> kFlameColours{40, 39, 38, 37, 36, 23, 34, 33, 32};  // of row 12, from dark red to yellow
+int HeatOf(int picture, int x, int y)  // 0: nothing there, or the number of its colour and 1 more
+{
+    const double turn = 2 * 3.14159265358979 * picture / kFlames, up = double(kFlameHigh - 1 - y) / (kFlameHigh - 10);  // 0 at its foot, 1 at its tip
+    const double aside = x + 0.5 - kFlameWide / 2 - (4.5 * std::sin(5 * up - turn) + 2.5 * std::sin(9.5 * up - 2 * turn + 1)) * up, side = aside > 0 ? 1.3 : 4.1;
+    const double half = up < 1 ? 11.5 * std::min(1.0, 0.55 + 4 * up) * std::pow(1 - up, 0.55) * (1 + 0.12 * std::sin(12 * up - 3 * turn)) : 0;
+    const double ragged = (1.8 * std::sin(16 * up - 3 * turn + side) + 1.1 * std::sin(31 * up - 5 * turn + 2 * side)) * std::min(1.0, 3 * up);
+    const double tip = std::max(0.0, up - 1) * 30 + std::max(0.0, up - 0.6) * 3 * (1 + std::sin(2 * turn + 7 * up));
+    const double inside = half + ragged - std::abs(aside) - tip + 7.5 * (1 - 0.5 * up);  // from the outer edge of its glow, in dots
+    return inside > 0 ? 1 + std::min(8, int(inside * (inside < 5 ? 0.63 : 0.92))) : 0;
+}
+
+constexpr Box kNightBoxes[] = {
+    {0, 94, 1, 128, 0, 256, 512, 0, 768, 0}, {0, 94, 1, 384, 0, 304, 352, 1, 0, 0}, {0, 94, 1, 688, 0, 208, 512, 1, 304, 0},
+    {1, 84, 2, 128, 64, 256, 384, 0, 768, 512}, {1, 84, 2, 384, 64, 512, 384, 1, 0, 512}, {0, 94, 1, 384, 352, 304, 160, 0, 0, 0},
+    {1, 84, 2, 128, 448, 256, 64, 0, 768, 960}, {1, 84, 2, 384, 448, 512, 64, 1, 0, 960},
+};
+// The trees behind the plants, and the elephant. Nobody is there by night, and no beam.
+constexpr Thing kNightThings[] = {{0, 86, 0, 96, 385, 416, 64, false, false, false}, {1, 82, 0, 98, 560, 450, 64, false, false, false}};
+// What's beyond the edges is the other end of the picture: both end in the middle of a tree.
+constexpr Copy kNightCopies[] = {
+    {1, 128, 496, 64, 16, 832, 496, kMirrored | kOver},  // the lower left corner is the right one, turned round, as in 2nd Impact
+    {1, 0, 0, 128, 512, 0, 0, kClear}, {1, 896, 0, 128, 512, 0, 0, kClear}, {1, 0, 0, 128, 512, 768, 0, kOver}, {1, 896, 0, 128, 512, 128, 0, kOver},
+    // Each line is cut through a trunk, with a rock beside it. So the trunk gets its other half, wider towards the ground, and a bit
+    // lower, so that it doesn't look like a mirror.
+    {1, 120, 306, 8, 30, 128, 306, kMirrored | kOver}, {1, 119, 336, 9, 14, 128, 324, kMirrored | kOver},
+    {1, 118, 350, 10, 8, 128, 338, kMirrored | kOver}, {1, 117, 358, 11, 6, 128, 346, kMirrored | kOver},
+    {1, 116, 364, 12, 5, 128, 352, kMirrored | kOver}, {1, 115, 369, 13, 5, 128, 357, kMirrored | kOver},
+    {1, 114, 374, 14, 5, 128, 362, kMirrored | kOver}, {1, 113, 379, 15, 5, 128, 367, kMirrored | kOver},
+    {1, 112, 384, 16, 6, 128, 372, kMirrored | kOver}, {1, 110, 390, 18, 44, 128, 378, kMirrored | kOver},
+    {1, 888, 306, 8, 30, 896, 306, kMirrored | kOver}, {1, 887, 336, 9, 14, 896, 324, kMirrored | kOver},
+    {1, 886, 350, 10, 8, 896, 338, kMirrored | kOver}, {1, 885, 358, 11, 6, 896, 346, kMirrored | kOver},
+    {1, 884, 364, 12, 5, 896, 352, kMirrored | kOver}, {1, 883, 369, 13, 5, 896, 357, kMirrored | kOver},
+    {1, 882, 374, 14, 5, 896, 362, kMirrored | kOver}, {1, 881, 379, 15, 5, 896, 367, kMirrored | kOver},
+    {1, 880, 384, 16, 6, 896, 372, kMirrored | kOver}, {1, 878, 390, 18, 44, 896, 378, kMirrored | kOver},
+    // Leaves and bushes on top
+    {1, 94, 76, 70, 60, 752, 80, kOver | kOval}, {1, 102, 418, 52, 46, 846, 416, kOver | kOval}, {1, 94, 190, 70, 56, 752, 80, kOver | kOval},
+    {1, 98, 236, 66, 54, 762, 82, kOver | kOval}, {1, 862, 76, 70, 60, 752, 80, kOver | kOval}, {1, 870, 418, 52, 46, 846, 416, kOver | kOval},
+    {1, 862, 190, 70, 56, 752, 80, kOver | kOval}, {1, 866, 236, 66, 54, 762, 82, kOver | kOval},
+    {1, 118, 432, 46, 38, 850, 422, kOver | kOval}, {1, 886, 432, 46, 38, 850, 422, kOver | kOval},
+    {1, 107, 400, 44, 34, 846, 422, kOver | kOval}, {1, 875, 400, 44, 34, 846, 422, kOver | kOval},
+};
+constexpr OldStage kNightWaterfall{-1, "2i-waterfall-at-night", 2, "Elena", "Waterfall at Night", {"KENYA", "WATERFALL AT NIGHT", "ELENA 2ND IMPACT"}, 0x8000, 0x8000,
+                                   {{}, 0, kNightBoxes, kNightThings, {}, kNightCopies, 0, 0, 128, 896, false}};
+
+}  // namespace
+
+const OldStage& NightWaterfall() { return kNightWaterfall; }
+
+std::optional<StageFiles> MakeNightWaterfall(const NightSources& disc)
+{
+    const auto day_at = FindRows(disc.first_game, kDayRows), night_at = FindRows(disc.second_game, kNightRowsOnDisc);
+    auto squares = SquaresOfSet(disc.waterfall, 1);
+    const auto bridge = SquaresOfSet(disc.bridge, 0);
+    const auto lists = FindPieces(disc.waterfall);
+    const MovingStage* const day_moving = MovingOf("ng-waterfall");
+    if (!day_at || !night_at || squares.size() < kSheets || bridge.size() < 4096 || lists.size() < 2 || !day_moving) return {};
+    const RowsOfColours day = ReadRows(disc.first_game, *day_at), night = ReadRows(disc.second_game, *night_at);
+    const auto of_table = [&](char what, size_t from, size_t place) -> std::optional<Dot> {
+        for (const NightTable& table : kNightTables)
+            if (table.what == what && table.from == from) return night[table.to[place] / 64][table.to[place] % 64];
+        return {};
+    };
+    const auto place_of = [&](size_t row, Dot dot) { return size_t(std::ranges::find(day[row].begin() + 1, day[row].end(), dot & 0x7FFF) - day[row].begin()); };
+
+    // Where each square of the sheets is on the stage, and on which picture
+    struct Where {
+        int onto = -1, column = 0, line = 0;
+    };
+    std::vector<Where> where(size_t(2 * 64 * 64));
+    for (const Box& box : kNightBoxes)
+        for (int y = 0; y < box.high / kSquare; ++y)
+            for (int x = 0; x < box.wide / kSquare; ++x)
+                where[size_t(box.sheet * 4096 + (box.from_y / kSquare + y) * 64 + box.from_x / kSquare + x)] = {box.onto, box.x / kSquare + x, box.y / kSquare + y};
+    // The stars are those of her bridge: bright dots that are alone
+    const auto bright = [&](int x, int y) {
+        const Dot dot = OfSheet(bridge, 0, x, y);
+        return 3 * (dot >> 10 & 31) + 6 * (dot >> 5 & 31) + (dot & 31);
+    };
+    const auto star = [&](int x, int y) -> std::optional<Dot> {
+        constexpr int kFrom = 90, kTo = 292, kHigher = 30;
+        if (y < kFrom || y >= kTo || x < 257 || x >= 767) return {};
+        const int own = bright(x, y + kHigher);
+        if (own < 36 || bright(x - 1, y + kHigher) + bright(x + 1, y + kHigher) + bright(x, y + kHigher - 1) + bright(x, y + kHigher + 1) > 2 * own) return {};
+        return night[14][own > 170 ? 63 : own > 110 ? 61 : own > 70 ? 20 : 22];
+    };
+    for (int sheet = 0; sheet < 2; ++sheet)
+        for (int line = 0; line < 64; ++line)
+            for (int column = 0; column < 64; ++column) {
+                Square& square = squares[size_t(sheet * 4 + column / 32 * 2 + line / 32) * 1024 + size_t(Turn(column % 32, line % 32))];
+                const Where& at = where[size_t(sheet * 4096 + line * 64 + column)];
+                if (at.onto == kNear) {
+                    const int x = at.column - kNightLeft, y = at.line - kNightTop;
+                    const char from = x < 0 || y < 0 || x >= int(kNightFrom[0].size()) || y >= int(kNightFrom.size()) ? '.' : kNightFrom[size_t(y)][size_t(x)];
+                    const char to = from == '.' ? '.' : kNightTo[size_t(y)][size_t(x)];
+                    for (Dot& dot : square) {
+                        if (!There(dot)) continue;
+                        const size_t row = size_t(from - 'a'), place = to == '.' ? kPieceColours : place_of(row, dot);
+                        if (place == kPieceColours) dot = 0;
+                        else if (to >= '0' && to <= '9') dot = Dot(of_table(to, row, place).value_or(0) | 0x8000);
+                        else dot = Dot(night[size_t(to >= 'a' ? to - 'a' : to - 'A' + 26)][place] | 0x8000);
+                    }
+                    continue;
+                }
+                // The far picture, and the other pictures of the water: the water's row if it has all colours of the square, or else the first that does
+                size_t row = kNightRows;
+                for (const size_t one : {kFirstWater, size_t(0), size_t(1), size_t(2), kSkyRow, size_t(11), size_t(16)})
+                    if (row == kNightRows && std::ranges::all_of(square, [&](Dot dot) { return !There(dot) || place_of(one, dot) < kPieceColours; })) row = one;
+                const bool trees = at.onto == kFar && at.line < 22;
+                for (int i = 0; i < kSquare * kSquare; ++i) {
+                    Dot& dot = square[size_t(i)];
+                    if (!There(dot)) continue;
+                    const size_t place = row == kNightRows ? kPieceColours : place_of(row, dot);
+                    const auto step = StepOfSky(dot);
+                    Dot now = night[14][26];
+                    if (row == kSkyRow && place >= 48) now = night[14][kUpperSky[place - 48]];
+                    else if (row == kFirstWater) now = night[16][place];
+                    else if (step) now = night[15][kLowerSky + *step];
+                    else if (place < kPieceColours) now = of_table(trees ? '6' : '7', row, place).value_or(now);
+                    if (at.onto == kFar && row != kFirstWater && (step || row == kSkyRow)) now = star(at.column * kSquare + i % kSquare, at.line * kSquare + i / kSquare).value_or(now);
+                    dot = Dot(now | 0x8000);
+                }
+            }
+    // The fire goes where the sheets have nothing that's used
+    std::vector<MovingBox> flame_boxes;
+    std::vector<MovingStep> burning;
+    for (int one = 0; one < kFlames; ++one) {
+        const int left = kFlameSheetX + one / 12 * kFlameWide, top = one % 12 * kFlameHigh;
+        flame_boxes.push_back({0, int16_t(left), int16_t(top), kFlameWide, kFlameHigh});
+        burning.push_back({5, int16_t(one), 335 - kFlameWide / 2, 414 - kFlameHigh});
+        for (int y = 0; y < kFlameHigh; ++y)
+            for (int x = 0; x < kFlameWide; ++x) {
+                const int column = left + x, line = top + y;
+                const int heat = HeatOf(one, x, y);
+                squares[size_t(column / kPage * 2 + line / kPage) * 1024 + size_t(Turn(column % kPage / kSquare, line % kPage / kSquare))][size_t(line % kSquare * kSquare + column % kSquare)] =
+                    heat ? Dot(night[12][kFlameColours[size_t(heat - 1)]] | 0x8000) : Dot(0);
+            }
+    }
+
+    // As if it were on the disc
+    StageBytes pictures, game;
+    for (const Square& square : squares) PutSquare(pictures, square);
+    while (pictures.size() % 2048) pictures.push_back(0);
+    pictures.insert(pictures.end(), disc.waterfall.begin() + std::ptrdiff_t(lists[1].start), disc.waterfall.end());
+    Adder sum(kNightRows * kPieceColours);
+    for (size_t row = 0; row < kNightRows; ++row)  // for the two things: the trees and the elephant
+        for (size_t i = 0; i < kPieceColours; ++i) {
+            const Dot colour = row == kTreesRow ? night[14][i] : row == kElephantRow && i ? of_table('1', row, i).value_or(0) : Dot(0);
+            Little(game, colour), sum.Add(colour);
+        }
+    const ColourRows colours[]{{0, 64, uint16_t(kNightRows), sum.sum}};
+    OldStage stage = kNightWaterfall;
+    stage.recipe.colours = colours;
+    std::vector<MovingThing> things;
+    for (const MovingThing& thing : day_moving->things)
+        if (!thing.boxes.empty()) things.push_back(thing);  // the water
+    things.push_back({kNear, 74, 0, 0, false, false, false, 7, flame_boxes, 0, burning});
+    const uint8_t instead_boxes[]{5};
+    const MovingStage moving{stage.id, {}, instead_boxes, things};
+    return MakeStage(stage, &moving, pictures, game);
+}
+
 std::string StageText(const OldStage& stage)
 {
     std::string out = "name " + std::string(stage.name) + "\n";
@@ -1522,6 +1735,12 @@ std::string AddStages(const fs::path& folder, const fs::path& data, const std::f
     for (size_t i = 0; i < all.size(); ++i) {
         if (go_on && !go_on(i, all.size())) break;
         if (const std::string problem = AddOne(*track, data, all[i], programs[size_t(all[i].game - 1)]); !problem.empty() && !missing++) first = problem;
+    }
+    // Not one of the stages: only rounds 2 and 3 of Elena's bridge. Without it, those are on the bridge too.
+    if (!missing) {
+        const auto falls = FromDisc(*track, "SFNG/B09.PK"), bridge = FromDisc(*track, "SFNG2/B08.PK");
+        const auto files = falls && bridge && programs[0] && programs[1] ? MakeNightWaterfall({*falls, *programs[0], *bridge, *programs[1]}) : std::nullopt;
+        first = files ? Save(StageFolder(data, NightWaterfall().id), NightWaterfall(), *files) : "The stage " + std::string(NightWaterfall().name) + " on that disc couldn't be read";
     }
     return missing > 1 ? first + " (and " + std::to_string(missing - 1) + " more)" : first;
 }

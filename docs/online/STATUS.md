@@ -526,3 +526,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Yang's trade places, Dudley's gets dark later, Ibuki's goes from day to dusk to night, Elena's bridge leads to the waterfall, and the beer fair closes. At a K.O.: Ibuki's companions, a vulture, a bear.
   The stages have to be **made again** in Extras once more, which says so (`made` in `stage.txt`). Checked by somebody who hadn't made it: 33 stages made, 8 chains, 18 mixes of old and new folders, all
   in the emulator. **Not yet in the real game.** The moving stages of the last version were: the user's log has 20 things in 1843 pictures, at most 0.24 ms each.
+- 2026-12-31 (Track A): **Shin Akuma's red moon on the STAGE SELECT page. Needs `kOnlineVersion` 31: both PCs need the new version.** It's the game's stage 14 with its colours changed by a rule of our own
+  (`src/menu/red_moon.cpp`), as in the arcade, whose colours aren't stored here. Everybody has it, without a disc. A recording of a fight there plays back in green. **2nd Impact: Elena's bridge at night leads
+  to the waterfall by night in rounds 2 and 3**; the stages have to be made again for it, which Extras says. Both checked in the emulator by somebody who hadn't made them. **Not yet in the real game**, above
+  all a Super Art on the red moon. The user's log of 15:45 has the version before running: 33 stages made, a fight on the bridge with all three rounds.
+- 2026-12-31 (Track A): **Content > Music: any song in any place, playlists, and the old stages.** Each stage, old stage and menu can have any stage's song of all five sets, or the bonus games', endings'
+  and so on, one or several, another one each match. Only on this PC, so `kOnlineVersion` isn't touched by it. Choices from before stay. How: [add-ons.md](../add-ons.md). **Not yet heard in the real game:**
+  songs that are one file in a fight, and a playlist moving on, also in a rematch. Known: when online play takes back the very frame that asks for a song, the song begins again.

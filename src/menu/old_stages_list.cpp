@@ -813,6 +813,7 @@ constexpr RoundPlaces kRoundPlaces[] = {
     {"ng-beer-fair-closed", {"ng-beer-fair-closed", "ng-beer-fair-closed", "ng-beer-fair-closed"}},  // without the table that's there in round 2
     {"ng-ninja-village-day", {"ng-ninja-village-day", "ng-ninja-village-dusk", "ng-ninja-village-night"}},
     {"ng-hanging-bridge", {"ng-hanging-bridge", "ng-waterfall", "ng-waterfall"}},
+    {"2i-bridge-at-night", {"2i-bridge-at-night", "2i-waterfall-at-night", "2i-waterfall-at-night"}},  // NightWaterfall() in old_stages.cpp: ours, as its file isn't on the disc
 };
 
 consteval bool NumbersAreRight()

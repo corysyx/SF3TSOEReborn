@@ -2,14 +2,20 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
+
+#include "menu/red_moon.h"
 
 namespace sf3tsoereborn::menu {
 namespace {
+
+constexpr int kRedMoonsNumber = 33;
 
 // In the order of the page. The numbers go between PCs, so they're for good: the same as in old_stages_list.cpp (the host tests compare the two).
 // A new stage gets one that was never used, up to 62.
 struct Known { std::string_view id; int number; };
 constexpr Known kKnown[] = {
+    {kRedMoon, kRedMoonsNumber},
     // 2nd Impact
     {"2i-new-york-roof", 18}, {"san-francisco", 19}, {"2i-snowy-hot-spring", 20}, {"2i-hong-kong-street", 21}, {"2i-antique-shop", 22},
     {"2i-london", 23}, {"2i-laboratory-train", 24}, {"2i-beer-fair", 25}, {"2i-ninja-village", 26}, {"2i-bridge-at-night", 27},
@@ -55,6 +61,14 @@ uint64_t StageBits(const std::vector<StageChoice>& choices)
         if (const auto number = NumberOf(choice.id)) bits |= uint64_t{1} << *number;
     return bits;
 }
+
+std::vector<StageChoice> WithRedMoon(std::vector<StageChoice> choices)
+{
+    choices.insert(choices.begin(), {std::string(kRedMoon), {"JAPAN", "RED MOON", "SHIN AKUMA THIRD STRIKE"}});
+    return choices;
+}
+
+uint8_t GamesStageFor(int number) { return number == kRedMoonsNumber ? kAkumasStage : kPlaceOfOldStages; }
 
 // The game's step from RANDOM always works, whatever its own place in its list is, so each of ours is made of one from there: that way it also
 // makes its sound.

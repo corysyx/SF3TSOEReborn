@@ -7,6 +7,7 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <string>
 
 #include <imgui.h>
@@ -23,6 +24,9 @@
 #include "menu/music_choice.h"
 #include "menu/music_draw.h"
 #include "menu/old_stages_here.h"
+#include "menu/old_stages_list.h"
+#include "menu/red_moon.h"
+#include "menu/stage_choice.h"
 
 // Up to 2026-12-28 one pack played for everything, by this setting. Only read, once, for who had it.
 REXCVAR_DEFINE_STRING(music_pack, "original", "Game", "Not used any more: see Content > Music").allowed({"original", "1", "2"});
@@ -30,7 +34,8 @@ REXCVAR_DEFINE_STRING(music_pack, "original", "Game", "Not used any more: see Co
 namespace sf3tsoereborn::menu {
 namespace {
 
-constexpr int kOldStagePlace = 14;  // Mexico, where Urien is at home: the old stages take its place
+// Whose place in the game's list a stage of ours has: the old stages Mexico's, where Urien is at home, and the red moon Akuma's
+constexpr int PlaceOfOld(std::string_view id) { return id == kRedMoon ? 7 : 14; }
 
 struct State {
     std::mutex mutex;
@@ -38,7 +43,9 @@ struct State {
     std::vector<Song> game;
     MusicPacksSongs packs;
     MusicChoice choice;
-    std::string old_song;                   // of the fighter whose old stage the match is on (old_stages_here.h); empty: it isn't on one
+    std::string old_stage;                  // the id of the old stage that the match is on; empty: it isn't on one
+    std::string old_song;                   // and its fighter's song (old_stages_here.h)
+    Turns turns;                            // whose turn it is in each playlist
     bool changed = false;                   // the game's list has to be brought up to date
     std::optional<Song> preview;            // to be heard, or with `quiet` the menu's own song again
     bool quiet = false;
@@ -71,24 +78,50 @@ MusicChoice ForAll(const State& state, int pack)
 {
     MusicChoice choice;
     if (pack) choice = state.choice;  // a place that it has nothing for keeps its own
+    choice.old = state.choice.old;    // not of the game's own, so nothing here is about them
     for (int place = 0; pack && place < kMusicPlaces; ++place)
-        if (HasMusic(state.packs, pack, place)) choice.pack[size_t(place)] = uint8_t(pack);
+        if (HasMusic(state.packs, pack, place)) choice.places[size_t(place)] = {{uint8_t(pack), uint8_t(OwnSongs(place)), 0}};
     return choice;
 }
 
-// What the player chose, and on an old stage its own fighter's song, from the music pack of that game. Without that pack it has Urien's.
+uint32_t Random()
+{
+    static std::minstd_rand numbers{std::random_device{}()};
+    return uint32_t(numbers());
+}
+
+// The next song of a playlist. `place` is a place's number or an old stage's id.
+void NextSong(State& state, const std::string& place, const SongList& list)
+{
+    if (const SongList there = Playable(state.packs, list); there.size() > 1) state.turns.Next(place, there.size(), Random()), state.changed = true;
+}
+
+// What the player chose. An old stage has its own choice, and without one its own fighter's song, from the music pack of that game. Without that
+// pack it has Urien's. The red moon has what Akuma's stage has, unless something is chosen for it.
 std::vector<Song> Songs(const State& state)
 {
-    auto songs = ChosenSongs(state.game, state.packs, state.choice);
-    if (state.old_song.empty()) return songs;
-    for (const auto& [set, pack] : state.packs) {
-        const auto own = std::ranges::find(pack, state.old_song, &Song::name);
-        if (own == pack.end()) continue;
-        Song song = *own;
-        song.place = kOldStagePlace;
-        return WithPack(std::move(songs), std::array{song});
+    auto songs = ChosenSongs(state.game, state.packs, state.choice, state.turns);
+    if (state.old_stage.empty()) return songs;
+    const int place = PlaceOfOld(state.old_stage);
+    if (const auto chosen = state.choice.old.find(state.old_stage); chosen != state.choice.old.end()) {
+        const SongList there = Playable(state.packs, chosen->second);
+        if (!there.empty()) return WithSongs(std::move(songs), place, SongsOf(state.packs, there[state.turns.Now(state.old_stage, there.size())]));
     }
+    if (const auto own = FindSong(state.packs, state.old_song)) return WithSongs(std::move(songs), place, SongsOf(state.packs, *own));
     return songs;
+}
+
+// Those that can be picked on this PC, for the menu
+std::vector<OldPlace> OldPlaces(const State& state)
+{
+    std::vector<OldPlace> places;
+    const uint64_t here = StagesHere();
+    places.push_back({std::string(kRedMoon), 0, "RED MOON", "Shin Akuma", {}, PlaceOfOld(kRedMoon)});
+    for (const OldStage& stage : OldStages())
+        if (here >> stage.number & 1)
+            places.push_back({std::string(stage.id), stage.game, std::string(stage.lines[1]), stage.fighter == "No fighter" ? "" : std::string(stage.fighter),
+                              FindSong(state.packs, SongOfStage(stage.game, stage.fighter))});
+    return places;
 }
 
 class Overlay final : public rex::ui::ImGuiDialog {
@@ -127,6 +160,7 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
         if (!state.game.empty()) {
             state.packs.emplace(kArranged, ArrangedSongs(state.game));
             state.packs.emplace(kOnlineEdition, OnlineEditionSongs(state.game));
+            state.packs.emplace(kOtherSongs, OtherSongs(state.game));
             if (auto songs = ArcadeSongs(game_files, data)) {
                 state.packs.emplace(kArcade, std::move(*songs));
                 if (std::error_code error; std::filesystem::is_directory(ArcadeFolder(data), error)) folders.push_back(std::filesystem::absolute(ArcadeFolder(data)));
@@ -149,6 +183,8 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
         Use(state, ForAll(state, before == "1" ? 1 : 2));
     }
     state.changed = true;
+    for (size_t place = 0; place < state.choice.places.size(); ++place) NextSong(state, std::to_string(place), state.choice.places[place]);
+    for (const auto& [id, list] : state.choice.old) NextSong(state, id, list);
     const std::string text = ToText(state.choice);
     REXLOG_INFO("[music] {} sets of songs can play; stage=pack: {}", state.packs.size(), text.empty() ? "the game's own songs" : text);
     return folders;
@@ -159,7 +195,8 @@ std::vector<int> MusicReady()
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
     std::vector<int> packs;
-    for (const auto& [pack, songs] : state.packs) packs.push_back(pack);
+    for (const auto& [pack, songs] : state.packs)
+        if (pack <= kSongSets) packs.push_back(pack);
     return packs;
 }
 
@@ -167,9 +204,9 @@ int MusicForAll()
 {
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    if (state.choice == MusicChoice{}) return 0;
+    if (state.choice == ForAll(state, 0)) return 0;
     for (const auto& [pack, songs] : state.packs)
-        if (state.choice == ForAll(state, pack)) return pack;
+        if (pack <= kSongSets && state.choice == ForAll(state, pack)) return pack;
     return -1;
 }
 
@@ -187,7 +224,7 @@ bool OnMusicMessage(std::string_view name)
     if (name != colours::kMusicPicked) return false;
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    if (!state.menu) state.menu.emplace(state.packs, state.choice), state.ask_own = true;
+    if (!state.menu) state.menu.emplace(state.packs, state.choice, std::array<uint8_t, kMusicPlaces>{}, OldPlaces(state)), state.ask_own = true;
     return true;
 }
 
@@ -203,14 +240,15 @@ bool TakeMusicPad(const lobby::Pad& pad)
     }
     MusicMenu& menu = *state.menu;
     const auto play = [&] {
-        const auto set = state.packs.find(menu.Set());
-        if (set == state.packs.end()) return;
-        const int place = menu.Place();
-        const auto song = std::ranges::find_if(set->second, [&](const Song& one) { return HasMusic({{set->first, {one}}}, set->first, place); });
-        if (song != set->second.end()) state.preview = *song;
+        if (!menu.Playing()) return;
+        if (const auto songs = SongsOf(state.packs, *menu.Playing()); !songs.empty()) state.preview = songs[0];
     };
     switch (menu.Press(pressed)) {
     case MusicMenu::Wish::kNothing: break;
+    case MusicMenu::Wish::kSave:
+        Use(state, menu.Choice());
+        if (!menu.Playing()) state.quiet = true;
+        break;
     case MusicMenu::Wish::kUse:
         Use(state, menu.Choice());
         play();
@@ -242,6 +280,7 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext&, uint8_t*) {}
 #else
 
 REX_EXTERN(__imp__sub_821E2EC0);  // reads the list of songs, once
+REX_EXTERN(__imp__sub_8231E928);  // (stage, round) asks for the song of a round
 REX_EXTERN(sub_821E3B20);         // (list, number*) where the list has the address of the song with that number
 REX_EXTERN(sub_821E3510);         // (number) the same song of the set that the player picked in the game's options
 REX_EXTERN(sub_821E0258);         // (sound*, number, 1 to go by the player's set) plays a song in place of what that sound was
@@ -254,6 +293,7 @@ using sf3tsoereborn::menu::Song;
 constexpr uint32_t kList = 0x8334AF30;    // where the list is
 constexpr uint32_t kPlaying = 0x82EF8AC0;  // what plays: sound*, piece, number, by the player's set (sub_821E0258 writes it)
 constexpr uint32_t kLoudness = 0x8350EBD8;
+constexpr uint32_t kAsked = 0x8350EBD0;   // what was asked for and hasn't begun: 1, what to do, how, the song's number + 1 (four half words)
 constexpr uint32_t kNameSize = 0x34, kKind = 0x34, kVolume = 0x3C, kFirst = 0x40, kLast = 0x44, kNumber = 0x48;  // of a song
 constexpr uint32_t kSpare = 63;  // a song that no stage and no menu has: "64_Remix". It lends its place to one that's tried
 
@@ -364,14 +404,48 @@ REX_HOOK_RAW(sub_821E2EC0)
     state.changed = false;
 }
 
+// A match begins, and its song hasn't: the moment to move on to the next one of a playlist. The rounds after the first keep what was picked. Which
+// place it is the game itself says with the number that it asks for: arcade mode has Q's song against Q, wherever that is.
+REX_HOOK_RAW(sub_8231E928)
+{
+    using namespace sf3tsoereborn::menu;
+    const PPCContext before = ctx;
+    const uint32_t round = ctx.r4.u32 & 7;
+    __imp__sub_8231E928(ctx, base);
+    if (!g_read || round) return;
+    const uint32_t kind = Word(base, kAsked), number = Word(base, kAsked + 4) & 0xFFFF;
+    if (kind >> 16 != 1 || !number || number > 48) return;
+    // Online the game may go back a little and do this again.
+    static std::chrono::steady_clock::time_point last;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - std::exchange(last, now) < std::chrono::seconds(3)) return;
+    State& state = TheState();
+    const std::lock_guard lock(state.mutex);
+    // It goes on without a break: another song would come in at its middle.
+    if (Word(base, kPlaying) && Word(base, kPlaying + 8) == number - 1) return;
+    const int place = PlaceOfSong(state.game, number - 1);
+    if (place < 0) return;
+    const auto old = state.choice.old.find(state.old_stage);
+    const bool on_old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage);
+    if (on_old && old != state.choice.old.end()) NextSong(state, old->first, old->second);
+    if (!on_old || old == state.choice.old.end()) NextSong(state, std::to_string(place), state.choice.places[size_t(place)]);
+    for (const int menus : {16, 18}) NextSong(state, std::to_string(menus), state.choice.places[size_t(menus)]);  // heard after the match
+    if (!std::exchange(state.changed, false)) return;
+    auto songs = Songs(state);
+    const auto first = std::ranges::find(songs, number - 1, &Song::id);
+    if (first != songs.end()) REXLOG_INFO("[music] a playlist moves on: {}", first->name);
+    Update(before, base, std::move(songs));
+}
+
 void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
 {
     if (!g_read) return;
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    const auto stage = OldStageOfMatch();
-    if (std::string song = stage ? SongOfStage(stage->game, stage->fighter) : std::string(); song != state.old_song) {
-        state.old_song = std::move(song);
+    if (std::string id = PickedOldStage().value_or(""); id != state.old_stage) {
+        const auto stage = std::ranges::find(OldStages(), std::string_view(id), &OldStage::id);
+        state.old_song = stage == OldStages().end() ? std::string() : SongOfStage(stage->game, stage->fighter);
+        state.old_stage = std::move(id);
         state.changed = true;
     }
     if (state.changed) {
@@ -379,13 +453,13 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
         if (Update(ctx, base, Songs(state))) Play(ctx, base, Word(base, kPlaying + 8), Word(base, kPlaying + 12));
     }
     if (state.menu && std::exchange(state.ask_own, false)) {
-        MusicChoice own;
+        std::array<uint8_t, kMusicPlaces> own{};
         for (int place = 0; place < kMusicPlaces; ++place) {
             const auto first = std::ranges::find(state.game, place, &Song::place);
             if (first == state.game.end()) continue;
             const uint32_t number = Run(ctx, base, &sub_821E3510, first->id);
             const auto song = std::ranges::find(state.game, number, &Song::id);
-            if (song != state.game.end()) own.pack[size_t(place)] = uint8_t(IsOnlineEditions(*song) ? kOnlineEdition : kArranged);
+            if (song != state.game.end()) own[size_t(place)] = uint8_t(IsOnlineEditions(*song) ? kOnlineEdition : kArranged);
         }
         state.menu->SetOwn(own);
     }

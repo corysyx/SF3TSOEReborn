@@ -4,6 +4,7 @@
 #include <set>
 
 #include "check.h"
+#include "menu/red_moon.h"
 #include "menu/stage_choice.h"
 #if __has_include("menu/old_stages_list.h")
 #include "menu/old_stages_list.h"
@@ -30,11 +31,11 @@ void Numbers()
 {
     // They go between PCs of the same version and later ones: these may never change.
     CHECK(NumberOf("ng-new-york-alley") == 0 && NumberOf("ng-burning-ruins") == 17 && NumberOf("2i-new-york-roof") == 18 && NumberOf("san-francisco") == 19 &&
-          NumberOf("2i-fuji-retreat") == 32 && !NumberOf("") && !NumberOf("mars"));
+          NumberOf("2i-fuji-retreat") == 32 && NumberOf(kRedMoon) == 33 && !NumberOf("") && !NumberOf("mars"));
 #if __has_include("menu/old_stages_list.h")
     // The list of what can be made has the same ones, and the page has letters for all of their names.
     for (const OldStage& stage : OldStages()) {
-        CHECK(NumberOf(stage.id) == stage.number);
+        CHECK(NumberOf(stage.id) == stage.number && stage.number != 33 && GamesStageFor(stage.number) == kPlaceOfOldStages);
         for (const std::string_view line : stage.lines) CHECK(CanWrite(line));
     }
 #endif
@@ -59,6 +60,44 @@ void AroundThePage()
         CHECK(Step(Kept("2i-london"), way, there) == kRandomStage);
         CHECK(StepBefore(Kept("2i-london"), way, 0).before == kRandomStage);
     }
+}
+
+// Everybody has it, right after the game's own, also without a single old stage.
+void TheRedMoon()
+{
+    const auto alone = WithRedMoon({});
+    CHECK(alone.size() == 1 && alone[0].id == kRedMoon && GamesStageFor(*NumberOf(kRedMoon)) == 14 && GamesStageFor(0) == 13);
+    for (const std::string& line : alone[0].plate) CHECK(CanWrite(line) && line.size() <= 26);
+    const uint64_t there = StageBits(alone);
+    CHECK(there == uint64_t{1} << 33);
+    CHECK(Step(19, true, there) == Kept(kRedMoon) && Step(Kept(kRedMoon), true, there) == kRandomStage && Step(kRandomStage, false, there) == Kept(kRedMoon) &&
+          Step(Kept(kRedMoon), false, there) == 19);
+    const uint64_t more = StageBits(WithRedMoon({{"ng-hot-spring", {}}, {"san-francisco", {}}}));
+    CHECK(Step(19, true, more) == Kept(kRedMoon) && Step(Kept(kRedMoon), true, more) == Kept("san-francisco"));
+}
+
+void Red()
+{
+    const auto made = [](size_t row, size_t place, unsigned red, unsigned green, unsigned blue) {
+        std::vector<uint8_t> colours(kAkumasColours);
+        const unsigned colour = 0x8000 | red << 10 | green << 5 | blue;
+        const size_t at = 2 * (64 * row + place);
+        colours[at] = uint8_t(colour), colours[at + 1] = uint8_t(colour >> 8);
+        MakeRed(colours);
+        const unsigned now = colours[at] | unsigned(colours[at + 1]) << 8;
+        CHECK(now & 0x8000);
+        return std::array<unsigned, 3>{now >> 10 & 31, now >> 5 & 31, now & 31};
+    };
+    for (const auto& [row, place] : {std::pair<size_t, size_t>{0, 20}, {0, 40}, {0, 55}, {5, 30}, {13, 30}}) {
+        const auto light = made(row, place, 8, 20, 12), dark = made(row, place, 4, 10, 6);
+        CHECK(light[0] > light[1] && light[0] > light[2] && light[0] > dark[0]);  // green becomes red, and what was lighter stays lighter
+    }
+    CHECK(made(0, 20, 0, 0, 0)[0] > 0 && made(5, 30, 0, 0, 0)[0] == 0);              // only the moon's sky isn't black
+    CHECK(made(12, 30, 25, 14, 2) == (std::array<unsigned, 3>{25, 14, 2}));          // the lantern
+    CHECK(made(0, 60, 20, 8, 8)[0] > 20 && made(5, 0, 1, 2, 3) == (std::array<unsigned, 3>{1, 2, 3}));  // a bib; and what isn't there
+    std::vector<uint8_t> other(kAkumasColours + 2, 0x55);
+    MakeRed(other);
+    CHECK(std::ranges::all_of(other, [](uint8_t byte) { return byte == 0x55; }));
 }
 
 // Two PCs with other stages, each with its own list of what both have. One learns some buttons late, winds back to the frame and plays on.
@@ -124,6 +163,8 @@ int main()
 {
     Numbers();
     AroundThePage();
+    TheRedMoon();
+    Red();
     Online();
     Plates();
     if (!g_failed) std::printf("ok\n");

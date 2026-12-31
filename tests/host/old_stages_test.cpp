@@ -160,7 +160,7 @@ int main(int count, char** words)
     std::set<std::string_view> begun;
     for (const RoundPlaces& places : AllRoundPlaces()) {
         CHECK(begun.insert(places.id).second && places.shown[0] == places.id);
-        for (const auto id : places.shown) CHECK(std::ranges::find(OldStages(), id, &OldStage::id) != OldStages().end());
+        for (const auto id : places.shown) CHECK(id == NightWaterfall().id || std::ranges::find(OldStages(), id, &OldStage::id) != OldStages().end());
     }
     CHECK(begun.contains("ng-hanging-bridge") && !begun.contains("ng-waterfall") && !begun.contains("ng-london-dusk") && !begun.contains("ng-ninja-village-dusk"));
     {
@@ -249,6 +249,13 @@ int main(int count, char** words)
             const auto size = std::filesystem::file_size(StageFolder(words[2], stage.id) / "moving.bin", none);
             CHECK(ids.contains(stage.id) ? !none && size < (3u << 20) : bool(none));
             CHECK(look && look->tiles == kAllTiles && look->speed == (FarSpeed{int32_t(stage.far_x), int32_t(stage.far_y)}));
+        }
+        {
+            // Elena's second place in 2nd Impact, which isn't in the list
+            std::string wrong;
+            const auto real = ReadOldStage(StageFolder(words[2], NightWaterfall().id), wrong);
+            const auto look = real ? LookThrough(real->pictures) : std::nullopt;
+            CHECK(look && look->tiles == kAllTiles && look->speed == (FarSpeed{0x8000, 0x8000}) && std::filesystem::exists(StageFolder(words[2], NightWaterfall().id) / "moving.bin"));
         }
         CHECK(!AddStages(words[2], words[2]).empty());
         for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(words[2]) / "stages")) CHECK(!entry.path().has_extension());

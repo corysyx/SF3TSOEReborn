@@ -11,6 +11,8 @@
 //
 // Some stages are another place from the second round on (old_stage_moving_here.cpp): then the pictures' file in the game's memory is that place's.
 //
+// The red moon (red_moon.h) is the game's stage 14 and needs only its colours changed, as they're copied (colours/colour_hook.cpp). Here is just when.
+//
 // And the far picture has a speed of its own. The game's table of speeds is copied into the part of its memory that's kept for a match online, with the
 // place of the far picture that comes of it, so both stay the jungle's. The picture is moved for as long as it's drawn and then put back.
 
@@ -28,6 +30,8 @@
 #include "menu/old_stage_file.h"
 #include "menu/old_stage_moving_here.h"
 #include "menu/old_stages_here.h"
+#include "menu/red_moon.h"
+#include "menu/stage_choice.h"
 
 namespace {
 
@@ -56,6 +60,7 @@ constexpr uint32_t kStoreStart = 0x48;
 // Only the game's own thread uses these.
 std::optional<sf3tsoereborn::menu::OldStageFiles> g_files;  // for the stage that's being loaded
 bool g_old = false;  // an old stage is on the screen
+bool g_red = false;  // the stage that's being loaded, or was last, is the red moon
 std::optional<sf3tsoereborn::menu::FarSpeed> g_far;  // and this is how fast its far picture moves, when that isn't the jungle's speed
 
 uint8_t* At(uint8_t* base, uint32_t address) { return rex::memory::GuestPtr<uint8_t*>(base, address); }
@@ -91,6 +96,8 @@ bool Write(uint8_t* base, uint32_t value)
 
 }  // namespace
 
+bool sf3tsoereborn::menu::RedMoonLoads() { return g_red; }
+
 // (group): asks for all files of a stage. The game does so for every match, also when it's the stage of the last one. Both of ours are read
 // here and at once, so they can't be of two stages, and a stage with half of its files is never shown.
 REX_EXTERN(__imp__sub_8230DC30);
@@ -109,7 +116,11 @@ REX_HOOK_RAW(sub_8230DC30)
             if (g_files) sf3tsoereborn::menu::LoadMoving(stage->folder, *g_files, stage->by_round);
         }
     }
-    if (const uint32_t group = uint16_t(ctx.r3.u32); !g_files && group >= kFirstGroup && group < kFirstGroup + kStages) sf3tsoereborn::menu::NothingMoves();
+    if (const uint32_t group = uint16_t(ctx.r3.u32); group >= kFirstGroup && group < kFirstGroup + kStages) {
+        if (!g_files) sf3tsoereborn::menu::NothingMoves();
+        // Anew for each stage, so Akuma's own is green again in the next match, and in arcade mode always
+        g_red = group == kFirstGroup + sf3tsoereborn::menu::kAkumasStage && sf3tsoereborn::menu::PickedOldStage() == sf3tsoereborn::menu::kRedMoon;
+    }
     __imp__sub_8230DC30(ctx, base);
 }
 

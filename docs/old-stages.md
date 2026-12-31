@@ -69,6 +69,12 @@ rest. `sub_822DF760` is left and right, `sub_822DF960` gives the match its stage
 Online the greeting has 64 bits, the stages that a PC has; only those that both have are there, and only in player matches with extras (`rules::ExtrasOnline`). RANDOM has the game's own only.
 Another fight mode forgets the pick; a rematch keeps it. Making them again swaps whole folders, so a match never loads half of one.
 
+**The red moon** (`3s-red-moon`, number 33; `src/menu/red_moon.*`) stands on the same page, right after the game's own stages. Everybody has it, and nothing is made or read for it. In the arcade's 3rd Strike
+stage 15 is Shin Akuma's: Akuma's pictures, things and song with red colours. The game has only the green ones (`Colors/bg140.bin`, 17 rows). So it's the game's stage 14, and `MakeRed` turns the rows red as
+`0x8230A300` copies them (kind 2, row 300, `src/colours/colour_hook.cpp`), by a rule of our own: how light a colour is, times one of three shades. Nothing of the arcade's is in it: the lantern stays orange here and is
+teal there. Rows 300 to 316 of the game's list are written nowhere else, and the list isn't kept for a match online. Every match copies them anew, so Akuma's own stage is green again. In Music it has Akuma's song until
+it gets one of its own.
+
 **Music**: each has its fighter's song from Music Pack 1 (New Generation) or 2 (2nd Impact), or Urien's without the pack (`SongOfStage`). Which song is whose was found by comparing all 25
 songs of the packs with those on the disc, whose program lists them by fighter: every one had one clear match. The packs play them at 0.84 of the speed that we took for the disc's files.
 
@@ -89,7 +95,7 @@ San Francisco Pier and Ruins at Sunset have none, as nothing moves there. `stage
   wander aren't seen in copied parts. What would take too many cut pictures (clouds) stays whole, and what stands in front comes once more on top. The land behind the train is `behind`: only seen through holes.
 - **Colours**: a square's row suits all that's ever on it, by how long it's there. The nearest colour is the one with the least 3 r² + 5 g² + 2 b².
 - **By rounds**: at Hugo's fair the big mug and a crate are only there in round 1, one sleeps on the pier from round 2 on, and a table comes in round 3. Gill's shooting stars are in round 1 only. Elena's second
-  place is the missing `B09`, so hers is the bridge in all rounds. Her vulture flies away after 4 s, in each round.
+  place is the missing `B09`; ours is `2i-waterfall-at-night`. Her vulture flies away after 4 s, in each round.
 - **As a round is decided** (`when` in `old_stages_moving.h`): below, under "Rounds and K.O. in the disc's programs".
 - **Ours, not the disc's**: Oro's parrot flies on to the edges of our wider picture, at its last speed. The flag in São Paulo doesn't move in the disc's program, although it was noted from the video.
 - `tests/host/old_stage_look.cpp` puts a made stage together from its files and gives pictures or a film. `check` says whether `stage13.ppg` is the same as `moving.bin` at its start.
@@ -140,7 +146,8 @@ Seen in the "Fists Will Fly, at This Location" videos of the stages without figh
 
 - **Elena, both games.** Round 1 is on a hanging bridge over the valley with Kilimanjaro. At its end a big bird flies past, the bridge gives way, everybody falls out
   of the picture and it goes black. Round 2 is another place: the winner lands among trees, a waterfall and an elephant. New Generation has it by day with two wrestlers on a beam,
-  people and a rider on the elephant; 2nd Impact by night with a fire and the elephant asleep. In 2nd Impact those pictures are `B09`, which isn't on the disc.
+  people and a rider on the elephant; 2nd Impact by night with a fire and the elephant asleep. In 2nd Impact those pictures are `B09`, which isn't on the disc;
+  ours is made from New Generation's (`2i-waterfall-at-night`, below).
 - **Yun and Yang, New Generation.** The game changes between the street with the tram and the antique shop after round 1. Yun starts in the street, Yang in the shop.
 - **Ibuki, New Generation.** After the K.O. the man in white, the big man and the child jump away, and others drop down from the trees: only in round 1, and only when she has lost.
 - The videos' maker says that these also differ and aren't shown: New Generation's Winter Street (more kinds), Onsen Town in round 2, Ninja Village in rounds 2 and 3.
@@ -164,8 +171,10 @@ with the videos; none is in the game yet.
 - A `B*.PK` can hold several sets of pictures, each from a multiple of 2048 on, and "the same as square n" counts from the set's own start. It can also hold several lists of pieces.
   Sean's far buildings have 256 colours and another packing: a byte of flags, then for each bit a new dot or the last one again. `boxes` in the file says how pages go onto the layers.
 - The program (`SFNG/SF3_1ST.BIN`, loaded at `0x8C010000`) first copies its data from `0x8C4C58A0` to `0x8C4D7CC0`; before that the table of things looks empty.
-- For 2nd Impact's missing `B09`: New Generation's waterfall in 2nd Impact's colours comes out mostly right (trees, cliffs, ground), but the sky is wrong, and the elephant and the
-  far trees were drawn anew for 2nd Impact.
+- **2nd Impact's missing `B09`** is `2i-waterfall-at-night`, rounds 2 and 3 of `2i-bridge-at-night` (`MakeNightWaterfall` in `src/menu/old_stages.cpp`). It can't be picked and has no number. Nearly all of the
+  near picture is the same drawing as New Generation's waterfall, and all 32 rows of its colours are in the disc's 2nd Impact program (`0x20456C`). Which row each square has is in
+  `src/menu/old_stages_night.h`, looked up in the arcade game's map of the stage; every picture is from the player's disc. What 2nd Impact drew anew (elephant, ground, far trees, cliffs)
+  is New Generation's drawing in 2nd Impact's colours, matched by brightness, so the elephant is awake. The stars are those of the bridge, and the fire is drawn by our program.
 
 ### Rounds and K.O. in the disc's programs
 
