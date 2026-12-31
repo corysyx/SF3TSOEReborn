@@ -32,3 +32,13 @@ holes: on the pier the front of the bicycle, the back of the bench, a rail and t
   mostly what moves (people, cars, animals, signs), and the disc's game decides where it stands, so each needs placing by itself.
 - The disc's game moves two of the pier's things from where their numbers put them: the lamp with its flag 176 right and 176 up, onto the grey post, and the
   ropes 49 right. Measured from a picture of the whole stage.
+
+### Where things stand on two more stages (2nd Impact, measured from recordings of the arcade game; not in the game yet)
+
+Number in the list, then the left and upper edge of the thing on the 1024 by 512 picture.
+
+- São Paulo (`B0D`, colours from `0x20926C`), by the places that the numbers give plus the thing's own: 3 (576, 384), 5 (672, 416), 2 (656, 464), 24 (736, 464).
+  These four fill all the holes. The monkey isn't placed yet.
+- Hong Kong street (`B03`, colours from `0x1FA46C`; the people, rows 0 to 9, from `0x20CA6C`): 358 (421, 387), 332 (287, 396), 1 (140, 310), 351 (579, 378),
+  75 (144, 401), 383 (210, 370), 5 (516, 320), 70 (513, 275), 74 (130, 406), 53 (679, 405), 71 (133, 449), 339 (523, 357), 407 (326, 381), 3 (352, 435),
+  379 (730, 369), 4 (311, 347), 6 (641, 376). The old man (310), the woman in pink (390) and the shop sign (290) also belong to it.
