@@ -21,7 +21,7 @@ struct PlatePiece {
     int x, y, wide, high;
     float left, top, size;  // 1: as large as in the picture
 };
-// Capitals, 0, 1, 2, 5, 8, spaces and -. The picture has no other numbers, and anything else is left out: see CanWrite.
+// Capitals, 0, 1, 2, 5, 8, spaces, - and '. The picture has no other numbers, and anything else is left out: see CanWrite.
 std::vector<PlatePiece> PlatePieces(const PlateLines& lines);
 bool CanWrite(std::string_view line);
 

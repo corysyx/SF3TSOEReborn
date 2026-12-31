@@ -108,7 +108,7 @@ int main(int count, char** words)
         CHECK(ids.insert(stage.id).second && !stage.name.empty() && (stage.game == 1 || stage.game == 2));
         CHECK(std::ranges::all_of(stage.id, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }));
         for (const auto line : stage.lines)
-            CHECK(!line.empty() && line.size() <= 26 && std::ranges::all_of(line, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' '; }));
+            CHECK(!line.empty() && line.size() <= 26 && std::ranges::all_of(line, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '\''; }));
         CHECK(stage.far_x <= 0x10000 && stage.far_y && stage.far_y <= 0x14000);
         for (const Box& box : recipe.boxes)
             CHECK(box.onto <= kNear && box.layer >= 1 && box.layer <= 3 && box.x >= 0 && box.y >= 0 && box.x + box.wide <= 1024 && box.y + box.high <= 512 &&

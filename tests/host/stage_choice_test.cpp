@@ -108,7 +108,7 @@ void Plates()
         CHECK(letter.top == 62 && letter.size == 1 && letter.left == std::round(letter.left) && std::abs(letter.left + 4 - float(kOrmeca[i])) <= 8);
     }
     // A T is put together from three, and a V made from the small one
-    CHECK(PlatePieces({"T", "", ""}).size() == 3 && PlatePieces({"V", "", ""}).front().size > 1.5f && PlatePieces({"", "TV", ""}).size() == 2);
+    CHECK(PlatePieces({"T", "", ""}).size() == 4 && PlatePieces({"V", "", ""}).front().size > 1.5f && PlatePieces({"", "TV", ""}).size() == 2);
     // The middle is always about the same, and the longest names stay inside the box
     for (const char* name : {"USA", "UNKNOWN PLACE", "MEDITERRANEAN SEA", "A VERY LONG NAME OF A COUNTRY THAT NOBODY KNOWS"}) {
         const auto [left, right] = edges(PlatePieces({name, name, name}));

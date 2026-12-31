@@ -35,9 +35,12 @@ constexpr Number kNumbers[] = {{'1', 123, 0, 19, 32, 3}, {'2', 124, 39, 18, 33, 
 constexpr float kNumberSize = 0.92f;
 constexpr int kSmallDown = 4;  // the same, of a small letter
 
-// No name of the game's has a large T. This is an I with the left end of a Z's upper bar and the right end of an E's.
-struct Part { int x, wide, high, left; char of; };
-constexpr Part kT[] = {{-4, 20, kBigHigh, 5, 'I'}, {-4, 13, 14, -4, 'Z'}, {15, 14, 14, 20, 'E'}};
+// No name of the game's has a large T. This is an I with the left end of a Z's upper bar and the right end of an E's. The game doesn't draw
+// them in this order, so where two lie on each other they're both white: the black beside the I begins below the bar.
+struct Part { int x, down, wide, high, left; char of; };
+constexpr int kBarHigh = 14;
+constexpr Part kT[] = {
+    {-4, 0, 15, kBarHigh, -4, 'Z'}, {14, 0, 15, kBarHigh, 19, 'E'}, {1, 0, 10, kBigHigh, 10, 'I'}, {-4, 12, 20, kBigHigh - 12, 5, 'I'}};
 constexpr int kTWide = 30;
 // A large letter that isn't there and isn't a T is the small one, made as high: the white of the large ones is 40 dots high.
 constexpr float kMadeLarge = 40.0f / 23.0f;
@@ -76,6 +79,10 @@ struct Drawn {
 };
 std::optional<Drawn> SmallLetter(char c)
 {
+    if (c == '\'') {  // the upper end of an I
+        const Letter* const from = Find(kSmall, 'I');
+        return Drawn{float(from->wide), {{from->x - from->around, from->y, from->wide + 2 * from->around, 13, float(-from->around), 0, 1}}};
+    }
     if (const Letter* const letter = Find(kSmall, c))
         return Drawn{float(letter->wide), {{letter->x - letter->around, letter->y, letter->wide + 2 * letter->around, kSmallHigh, float(-letter->around), 0, 1}}};
     const auto number = std::ranges::find(kNumbers, c, &Number::letter);
@@ -89,7 +96,7 @@ std::optional<Drawn> BigLetter(char c)
         Drawn drawn{float(kTWide), {}};
         for (const Part& part : kT) {
             const Letter* const from = Find(kBig, part.of);
-            drawn.pieces.push_back({from->x + part.x, from->y, part.wide, part.high, float(part.left), 0, 1});
+            drawn.pieces.push_back({from->x + part.x, from->y + part.down, part.wide, part.high, float(part.left), float(part.down), 1});
         }
         return drawn;
     }

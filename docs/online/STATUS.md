@@ -501,3 +501,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Without one there's none. Also gone: moves of a timed Super Art that a custom combo gave away (Q, Oro, Yun). How: [dip-switches.md](dip-switches.md). Checked in the emulator with the real
   fighters' data: every ground normal of all 20, fireballs, Super Arts, 316 random fights, 558 rewinds as online, and nothing different with the switch off. **Not yet in the real game**; the CPU
   with it is untested. Repeated Hadokens are strong (about 60% of a full bar with perfect timing on SHORT); `kOneAtATime` in `StepCombo` is what to change for that.
+- 2026-12-31 (Track A): old stages **seen in the real game** (the player's recording): the STAGE SELECT page with all names, and New Generation's burning ruins, right colours and no holes. Mended: the large T of EGYPT
+  and MEDITERRANEAN SEA, which is put together from three letters, fell apart, as the game draws the pieces the other way round than we thought; it doesn't matter any more. HERMIT'S GROTTO and
+  TRANS-SIBERIAN RAILWAY have their signs. `kOnlineVersion` stays 29. Being made: what moves on the stages.
