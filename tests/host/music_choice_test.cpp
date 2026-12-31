@@ -40,6 +40,7 @@ std::vector<Song> Pack(const std::string& name, std::initializer_list<int> stage
     songs.push_back({name + "MENU", 2, 18, 40, 0, 0, 191});
     return songs;
 }
+bool IsNumber(const std::string& text) { return text.find_first_not_of("0123456789") == std::string::npos; }
 }  // namespace
 
 int main(int count, char** words)
@@ -312,6 +313,153 @@ int main(int count, char** words)
     CHECK(ToText(copy.Choice()) == "0=1,2:9,2 1=2:9 9=1,2,4:3 16=1:0,2:9,2:0 17=1:0,2:9,2:0 3s-red-moon=1:0,2:9,2:0 san-francisco=1:0,2:9,2:0" || (std::printf("%s\n", ToText(copy.Choice()).c_str()), false));
     CHECK(copy.Options().orders.size() == 5 && copy.Options().orders.at("16") == Order::kInOrder && copy.Options().orders.at("3s-red-moon") == Order::kInOrder && copy.Options().orders.at("san-francisco") == Order::kInOrder);
 
+    // Playlists
+    {
+        const std::string text = "music-options view=simple sort=name order.4=in-order list.1=RYU_MIX/4:4,2:9:1,3:13 list.7=EMPTY_ONE/ use.4=1 use.ng-hot-spring=arcade";
+        const auto read = MusicOptionsFrom(text);
+        CHECK(read && ToText(*read) == text && read->playlists.size() == 2 && read->playlists[0].name == "RYU MIX" && read->playlists[0].songs.size() == 3);
+        // What can't be: a list twice, one that isn't there, letters that a name can't have, too many letters
+        const auto odd = MusicOptionsFrom("music-options list.1=ryu_mix__/4:4,4:4 list.1=TWICE/ list.x=NO/1:0 list.2=/9:9 list.3=A=B/C/1:0 list.4=ABCDEFGHIJKLMNOPQRSTU list.5 use.0=9 use.1=1 use.2=bosses use.A=1");
+        CHECK(odd && ToText(*odd) == "music-options view=simple sort=name list.1=RYU_MIX/4:4 list.2=PLAYLIST/ list.3=AB/ list.4=ABCDEFGHIJKLMNOPQRST/ use.1=1 use.2=bosses" || (std::printf("%s\n", ToText(*odd).c_str()), false));
+        CHECK(NameFrom("  my  song's mix!! _/=") == "MY SONG'S MIX!!" && NameFrom("==").empty());
+
+        // The place plays its songs, the stages with it share the turns, and the menus have their own
+        const SongList library = Library(all);
+        MusicOptions use = *MusicOptionsFrom("music-options list.1=MIX/4:4,2:9:1,4:13 use.4=1 use.5=1 use.16=1 use.3s-red-moon=1 order.6=in-order use.6=1 use.8=7 use.9=favourites");
+        const auto plan = [&](const char* place, int like = -1) { return PlanOf(all, library, MusicChoiceFrom("8=1:0,2:0"), use, place, like); };
+        CHECK(plan("4").songs == SongList({{4, 4, 0}, {2, 9, 1}, {4, 13, 0}}) && plan("4").turns == plan("5").turns && plan("3s-red-moon", 7).turns == plan("4").turns);
+        CHECK(plan("16").turns == "16" && plan("6").turns != plan("4").turns && plan("6").order == Order::kInOrder && plan("9").songs.empty() && plan("9").turns == "9");
+        CHECK(plan("8").songs.size() == 2);  // a playlist that isn't there doesn't count
+        Turns turns(5);
+        turns.Sync(plan("4")), turns.Sync(plan("5"));
+        std::set<std::string> heard;
+        for (const char* place : {"4", "5", "4"}) turns.Next(plan(place).turns), heard.insert(SongLabel(all, *turns.Now(plan(place).turns)));
+        CHECK(heard.size() == 3);  // three matches on two stages: each song once
+        use.never = {{2, 9, 1}};
+        CHECK(plan("4").songs.size() == 2 && plan("6").songs.size() == 3);
+        use.orders["4"] = Order::kRandom;
+        CHECK(plan("4").songs.size() == library.size() - 1 && plan("4").turns == "4");
+        MusicChoice choice;
+        UseSet(all, 1, choice, use);
+        CHECK(use.plays.contains("4") && !use.plays.contains("16") && !use.plays.contains("9"));  // only where the set has a song
+        // The ready-made ones: only what's there, and each song of two by itself
+        CHECK(PlaylistSongs(library, {}, "arcade").empty() && PlaylistSongs(library, {}, "three-games").size() == 8 && PlaylistSongs(library, {}, "bosses").empty() && PlaylistSongs(library, {}, "nothing").empty());
+        const SongList some{{1, 15, 0}, {2, 7, 0}, {3, 7, 0}, {3, 13, 0}, {3, 16, 0}, {4, 15, 0}, {kOtherSongs, 60, 0}};
+        CHECK(PlaylistSongs(some, {}, "hidden") == SongList({{kOtherSongs, 60, 0}}) && PlaylistSongs(some, {}, "bosses").size() == 4 && PlaylistSongs(some, {}, "arcade").size() == 2);
+        CHECK(PlaylistName({}, "bosses") == "BOSSES" && PlaylistName({}, "1").empty());
+
+        // The first one: a name, then its songs
+        I lists(all, MusicChoiceFrom("0=1,2:9 1=2:9"), own, old);
+        CHECK(press(lists, {P::kDown, P::kStart}) == Wish::kNothing && lists.Shown() == I::Page::kLists && lists.ListHere().empty() && press(lists, {P::kStart, P::kX, P::kRight}) == Wish::kNothing && lists.DoAt() < 0 && !lists.InSongs());
+        CHECK(press(lists, {P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kNaming && !lists.Renaming() && lists.Suggested() == "PLAYLIST 1");
+        press(lists, {P::kY, P::kA, P::kDown, P::kRight, P::kA, P::kY, P::kY, P::kUp, P::kA, P::kX, P::kLeft, P::kUp, P::kLeft, P::kA});  // no space at the start, and no two
+        CHECK(lists.Typed() == "AL ." && press(lists, {P::kX, P::kX}) == Wish::kNothing && lists.Options().playlists.empty() && press(lists, {P::kStart}) == Wish::kSave);
+        CHECK(lists.Shown() == I::Page::kLists && lists.InSongs() && lists.ListHere() == "1" && lists.ListName("1") == "AL" && ToText(lists.Options()) == "music-options view=simple sort=name list.1=AL/");
+        CHECK(press(lists, {P::kY, P::kLT, P::kRT, P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kSongs && lists.Picking() == "1" && lists.AtTab() == I::kAll);
+        CHECK(to(lists, {kArranged, 7, 0}) && press(lists, {P::kA}) == Wish::kSave && to(lists, {2, 9, 1}) && press(lists, {P::kY}) == Wish::kSave && to(lists, {1, 0, 0}) && press(lists, {P::kA, P::kA, P::kA}) == Wish::kSave);
+        CHECK(lists.SongsIn("1") == SongList({{4, 7, 0}, {2, 9, 1}, {1, 0, 0}}) && ToText(lists.Choice()) == "0=1,2:9 1=2:9" && lists.ListsWith({1, 0, 0}) == "AL");
+        for (int i = 0; i < I::kTabs; ++i) {
+            press(lists, {P::kRB});
+            CHECK(lists.AtTab() != I::kPlaylists);
+        }
+        // Up, down, out of it
+        CHECK(press(lists, {P::kB}) == Wish::kNothing && lists.Shown() == I::Page::kLists && lists.InSongs() && lists.Picking().empty() && press(lists, {P::kUp, P::kLT}) != Wish::kNothing);
+        CHECK(lists.SongsIn("1") == SongList({{2, 9, 1}, {4, 7, 0}, {1, 0, 0}}) || lists.SongsIn("1") == SongList({{4, 7, 0}, {1, 0, 0}, {2, 9, 1}}) || lists.SongAt() == 0);
+        while (lists.SongAt()) press(lists, {P::kUp});
+        const SongRef first = lists.SongsIn("1")[0];
+        CHECK(press(lists, {P::kLT}) == Wish::kNothing && press(lists, {P::kRT, P::kRT}) == Wish::kSave && lists.SongAt() == 2 && lists.SongsIn("1")[2] == first && press(lists, {P::kRT}) == Wish::kNothing);
+        CHECK(press(lists, {P::kX}) == Wish::kPlay && lists.Playing() == first && press(lists, {P::kY}) == Wish::kSave && lists.SongsIn("1").size() == 2 && press(lists, {P::kB}) == Wish::kStop && !lists.InSongs());
+
+        // Used in a place: the player's songs there only go after a question, and a new playlist of them loses nothing
+        CHECK(press(lists, {P::kB, P::kA, P::kRB, P::kRB}) == Wish::kNothing && lists.AtTab() == I::kPlaylists && lists.ListHere() == "1" && lists.Here().name == "AMERICA");
+        CHECK(press(lists, {P::kA}) == Wish::kNothing && lists.Asking() && press(lists, {P::kY}) == Wish::kNothing && !lists.Asking() && press(lists, {P::kDown, P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kNaming);
+        CHECK(press(lists, {P::kStart}) == Wish::kSave && lists.Shown() == I::Page::kSongs && lists.ListOf(lists.Here()) == "2" && ToText(lists.Choice()) == "1=2:9" && lists.SongsIn("2") == SongList({{1, 0, 0}, {2, 9, 0}}) && lists.ListName("2") == "PLAYLIST 1");
+        CHECK(lists.InUse(lists.Here()).size() == 2 && lists.Changed(lists.Here()) && press(lists, {P::kUp, P::kA}) == Wish::kSave && lists.ListOf(lists.Here()) == "1" && press(lists, {P::kA}) == Wish::kNothing);
+        // Its songs changed from the place: a question, and then the place has its own and the playlist is as it was
+        const auto kept = lists.Options().playlists;
+        CHECK(press(lists, {P::kLB, P::kLB}) == Wish::kNothing && to(lists, {kArranged, 12, 0}) && press(lists, {P::kY}) == Wish::kNothing && lists.AskedWith() == P::kY && press(lists, {P::kY}) == Wish::kSave);
+        CHECK(lists.ListOf(lists.Here()).empty() && lists.InUse(lists.Here()).size() == 3 && lists.Options().playlists == kept);
+        // The question answered: the playlist takes the place of the three songs
+        press(lists, {P::kRB, P::kRB});
+        while (lists.ListHere() != "1") press(lists, {P::kDown});
+        CHECK(press(lists, {P::kA}) == Wish::kNothing && lists.Asking() && press(lists, {P::kA}) == Wish::kSave && lists.ListOf(lists.Here()) == "1" && ToText(lists.Choice()) == "1=2:9");
+        CHECK(press(lists, {P::kY}) == Wish::kSave && press(lists, {P::kLB, P::kLB, P::kStart}) == Wish::kNothing && lists.Choice().places[0].empty());  // START does nothing among the songs
+        // Y asked, then A: no answer
+        press(lists, {P::kB, P::kA, P::kRB, P::kRB, P::kA});
+        CHECK(lists.ListOf(lists.Here()) == "1" && press(lists, {P::kLB, P::kLB, P::kY}) == Wish::kNothing && lists.Asking() && press(lists, {P::kA}) == Wish::kUse && lists.ListOf(lists.Here()).empty());
+        // Left and right ask as well
+        press(lists, {P::kRB, P::kRB, P::kA, P::kB});
+        CHECK(lists.ListOf(lists.Here()) == "1" && press(lists, {P::kRight}) == Wish::kNothing && lists.Replacing() && press(lists, {P::kRight}) == Wish::kUse && lists.ListOf(lists.Here()).empty() && lists.Options().playlists == kept);
+
+        // START: into places, name, copy, delete
+        press(lists, {P::kStart});
+        CHECK(lists.ListHere() == "1" && press(lists, {P::kStart, P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kCopy && lists.CopyList() == "1" && lists.Targets().size() == 16);
+        CHECK(press(lists, {P::kX, P::kRT}) == Wish::kNothing && lists.Asking() && press(lists, {P::kRT}) == Wish::kSave && lists.Shown() == I::Page::kLists && lists.UsedIn("1").size() == 16 && lists.Options().plays.size() == 16 && lists.Choice() == none);
+        CHECK(press(lists, {P::kStart, P::kDown, P::kA}) == Wish::kNothing && lists.Renaming() && lists.Typed() == "AL" && press(lists, {P::kA, P::kStart}) == Wish::kSave && lists.ListName("1") == "ALA" && lists.UsedIn("1").size() == 16);
+        CHECK(press(lists, {P::kStart, P::kDown, P::kDown, P::kA}) == Wish::kNothing && !lists.Renaming() && lists.Typed() == "ALA 2" && press(lists, {P::kStart}) == Wish::kSave && lists.ListHere() == "3" && lists.SongsIn("3") == lists.SongsIn("1") && lists.UsedIn("3").empty());
+        CHECK(press(lists, {P::kStart, P::kDown, P::kA, P::kX, P::kX, P::kStart}) == Wish::kNothing && lists.Taken() && lists.Shown() == I::Page::kNaming && press(lists, {P::kB}) == Wish::kNothing && lists.ListName("3") == "ALA 2");
+        press(lists, {P::kLeft, P::kUp, P::kUp});
+        CHECK(lists.ListHere() == "1" && press(lists, {P::kStart, P::kUp, P::kA}) == Wish::kNothing && lists.Asking() && press(lists, {P::kB}) == Wish::kNothing && !lists.Asking() && lists.DoAt() == 3 && lists.Yours("1"));
+        CHECK(press(lists, {P::kA, P::kA}) == Wish::kSave && !lists.Yours("1") && lists.Options().plays.empty() && lists.Options().playlists.size() == 2 && lists.Choice() == none && !lists.Changed(lists.Here()));
+        // The number of one that's gone is free again. A ready-made one can only be used and copied.
+        while (lists.ListHere() != "three-games") press(lists, {P::kDown});
+        const size_t hidden = lists.SongsIn("three-games").size();
+        CHECK(lists.Doings().size() == 2 && press(lists, {P::kA, P::kY, P::kRT}) == Wish::kNothing && lists.InSongs() && press(lists, {P::kStart, P::kDown, P::kA, P::kStart}) == Wish::kSave && lists.ListHere() == "1" && lists.ListName("1") == "ALL THREE GAMES 2" && lists.SongsIn("1").size() == hidden);
+        // Back where it was opened
+        CHECK(press(lists, {P::kB, P::kB}) == Wish::kNothing && lists.Shown() == I::Page::kPlaces && press(lists, {P::kA, P::kRB, P::kRB, P::kStart}) == Wish::kNothing && lists.Shown() == I::Page::kLists);
+        press(lists, {P::kA, P::kUp, P::kA});
+        CHECK(lists.Shown() == I::Page::kSongs && !lists.Picking().empty() && press(lists, {P::kB, P::kB, P::kB}) == Wish::kNothing && lists.Shown() == I::Page::kSongs && lists.AtTab() == I::kPlaylists && lists.Picking().empty());
+
+        // Copying a place's music takes its playlist along. A set for everything asks first.
+        I along(all, {}, own, old, *MusicOptionsFrom("music-options view=advanced order.0=in-order list.1=MIX/4:4,2:9:1 use.0=1"));
+        press(along, {P::kDown, P::kRT, P::kA});
+        CHECK(press(along, {P::kRT, P::kRT}) == Wish::kSave && along.Options().plays.at("1") == "1" && along.Options().orders.at("1") == Order::kInOrder && along.SetInUse() == -1);
+        CHECK(press(along, {P::kUp, P::kA, P::kUp, P::kUp, P::kA}) == Wish::kNothing && along.Asking() && press(along, {P::kA}) == Wish::kUse && !along.Options().plays.contains("0") && along.Yours("1"));
+        CHECK(press(along, {P::kB, P::kY, P::kY}) == Wish::kSave && along.Options().plays.empty() && along.Options().orders.empty() && along.Yours("1"));
+        // The order stays with another playlist, and with a new one of the same songs. RANDOM goes.
+        I orders(all, MusicChoiceFrom("1=1:0,2:0"), own, old, *MusicOptionsFrom("music-options order.0=in-order order.1=repeat-one order.2=random list.1=MIX/4:4,2:9:1 use.0=1 use.2=1"));
+        press(orders, {P::kStart, P::kStart, P::kA});
+        press(orders, {P::kA, P::kDown, P::kA, P::kDown, P::kA});
+        CHECK(orders.Replaced().size() == 2 && press(orders, {P::kRT, P::kRT}) == Wish::kSave && ToText(orders.Options()) == "music-options view=simple sort=name order.0=in-order order.1=repeat-one list.1=MIX/4:4,2:9:1 use.0=1 use.1=1 use.2=1" || (std::printf("%s\n", ToText(orders.Options()).c_str()), false));
+        // Any song plays, and a new song is put in: one that was there already stays
+        I put(all, MusicChoiceFrom("0=1,2"), own, old, *MusicOptionsFrom("music-options order.0=random"));
+        press(put, {P::kDown, P::kA});
+        CHECK(to(put, {1, 0, 0}) && press(put, {P::kY}) == Wish::kSave && ToText(put.Choice()) == "0=1,2" && put.Options().orders.empty());
+        // IN ORDER goes on where it was when the song just heard is taken out
+        {
+            Turns going(1);
+            SongList five{{1, 0, 0}, {2, 0, 0}, {4, 0, 0}, {4, 1, 0}, {4, 2, 0}};
+            going.Sync({"list 1 in-order", five, Order::kInOrder});
+            for (int i = 0; i < 3; ++i) going.Next("list 1 in-order");
+            CHECK(going.Now("list 1 in-order") == five[2]);
+            five.erase(five.begin() + 2);
+            going.Sync({"list 1 in-order", five, Order::kInOrder});
+            going.Next("list 1 in-order");
+            CHECK(going.Now("list 1 in-order") == SongRef(4, 1, 0) || (std::printf("%s\n", SongLabel(all, *going.Now("list 1 in-order")).c_str()), false));
+        }
+        // The sets' question goes with B
+        press(orders, {P::kB, P::kA, P::kA});
+        CHECK(orders.Shown() == I::Page::kSets && orders.Asking() && press(orders, {P::kB}) == Wish::kNothing && !orders.Asking());
+        // The red moon has Akuma's playlist until it has something of its own; an empty one is as if there was none
+        const std::vector<OldPlace> moon_too{{"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}};
+        I his(all, {}, own, moon_too, *MusicOptionsFrom("music-options list.1=MIX/4:4,2:9:1 list.2=NONE/ use.7=1 use.4=2"));
+        press(his, {P::kUp});
+        CHECK(his.InUse(his.Here()).size() == 2 && !his.Changed(his.Here()) && his.ListOf(his.Here()).empty());
+        while (his.Here().name != "JAPAN SUZAKU") press(his, {P::kDown});
+        CHECK(his.InUse(his.Here()) == SongList({{4, 4, 0}}) && his.Changed(his.Here()) && press(his, {P::kY}) == Wish::kSave && !his.Changed(his.Here()));
+        // Songs of a pack that's away stay in it
+        I away_too({{kArranged, all[kArranged]}}, {}, own, {}, *MusicOptionsFrom("music-options list.1=MIX/2:9:1,4:4"));
+        press(away_too, {P::kStart, P::kA, P::kDown, P::kLT});
+        CHECK(ToText(away_too.Options()) == "music-options view=simple sort=name list.1=MIX/4:4,2:9:1" && away_too.PlayableIn("1").size() == 1 && press(away_too, {P::kDown, P::kX}) == Wish::kNothing);
+        // Thirty are the most
+        std::string many = "music-options";
+        for (int i = 1; i <= 31; ++i) many += " list." + std::to_string(i) + "=L" + std::to_string(i) + "/";
+        I full(all, {}, own, {}, *MusicOptionsFrom(many));
+        CHECK(full.Options().playlists.size() == 30 && full.Full() && press(full, {P::kStart}) == Wish::kNothing);
+        while (!full.ListHere().empty()) press(full, {P::kDown});
+        CHECK(press(full, {P::kA}) == Wish::kNothing && full.Shown() == I::Page::kLists && press(full, {P::kUp, P::kStart, P::kDown, P::kDown, P::kA}) == Wish::kNothing && full.Shown() == I::Page::kLists);
+    }
+
     // The songs to pick from: tabs, sorting, letters, favourites and never play
     {
         I pick(all, {}, own, old);
@@ -327,10 +475,10 @@ int main(int count, char** words)
         press(pick, {P::kLeft});
         CHECK(letter() == letters.back() && pick.Press(P::kLeft, P::kLeft) == Wish::kNothing && letter() == letters[letters.size() - 2]);  // and it may be held
         CHECK(press(pick, {P::kRB}) == Wish::kNothing && pick.AtTab() == I::kFavourites && pick.Rows().empty() && press(pick, {P::kA}) == Wish::kNothing && press(pick, {P::kRight, P::kLT, P::kDown}) == Wish::kNothing);
-        press(pick, {P::kRB});
+        press(pick, {P::kRB, P::kRB});
         CHECK(pick.AtTab() == I::kThirdStrike && std::ranges::all_of(pick.Rows(), [](const Picked& song) { return song.ref.set >= kArcade && song.ref.set <= kOnlineEdition; }));
         CHECK(to(pick, {kArranged, 7, 0}) && press(pick, {P::kRT}) == Wish::kSave && pick.Never({kArranged, 7, 0}) && press(pick, {P::kLT}) == Wish::kSave && !pick.Never({kArranged, 7, 0}) && pick.Favourite({kArranged, 7, 0}));
-        CHECK(to(pick, {kArranged, 8, 0}) && press(pick, {P::kLT, P::kLB}) == Wish::kNothing && pick.Rows().size() == 2 && ToText(pick.Options()) == "music-options view=simple sort=name favourites=4:7,4:8");
+        CHECK(to(pick, {kArranged, 8, 0}) && press(pick, {P::kLT, P::kLB, P::kLB}) == Wish::kNothing && pick.Rows().size() == 2 && ToText(pick.Options()) == "music-options view=simple sort=name favourites=4:7,4:8");
         CHECK(press(pick, {P::kLT}) == Wish::kSave && pick.Rows().size() == 1 && pick.RowAt() == 0 && pick.Choice() == none);
         // By place, and by length once that's known
         press(pick, {P::kLB});
@@ -372,7 +520,7 @@ int main(int count, char** words)
         I any_menu(have, MusicChoiceFrom(asks + " ng-hot-spring=2:0,1:9,5:3 16=2,1:0 17=2,1:0"), own, stages, {}, &turns);
         std::set<I::Page> pages;
         std::set<int> tabs, sorts, orders;
-        size_t asked = 0, replaced = 0, copied = 0, advanced = 0, said = 0;
+        size_t most_lists = 0, most_uses = 0, deleted = 0, asked = 0, replaced = 0, copied = 0, advanced = 0, said = 0;
         for (int i = 0; i < 150000; ++i) {
             random = random * 48271u % 2147483647u;
             const uint32_t button = 1u << random / 7 % 14, held = random / 98 % 5 ? 0 : 1u << random / 490 % 4;
@@ -386,13 +534,30 @@ int main(int count, char** words)
             if (random / 1000 % 500 == 0) any_menu.SetLengths(random / 500000 % 2 ? SongLengths{{"G0", 100}, {"ONE9_A", 60}} : SongLengths{});
             const bool changed = any_menu.Choice() != was_chosen || any_menu.Options() != was_set;
             CHECK(!changed || wish == Wish::kSave || wish == Wish::kUse);
-            CHECK(MusicChoiceFrom(ToText(any_menu.Choice())) == any_menu.Choice() && MusicOptionsFrom(ToText(any_menu.Options())) == any_menu.Options());
+            CHECK(!changed || (MusicChoiceFrom(ToText(any_menu.Choice())) == any_menu.Choice() && MusicOptionsFrom(ToText(any_menu.Options())) == any_menu.Options()));
             for (int place = 0; changed && place < kMusicPlaces; ++place) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), std::to_string(place)));
             for (const OldPlace& stage : stages)
                 if (changed) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), stage.id, stage.like));
             CHECK(any_menu.At() >= any_menu.First() && any_menu.At() < any_menu.First() + any_menu.Seen() && any_menu.First() >= 0);
             CHECK(!any_menu.Replacing() || (any_menu.Shown() == I::Page::kPlaces && any_menu.Choice() == was_chosen));
             CHECK(!any_menu.Asking() || !changed);
+            // Playlists: what a place has is there, a ready-made one never changes, and names aren't given twice
+            for (const auto& [place, id] : any_menu.Options().plays) CHECK(!any_menu.ListName(id).empty() && (IsNumber(place) ? any_menu.Choice().places[size_t(std::stoi(place))].empty() : !any_menu.Choice().old.contains(place)));
+            std::set<std::string> names;
+            for (const Playlist& one : any_menu.Options().playlists) CHECK(names.insert(one.name).second && NameFrom(one.name) == one.name && one.name.size() <= kNameLength);
+            CHECK(any_menu.Options().playlists.size() <= kMostPlaylists && any_menu.ListAt() >= 0 && any_menu.ListAt() < int(any_menu.ListRows().size()));
+            if (any_menu.Options().playlists.size() < was_set.playlists.size()) {
+                ++deleted;
+                CHECK(was_asking && page == I::Page::kLists);
+            }
+            if (any_menu.Shown() == I::Page::kLists) {
+                const int in_it = int(any_menu.SongsIn(any_menu.ListHere()).size());
+                CHECK(any_menu.SongAt() >= 0 && (!any_menu.InSongs() || any_menu.SongAt() < in_it + int(any_menu.Yours(any_menu.ListHere()))));
+                CHECK(any_menu.DoAt() < int(any_menu.Doings().size()) && (any_menu.DoAt() < 0 || !any_menu.ListHere().empty()));
+            }
+            CHECK(any_menu.Shown() == I::Page::kSongs || any_menu.Picking().empty());
+            CHECK(any_menu.Picking().empty() || (any_menu.Yours(any_menu.Picking()) && any_menu.AtTab() != I::kPlaylists));
+            most_lists = std::max(most_lists, any_menu.Options().playlists.size()), most_uses = std::max(most_uses, any_menu.Options().plays.size());
             // More than one song of the player's in a place only goes after a question. Of two one can be taken out, and the normal one alone is no choice.
             if (page == I::Page::kPlaces || page == I::Page::kSongs)
                 for (size_t place = 0; place < was_chosen.places.size(); ++place)
@@ -400,13 +565,14 @@ int main(int count, char** words)
             CHECK((wish != Wish::kUse && wish != Wish::kPlay) || any_menu.Playing());
             CHECK(was_at == std::pair(any_menu.InGroup(), any_menu.At()) || !any_menu.Playing());
             CHECK(any_menu.Shown() != I::Page::kSongs || (any_menu.RowAt() >= 0 && any_menu.RowAt() < std::max(1, int(any_menu.Rows().size()))));
-            CHECK(any_menu.Shown() != I::Page::kCopy || (any_menu.CopyAt() < std::max(1, int(any_menu.Targets().size())) && !any_menu.Here().Everything()));
+            CHECK(any_menu.Shown() != I::Page::kCopy || (any_menu.CopyAt() < std::max(1, int(any_menu.Targets().size())) && (!any_menu.Here().Everything() || !any_menu.CopyList().empty())));
             CHECK(!any_menu.InRows() || (any_menu.Advanced() && !any_menu.Here().Everything()));
             if (page == I::Page::kPlaces && wish == Wish::kUse) {
                 const auto now_plays = any_menu.InUse(any_menu.Here());
                 CHECK(now_plays.size() == 1 && any_menu.Own(any_menu.Here(), now_plays[0]) && any_menu.Playing() == now_plays[0] && any_menu.OrderHere(any_menu.Here()) != Order::kRandom);
                 replaced += question != 0;
             }
+            CHECK(page != I::Page::kSongs || any_menu.Picking().empty() || wish != Wish::kUse);
             if (page == I::Page::kSongs && wish == Wish::kUse) CHECK(any_menu.InUse(any_menu.Here()) == SongList{*any_menu.Playing()} && any_menu.OrderHere(any_menu.Here()) != Order::kRandom);
             if (const auto next = any_menu.Upcoming(any_menu.Here()); next && i % 50 == 0) {
                 ++said;
@@ -421,7 +587,7 @@ int main(int count, char** words)
             pages.insert(any_menu.Shown());
             tabs.insert(any_menu.AtTab()), sorts.insert(int(any_menu.SortNow())), orders.insert(int(any_menu.OrderHere(any_menu.Here())));
         }
-        CHECK(have.empty() || (pages.size() == 4 && tabs.size() == 6 && orders.size() == 4 && asked > 20 && replaced > 5 && copied > 20 && advanced > 20000 && said > 100));
+        CHECK(have.empty() || (pages.size() == 6 && tabs.size() == 7 && most_lists > 3 && most_uses > 5 && deleted > 5 && orders.size() == 4 && asked > 20 && replaced > 5 && copied > 20 && advanced > 20000 && said > 100));
         CHECK(have.empty() || sorts.size() == 3);
     }
 
@@ -486,6 +652,13 @@ int main(int count, char** words)
     press(less, {P::kDown, P::kA});
     CHECK(to(less, {1, 9, 0}) && press(less, {P::kY}) == Wish::kSave);
     CHECK(ToText(less.Choice()) == "0=1,1:9,2:9" || (std::fprintf(stderr, "%s\n", ToText(less.Choice()).c_str()), false));
+
+    // None of a place's songs is there, and its normal one isn't either: it still comes only once
+    std::array<uint8_t, kMusicPlaces> theirs_too{};
+    theirs_too.fill(kArranged);
+    MusicMenu none_there({{1, Pack("ONE", {0, 9})}}, MusicChoiceFrom("0=4,4:16"), theirs_too);
+    press(none_there, {P::kDown, P::kA});
+    CHECK(to(none_there, {1, 9, 0}) && press(none_there, {P::kY}) == Wish::kSave && ToText(none_there.Choice()) == "0=4,1:9,4:16");
 
     // Without the game's songs there's nothing to pick
     MusicMenu empty({}, {});

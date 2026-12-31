@@ -551,3 +551,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   far picture on old stages went on there. 7. *HD pictures*: percent, time left, a line in the log each minute, a quick way for slow cards, small pictures first, and "Delete HD pictures and start again".
   How: [colours.md](../colours.md), [dip-switches.md](dip-switches.md), [old-stages.md](../old-stages.md), [hd-menus.md](../hd-menus.md). `tests/host/two_pcs` plays two PCs against each other with a bad
   line. Each fix has a test that fails without it, and was checked by somebody who hadn't made it. **Not yet in the real game**, nor between two real PCs, and the HD script not on Windows.
+- 2026-12-31 (Track A): **stage 3 of the music menu: playlists with names.** START on Content > Music: up to 30 of them, each for as many places as one likes, and five ready-made ones. They go on from stage to
+  stage. There's a tab for them where songs are picked for a place. How: [add-ons.md](../add-ons.md). Only what this PC hears: `kOnlineVersion` stays 32. Two others checked it and found that a playlist couldn't
+  take the place of several songs; that and the smaller things are put right. **Not yet in the real game.** Next: fighters' songs (stage 4), after the player has tried this.

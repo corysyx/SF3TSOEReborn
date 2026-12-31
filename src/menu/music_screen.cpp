@@ -80,6 +80,7 @@ void SyncTurns(State& state)
         if (place != 17) places.insert(std::to_string(place));
     for (const auto& [id, songs] : state.choice.old) places.insert(id);
     for (const auto& [id, order] : state.options.orders) places.insert(id);
+    for (const auto& [id, list] : state.options.plays) places.insert(id);
     for (const std::string& place : places) state.changed |= state.turns.Sync(PlanHere(state, place), place == "16" || place == "18");
 }
 
@@ -93,9 +94,9 @@ void Use(State& state, const MusicChoice& choice, const MusicOptions& options)
         REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, saved ? "" : " (couldn't be saved)");
     }
     if (options != state.options) {
-        state.changed |= options.orders != state.options.orders;
+        state.changed |= options.orders != state.options.orders || options.plays != state.options.plays || options.playlists != state.options.playlists;
         state.options = options;
-        if (!SaveMusicOptions(state.options_file, options)) REXLOG_WARN("[music] favourites and orders couldn't be saved");
+        if (!SaveMusicOptions(state.options_file, options)) REXLOG_WARN("[music] favourites, orders and playlists couldn't be saved");
     }
     SyncTurns(state);
 }
@@ -113,7 +114,7 @@ bool AllHave(const State& state, int pack)
     MusicChoice choice = state.choice;
     MusicOptions options = state.options;
     UseSet(state.packs, pack, choice, options);
-    return choice == state.choice && options.orders == state.options.orders;
+    return choice == state.choice && options.orders == state.options.orders && options.plays == state.options.plays;
 }
 
 // Some hundreds of files are opened for it, so not on the game's own thread, and only once somebody looks.
@@ -475,7 +476,7 @@ REX_HOOK_RAW(sub_8231E928)
     const Plan old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage) ? PlanHere(state, state.old_stage) : Plan{};
     // With its fighter's own song from a pack, neither.
     const bool fighters = old.songs.empty() && !state.old_stage.empty() && place == PlaceOfOld(state.old_stage) && FindSong(state.packs, state.old_song);
-    if (!fighters) state.changed |= state.turns.Next(old.songs.empty() ? std::to_string(place) : old.turns);
+    if (!fighters) state.changed |= state.turns.Next(old.songs.empty() ? PlanHere(state, std::to_string(place)).turns : old.turns);
     for (const char* menus : {"16", "18"}) state.changed |= state.turns.Next(menus);  // heard after the match
     if (!std::exchange(state.changed, false)) return;
     auto songs = Songs(state);

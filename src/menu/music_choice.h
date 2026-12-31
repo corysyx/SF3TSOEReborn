@@ -44,15 +44,23 @@ MusicChoice MusicChoiceFrom(std::string_view text);  // what can't be read is le
 // How a place's songs take turns, a new one each match. kRandom: any song of the game, whatever is chosen. kRepeatOne: always the first.
 enum class Order : uint8_t { kShuffle, kInOrder, kRandom, kRepeatOne };
 enum class Sort : uint8_t { kName, kPlace, kLength };
+// Songs with a name, for any number of places: a change counts in all of them.
+struct Playlist {
+    std::string id, name;  // the id: a number
+    SongList songs;        // as they were picked, with those that aren't there now
+    bool operator==(const Playlist&) const = default;
+};
 // What the player likes, in a file of its own: older versions don't know these words, and would lose them with the next change.
 struct MusicOptions {
     std::map<std::string, Order, std::less<>> orders;  // by the place's number (the character select's is 16) or the old stage's id
     SongList favourites, never;                        // never: not in kShuffle and kRandom. No song is in both
     bool advanced = false;                             // how the places are shown
     Sort sort = Sort::kName;
+    std::vector<Playlist> playlists;
+    std::map<std::string, std::string, std::less<>> plays;  // which playlist a place has, by its id: one of these or a ready-made one. It has no songs of its own then
     bool operator==(const MusicOptions&) const = default;
 };
-std::string ToText(const MusicOptions& options);                         // "music-options view=advanced order.14=random never=4:13,2:0:1"
+std::string ToText(const MusicOptions& options);                         // "music-options view=advanced order.14=random never=4:13,2:0:1 list.1=RYU_MIX/3:4,5:4 use.4=1"
 std::optional<MusicOptions> MusicOptionsFrom(std::string_view text);     // nothing when it doesn't begin with that word
 
 // The player's file. A new one is written next to it and takes its place when it's whole, and the one from before stays as "<file>.bak".
@@ -80,9 +88,19 @@ std::optional<SongRef> SongOfFighter(int set, std::string_view fighter, std::str
 // Every song that kRandom can pick: all but the short ones, which would only go round and round, and each of two that share a stage by itself
 SongList Library(const MusicPacksSongs& packs);
 
+// The playlists (music_lists.cpp)
+inline constexpr size_t kMostPlaylists = 30, kNameLength = 20;
+struct ReadyMade {
+    const char *id, *name, *about;
+};
+const std::array<ReadyMade, 5>& ReadyMades();  // they can't be changed
+std::string NameFrom(std::string_view text);   // as a name can be: capitals, digits and a few signs, not too long. Empty: nothing is left
+SongList PlaylistSongs(const SongList& library, const MusicOptions& options, std::string_view id);  // the ready-made ones are made of the library's
+std::string PlaylistName(const MusicOptions& options, std::string_view id);
+
 // What a place plays from: its songs that can be heard now. None: its normal song.
 struct Plan {
-    std::string turns;  // whose turns they are: its own, or those of the place that it's like
+    std::string turns;  // whose turns they are: its own, or those of the place that it's like. The stages with one playlist share them, so it goes on from stage to stage
     SongList songs;
     Order order = Order::kShuffle;
 };
@@ -169,9 +187,9 @@ public:
         std::string name;
         std::vector<Entry> entries;
     };
-    enum class Page { kPlaces, kSongs, kSets, kCopy };
+    enum class Page { kPlaces, kSongs, kSets, kCopy, kLists, kNaming };  // kSongs: for a place, or for a playlist. kLists: the playlists themselves
     enum class Wish { kNothing, kClose, kSave, kUse, kPlay, kStop };  // kUse: save, and let it be heard
-    enum Tab { kAll, kFavourites, kThirdStrike, kSecond, kNew, kOther, kTabs };
+    enum Tab { kAll, kFavourites, kPlaylists, kThirdStrike, kSecond, kNew, kOther, kTabs };
     enum Row { kMusicRow, kOrderRow, kRowsHere };  // next to a place, in the advanced view
 
     // `own`: which set the game's own options say, for the places where nothing is chosen. `turns` is only asked what comes next, and has to stay.
@@ -200,7 +218,8 @@ public:
     int Seen() const { return Advanced() ? 13 : 10; }  // places at once
     int First() const;                         // the first of the places that are seen
     int SetInUse() const;                      // for everything: the set that all have, or -1
-    bool Asking() const { return asking_; }    // the same button once more: songs of the player's would be lost
+    bool Asking() const { return asking_ != 0; }  // the same button once more: songs of the player's would be lost
+    uint32_t AskedWith() const { return asking_; }
 
     Order OrderHere(const Entry& entry) const;
     bool CanOrder(const Entry& entry) const;   // it has several songs, or plays any
@@ -213,6 +232,7 @@ public:
     bool HasSet(int set) const { return has_[size_t(set)]; }
     Tab AtTab() const { return tab_; }
     const std::vector<Picked>& Rows() const { return rows_; }
+    const Picked* Known(const SongRef& ref) const;  // nothing: it isn't there now
     int RowAt() const { return row_; }
     bool Lengths() const { return lengths_; }  // at least one is known
     Sort SortNow() const { return options_.sort == Sort::kLength && !lengths_ ? Sort::kName : options_.sort; }
@@ -231,6 +251,37 @@ public:
     size_t Ticks() const { return ticked_.size(); }
     bool OnlyOrder() const { return OrderHere(Here()) == Order::kRandom && Chosen(Here()).empty(); }  // any song: there's no list to copy, and theirs stay
     std::vector<const Entry*> Replaced() const;  // the ticked ones that have something of the player's own
+    const std::string& CopyList() const { return copy_list_; }  // the playlist that's put in places; empty: it's a place's music that is copied
+
+    // Playlists, by their ids. In the lists of them "" is the row that makes a new one.
+    enum class Do { kUseIn, kName, kCopy, kDelete };
+    std::string ListOf(const Entry& entry) const;     // the one that's chosen for it, or ""
+    std::string ListHeard(const Entry& entry) const;  // or that of the place that it's like
+    std::vector<std::string> ListRows() const;        // the player's, "", the ready-made ones
+    int ListAt() const { return list_at_; }
+    std::string ListHere() const { return ListRows()[size_t(list_at_)]; }
+    bool Yours(std::string_view id) const;
+    SongList SongsIn(std::string_view id) const { return PlaylistSongs(library_, options_, id); }
+    SongList PlayableIn(std::string_view id) const { return Playable(packs_, SongsIn(id)); }
+    std::string ListName(std::string_view id) const { return PlaylistName(options_, id); }
+    std::vector<const Entry*> UsedIn(std::string_view id) const;
+    std::string ListsWith(const SongRef& ref) const;  // the names of the player's that have it, two of them and how many more
+    SongList ToBegin() const;                         // what a new one gets that's made while songs are picked for a place
+    bool Full() const { return options_.playlists.size() >= kMostPlaylists; }
+    bool InSongs() const { return in_songs_; }        // the cursor is in the playlist
+    int SongAt() const { return song_at_; }           // after the last song: more songs
+    std::vector<Do> Doings() const;                   // what START offers for it
+    int DoAt() const { return do_at_; }               // -1: START hasn't been pressed
+    const std::string& Picking() const { return picking_; }  // the playlist that songs are picked for; empty: they're for a place
+    // Its name, with letters to pick
+    static constexpr const char* kKeys[] = {"ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ0123", "456789-'!."};
+    static constexpr int kKeyRows = 4, kKeysInRow = 10;
+    const std::string& Typed() const { return typed_; }
+    std::string Suggested() const;                    // what it's called when nothing was typed
+    bool Renaming() const { return !naming_.empty(); }
+    int KeyRow() const { return key_ / kKeysInRow; }
+    int KeyColumn() const { return key_ % kKeysInRow; }
+    bool Taken() const { return taken_; }             // another one has that name
 
 private:
     SongList Chosen(const Entry& entry) const;  // as it was saved, with songs that aren't there now
@@ -239,6 +290,7 @@ private:
     bool LikeAny(const Entry& entry) const;
     void PutOrder(const Entry& entry, Order order);
     void Reset(const Entry& entry);
+    void PutPlaylist(const Entry& entry, const std::string& id);
     SongList EachSet(const Entry& entry) const;    // Versions, with those of packs that aren't there
     void ToGroup(int step);
     void ShowSongs(const std::optional<SongRef>& at);  // of the tab, sorted, with the cursor on that one or its stage's
@@ -250,6 +302,16 @@ private:
     Wish PressSongs(uint32_t buttons);
     Wish PressSets(uint32_t buttons);
     Wish PressCopy(uint32_t buttons);
+    Wish PressPicker(uint32_t buttons, bool asked);  // the tab with the playlists
+    Wish PressLists(uint32_t buttons);
+    Wish PressDoings(uint32_t buttons);
+    Wish PressNaming(uint32_t buttons);
+    Wish ListenTo(std::string_view id);
+    void ToLists(std::string_view at, Page from);
+    void ToRow(std::string_view id);
+    void Name(std::string id, std::string name, SongList songs, Page from);  // without an id it's a new one
+    Playlist* Find(std::string_view id);
+    void Tidy();
     Wish Listen(const SongRef& ref);
     Wish Quiet(Wish other);
 
@@ -266,9 +328,15 @@ private:
     Page page_ = Page::kPlaces;
     Tab tab_ = kAll;
     int group_ = 0, at_ = 0, set_ = 1, row_ = 0, at_row_ = 0, copy_group_ = 0, copy_at_ = 0;
-    bool asking_ = false, in_rows_ = false, lengths_ = false;
+    uint32_t asking_ = 0;  // the button
+    bool in_rows_ = false, lengths_ = false;
     size_t replacing_ = 0;
     std::set<std::string, std::less<>> ticked_;  // Entry::Key
+    std::string copy_list_, picking_, naming_, typed_;
+    SongList begin_;  // of the new one that's being named
+    Page lists_from_ = Page::kPlaces, naming_from_ = Page::kLists;
+    int list_at_ = 0, song_at_ = 0, do_at_ = -1, key_ = 0;
+    bool in_songs_ = false, taken_ = false;
 };
 
 }  // namespace sf3tsoereborn::menu

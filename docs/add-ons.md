@@ -31,7 +31,7 @@ volume, first and last repeating piece, number. It picks a song by its number an
 the same kind of list, and its songs are the same kind of files. So the folders of
 both packs go on top of the game's files, like a mod (their names never meet), and the game's list is changed **in memory**.
 
-- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_length.*`, `music_screen.*`). First the places: 3rd Strike's stages,
+- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_length.*`, `music_lists.cpp`, `music_screen.*`). First the places: 3rd Strike's stages,
   the old stages that this PC has, the character select and the main menu. Then the songs for that place: every stage's in each of the five sets, and
   "Other music" (bonus games, endings, staff roll and so on). A: play only this, Y: add to the playlist or take out, X: listen. On the places Y puts the
   normal song back. "Everything" has the five sets for all of 3rd Strike at once, as Extras in the Esc menu. The row in the Flash menu tells the game
@@ -47,6 +47,12 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 - **The song picker** has favourites (LT) and "never play" (RT), which counts only in SHUFFLE and RANDOM, never for a song that's alone, and not when no
   song would be left. BACK sorts by name, place or length. The lengths come from the first 60 bytes of each file (`XmaSeconds`: samples that are played by
   samples a second), read once by a thread of its own when the menu is first opened. A song with a file missing has no length.
+- **Playlists** (`music_lists.cpp`): songs with a name of up to 20 letters, for any number of places; up to 30 of them. START on the places opens them: make one,
+  add, take out and move songs, then START again to use it in places, name, copy or delete it. While songs are picked for a place there's a tab with them, where a
+  new one can begin with what the place has. A place has songs of its own or a playlist, never both, and a change to a playlist counts wherever it's used. Five
+  are ready-made (favourites, 3rd Strike Arcade, all three games, bosses, hidden music): they're put together from the songs that are there, and can't be changed.
+  All stages with one playlist and one order share its turns, so it goes on from stage to stage; the character select and the main menu have their own.
+  In `music-options.txt`: `list.1=RYU_MIX/3:4,5:4` and `use.4=1`, or `use.4=bosses`. Songs of a pack that's away stay in the list.
 - Orders, favourites, "never play", the view and the sorting are in `data/music-options.txt`, not in `music-choice.txt`: older versions would take such
   words for stages, and lose them with the next change. So an older version still reads and writes the choice as before, and knows no orders: it shuffles.
 - A place's next song is picked one match ahead (`Turns`), so that the menu can say it, with random numbers of our own. `sub_8231E928` (stage, round) asks
@@ -69,7 +75,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be
 chosen, and the log says so. Checked with the game's own loader in an emulator: all 116 songs are where we expect them, and a changed one gives the
-right file names. **The menu of 31 December 2026 (any song in any place, playlists, orders, the two views, the song picker, copying) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
+right file names. **The menu of 31 December 2026 (any song in any place, playlists with names, orders, the two views, the song picker, copying) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
 
 ## Still to do
 
