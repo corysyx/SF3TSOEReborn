@@ -488,3 +488,4 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Also: where everything stands on all 15 stages of 2nd Impact, in [old-stages.md](../old-stages.md). `kOnlineVersion` stays 27. None of it seen in the real game yet.
 - 2026-12-31 (Track A): what changes between rounds on the old stages, from two playlists that the player found, in [old-stages.md](../old-stages.md). Notes only.
 - 2026-12-31 (Track A): where everything stands on all of New Generation's stages, and what each round has, in [old-stages.md](../old-stages.md). Notes and numbers only.
+- 2026-12-31 (Track A): the pier, made again with all its tiles, **seen in the real game**: the player says it looks good, and the log has `the pier, with all its tiles`. No red squares in a recording of two fights with the new room for pictures (5971 MB). The white screen just before "ROUND 1" is in every match on every stage since the first recordings.
