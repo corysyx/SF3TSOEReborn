@@ -419,6 +419,12 @@ REX_EXTERN(__imp__sub_82342010);
 REX_EXTERN(__imp__sub_823A4E20);
 REX_EXTERN(__imp__sub_8235A000);
 REX_EXTERN(__imp__sub_8233ED90);
+REX_EXTERN(__imp__sub_822C9250);
+REX_EXTERN(__imp__sub_822CC590);
+REX_EXTERN(__imp__sub_822F95E0);
+REX_EXTERN(__imp__sub_82357B78);
+REX_EXTERN(__imp__sub_82358110);
+REX_EXTERN(sub_8239E3D8);  // (fighter): a frame of one who's free
 REX_EXTERN(sub_82391D08);  // (frames): the background goes dark
 REX_EXTERN(sub_823A5300);  // (fighter, place in the table at 0x820CFD58): a Super Art's flash
 REX_EXTERN(sub_822F91A8);  // (fighter, command): 61 of the commands moves are written in, "stand still"
@@ -473,7 +479,14 @@ bool PressedCombo(PPCContext& ctx, uint8_t* base)
 REX_HOOK_RAW(sub_823416F8)
 {
     const int frames = g_combo_frames.load();
-    if (frames) sf3tsoereborn::rules::StepCombo(base, ctx.r3.u32, frames);
+    const uint32_t fighter = ctx.r3.u32;
+    if (frames && sf3tsoereborn::rules::CancelCombo(base, fighter, frames)) {
+        PPCContext call = ctx;  // as in StopFight
+        call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
+        sub_8239E3D8(call, base);  // he stands before the fight stops, as his picture goes on meanwhile
+        StopFight(ctx, base, fighter);
+    }
+    if (frames) sf3tsoereborn::rules::StepCombo(base, fighter, frames);
     __imp__sub_823416F8(ctx, base);
 }
 
@@ -486,6 +499,52 @@ REX_HOOK_RAW(sub_823410B0)
 REX_HOOK_RAW(sub_823598B8)
 {
     if (!PressedCombo(ctx, base)) __imp__sub_823598B8(ctx, base);
+}
+
+// (attack): it got to somebody, who's hit or guards by now
+REX_HOOK_RAW(sub_822C9250)
+{
+    const uint32_t attack = ctx.r3.u32;
+    __imp__sub_822C9250(ctx, base);
+    if (g_combo_frames) sf3tsoereborn::rules::Touched(base, attack);
+}
+
+// (fighter, command): whether his fireball of this command is still out, so that another one can't be thrown
+REX_HOOK_RAW(sub_822CC590)
+{
+    const uint32_t fighter = ctx.r3.u32, command = ctx.r4.u32 & 0xFFFF;
+    __imp__sub_822CC590(ctx, base);
+    if (ctx.r3.u32 && g_combo_frames && IsFighter(fighter) && sf3tsoereborn::rules::ComboLeft(base, fighter))
+        ctx.r3.u64 = sf3tsoereborn::rules::StillOut(base, fighter, command);
+}
+
+// (object, command): one of the commands moves are written in, "with this Super Art running go on in another way". Oro's punches become the
+// grabs of Kishin-Riki by it, and Yun's normals those of Genei Jin. A custom combo is neither, though the gauge is in use.
+REX_HOOK_RAW(sub_822F95E0)
+{
+    constexpr uint32_t kKind = 6, kOwner = 0x390;
+    const uint32_t object = ctx.r3.u32, at = object + kOwner;
+    const bool fighter = base[object + kKind] == 0 && base[object + kKind + 1] == 1;
+    const uint32_t owner = fighter ? object : uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    if (!g_combo_frames || !IsFighter(owner) || !sf3tsoereborn::rules::ComboLeft(base, owner)) return __imp__sub_822F95E0(ctx, base);
+    ctx.r3.u64 = 1;  // no
+}
+
+// Whether a Super Art that needs a full gauge comes out now: Akuma's, and those of Gill. All others are asked for in new_moves_hook.cpp.
+REX_HOOK_RAW(sub_82357B78)
+{
+    if (!g_combo_frames || !IsFighter(ctx.r3.u32)) return __imp__sub_82357B78(ctx, base);
+    sf3tsoereborn::rules::SuperInCombo combo(base, ctx.r3.u32);
+    __imp__sub_82357B78(ctx, base);
+    if (ctx.r3.u32) combo.CameOut();
+}
+
+REX_HOOK_RAW(sub_82358110)
+{
+    if (!g_combo_frames || !IsFighter(ctx.r3.u32)) return __imp__sub_82358110(ctx, base);
+    sf3tsoereborn::rules::SuperInCombo combo(base, ctx.r3.u32);
+    __imp__sub_82358110(ctx, base);
+    if (ctx.r3.u32) combo.CameOut();
 }
 
 // Nobody has an overhead in the air, so there it goes where the game asks for a taunt, just before throws and attacks.

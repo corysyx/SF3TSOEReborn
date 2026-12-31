@@ -2,8 +2,6 @@
 
 #include <algorithm>
 
-#include "rules/custom_combo.h"
-
 namespace sf3tsoereborn::rules {
 namespace {
 
@@ -46,7 +44,7 @@ int FullSuperStocks(const uint8_t* base, uint32_t fighter)
 FullSuperStep::FullSuperStep(uint8_t* base, uint32_t fighter) : base_(base)
 {
     const uint32_t gauge = Word(base, fighter + kGauge);
-    if (!gauge || ComboLeft(base, fighter)) return;  // no Super Arts during a custom combo: it spent a stock, so the gauge isn't full
+    if (!gauge) return;
     need_ = FullSuperStocks(base, fighter);
     most_ = Half(base, gauge + kMost);
     if (need_ >= most_) return;

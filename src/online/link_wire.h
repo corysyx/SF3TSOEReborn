@@ -17,12 +17,13 @@ namespace sf3tsoereborn::online {
 
 // Two PCs only play together when this is the same on both. Raise it with every change that could make two builds run a
 // match differently or not understand each other: these packets, the match rules, anything that changes the fight.
-inline constexpr uint32_t kOnlineVersion = 28;
+inline constexpr uint32_t kOnlineVersion = 29;
 // 2: the host's match rules; 3: in character select too; 4: changed in the lobby; 5: extra switches; 6: gauge on block;
 // 7: the extra switches for health, gauges and stun work; 8: custom combo; 9: it stops the fight, its shadows hit; 10: it starts in the air too;
 // 19: the colour menu after picking a fighter; 20: custom inputs, EX moves for Akuma; 21: invites
 // 22: Super Arts that need a full gauge take the normal number of stocks; 23: moves of the others, two air Hadokens for Akuma; 25: Super Arts of the others
 // 27: any move with a punch or a kick, Akuma's two air Hadokens always apart; 28: old stages on the page where the stage is picked
+// 29: a custom combo out of a move that hits, fireballs one after another in it, and a Super Art at its end
 
 struct Packet {
   enum class Type : uint8_t {

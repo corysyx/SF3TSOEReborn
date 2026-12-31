@@ -495,3 +495,9 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   31st has to be made again. Also mended: who joined a match that no search had found could keep other switches than the host.
   Checked here: all host tests; the game's own loader, stepping and drawing on every stage in the emulator, with nothing that's kept for online changed. **Not yet seen in the real game**: the page
   itself, a switch between stages, the songs, and any of it online. Still to come: moving people, rounds in another place.
+- 2026-12-31 (Track A): **Custom Combo: out of a move, with fireballs, into a Super Art. `kOnlineVersion` 29: both PCs need the new version.** (1) MP + MK during a normal or special on the
+  ground that has hit or was blocked (or up to 10 frames before) starts it, and the combo goes on. Not from a miss, a parry, a Super Art, a throw or off the ground. (2) A throw of a fireball that
+  hits can be cancelled for the rest of it, the next can be thrown as soon as the last has hit, and it can be the same special again. (3) With a stock left a Super Art ends it, for its usual price.
+  Without one there's none. Also gone: moves of a timed Super Art that a custom combo gave away (Q, Oro, Yun). How: [dip-switches.md](dip-switches.md). Checked in the emulator with the real
+  fighters' data: every ground normal of all 20, fireballs, Super Arts, 316 random fights, 558 rewinds as online, and nothing different with the switch off. **Not yet in the real game**; the CPU
+  with it is untested. Repeated Hadokens are strong (about 60% of a full bar with perfect timing on SHORT); `kOneAtATime` in `StepCombo` is what to change for that.

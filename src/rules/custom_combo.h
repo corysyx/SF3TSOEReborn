@@ -2,7 +2,9 @@
 // each other, like V-ism in Street Fighter Alpha 3. The cancelling is the game's own: every fighter carries a copy of the dip switches at +0x398
 // that chains and cancels are decided by, so those switches go on for one fighter and off again after. The shadows that hit are the game's too.
 //
-// The frames left are kept at the end of the fighter's record, in bytes the game never touches. The fight's rollback saves the
+// It can be started out of a normal or special move that has hit or was blocked, so that all of it is one combo, and a Super Art can end it.
+//
+// What has to be remembered is kept at the end of the fighter's record, in bytes the game never touches. The fight's rollback saves the
 // whole record (0x821F8128), so replayed frames agree. Works on the game's memory alone, so tests/host can run it.
 #pragma once
 
@@ -21,9 +23,34 @@ int ComboLeft(const uint8_t* base, uint32_t fighter);
 void ResetCombo(uint8_t* base, uint32_t fighter);
 // Before each frame of the fighter.
 void StepCombo(uint8_t* base, uint32_t fighter, int frames);
+// Before that. True: a combo starts out of the attack that the fighter was in. He's about to stand now; the caller has the game do the first
+// frame of it, and stop the fight.
+bool CancelCombo(uint8_t* base, uint32_t fighter, int frames);
+// An attack got to whoever it was for: a fighter's own, or something that he threw.
+void Touched(uint8_t* base, uint32_t attack);
+// The game asks whether a fireball of this command is still out, as another one can't be thrown then. In a combo one that has hit and only
+// fades away doesn't count.
+bool StillOut(const uint8_t* base, uint32_t fighter, uint32_t command);
 // The game asks whether both mediums make an overhead now, or, in the air, what a jumping fighter does. kStarted: a combo starts, and the caller has the game stop the fight for it.
 // kSwallowed: one just did, by the same press. Neither makes an overhead.
 enum class Press { kNothing, kSwallowed, kStarted };
 Press PressCombo(uint8_t* base, uint32_t fighter, int frames);
+
+// While the game asks whether a Super Art comes out now, the combo is over for as long, so that the gauge is what it was before it but for
+// the stocks. When none came out it goes on as if nothing had been asked.
+class SuperInCombo {
+public:
+    SuperInCombo(uint8_t* base, uint32_t fighter);
+    ~SuperInCombo();
+    void CameOut();
+    SuperInCombo(const SuperInCombo&) = delete;
+    SuperInCombo& operator=(const SuperInCombo&) = delete;
+
+private:
+    static constexpr uint32_t kGaugeSize = 0x2C;
+    uint8_t* base_;
+    uint32_t fighter_ = 0, gauge_ = 0, flash_ = 0;  // 0: nothing to put back
+    uint8_t own_gauge_[kGaugeSize], own_flags_[4], own_left_[2], own_flash_[2], own_trail_[2];
+};
 
 }  // namespace sf3tsoereborn::rules

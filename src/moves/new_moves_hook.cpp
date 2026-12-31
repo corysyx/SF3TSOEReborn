@@ -20,6 +20,7 @@
 #include "moves/new_moves.h"
 #include "moves/plates.h"
 #include "moves/versions.h"
+#include "rules/custom_combo.h"
 
 namespace {
 std::atomic<bool> g_on = false;
@@ -505,7 +506,9 @@ REX_HOOK_RAW(sub_82463350)
 REX_EXTERN(__imp__sub_82358658);
 REX_EXTERN(__imp__sub_82358718);
 
-REX_HOOK_RAW(sub_82358658)
+namespace {
+
+void AskForSuper(PPCContext& ctx, uint8_t* base)
 {
     using namespace sf3tsoereborn::moves;
     constexpr uint32_t kGauge = 0x3CC, kHeight = 0x68, kOnTheGround = 2, kInTheAir = 5, kReady = 0x0A;  // the first two of a fighter
@@ -534,6 +537,17 @@ REX_HOOK_RAW(sub_82358658)
     __imp__sub_82358718(again, base);
     base[at] = own;
     ctx.r3 = again.r3;
+}
+
+}  // namespace
+
+REX_HOOK_RAW(sub_82358658)
+{
+    const uint32_t fighter = ctx.r3.u32;
+    if (!IsFighter(fighter)) return AskForSuper(ctx, base);
+    sf3tsoereborn::rules::SuperInCombo combo(base, fighter);  // with a stock left it can end a custom combo
+    AskForSuper(ctx, base);
+    if (int16_t(ctx.r3.u32)) combo.CameOut();
 }
 
 #endif

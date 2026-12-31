@@ -84,7 +84,7 @@ A gauge's byte `+0x09` is 1 while it counts as full: `0x82341B98` sets it when s
 gauge when such a Super Art is spent. Akuma's and Gill's own ask for it (`0x82357B78`, `0x82358110`), and so do the strong versions of
 Oro's first and third (`0x82358718`: gauge `+0x26`), which `0x82342010` spends with `+0x27` set. With more stocks than normal they all needed
 and spent everything. `src/rules/full_gauge.*` goes around both functions, so they take the fighter's normal number from the tables above:
-Akuma with +3 needs 2 of 5 and keeps 3, with the part-filled stock. NORMAL and -1 are as before. During a custom combo nothing counts as full.
+Akuma with +3 needs 2 of 5 and keeps 3, with the part-filled stock. NORMAL and -1 are as before.
 The game's own code was run with it for every fighter, Super Art and setting.
 
 The screen shows picture `0x4D` + stocks and `0x51` (none stored) or `0x54` + the most, from the list at `0x82E488F8`, 140 bytes each
@@ -107,8 +107,8 @@ The host's changes in a lobby are saved the same way. The game's 48 go into the 
 ## Custom Combo (byte 82), and what a fighter's record holds
 
 `src/rules/custom_combo.*`. MP + MK with a stored Super Art: one stock less, and while the Super Arts Gauge runs empty (240, 360 or 600
-frames) that fighter's moves cancel into each other. A hit, a throw or the end of the round ends it; blocking doesn't. As in V-ism there
-are no Super Arts or EX moves meanwhile. What was in the gauge before comes back at the end.
+frames) that fighter's moves cancel into each other. A hit, a throw or the end of the round ends it; blocking doesn't. There are
+no EX moves meanwhile. What was in the gauge before comes back at the end.
 
 It starts like a Super Art, with the three things their move scripts start with: the screen goes dark (`0x82391D08`, frames), the flash
 (`0x823A5300`, fighter and place), and everybody else stands still (`0x822F91A8`, script command 61: own frames, the other's frames).
@@ -116,11 +116,37 @@ The flash wants its fighter to attack, so for that call alone the fighter says s
 taken back, and tells the gauge on screen. The time doesn't run while a fighter is frozen (`+0x3F8`, 2 then 1).
 In the air it's asked for at the taunt check `0x8235A000`, and only starts from a jump, not from an attack.
 
+**Out of an attack.** MP + MK up to 10 frames before a normal or special move hits or is blocked, or any time later in that move, starts it too
+(`CancelCombo`, before each frame of a fighter). A stop of a hit is waited for. The fighter stands first (what `0x82399960` sets, then one frame of
+`0x8239E3D8`), as his picture goes on during the stop at the start. The other fighter's hit stun waits meanwhile, so the combo counter goes on.
+Not out of a move that missed or was parried, a Super Art (`+0x350`, bits `0x60`), a throw, or off the ground. That leaves out a few normals that hop: Hugo's
+crouching HP and HK, Q's HP and crouching HK. With the switch off or no stock the buttons do what they always did.
+
+**What touched whom.** `0x822C9250` runs when an attack got to somebody (hit, blocked, parried, or two fireballs that meet). Right after it a hit or block is noted
+in the attacker's record. `+0x2E3` isn't good enough: throwing a fireball sets it as well. A fireball counts for the special move that its thrower is in.
+
+**Fireballs.** What was wrong: throwing one can be cancelled only for 4 to 12 frames after it's out, mostly before it hits; no other of the
+same command can be thrown while it fades away, 10 to 28 frames after the hit (`0x822CC590`: `+0x334`, eight numbers of objects); and a special move is
+done only once until the next normal (`0x8338AB20`, 36 bytes for each player). So in a combo a fireball that hits opens the cancel for the
+rest of the throw, one that only fades away (`+0x26` of the object is 2) isn't counted, and commands that throw one (`0x0800` of what the command is)
+can be done again. There's still only one of each on its way, and none is given out when the game has no object left. The shadows don't throw
+any: they only repeat pictures and attacks of the fighter's own body.
+
+**A Super Art ends it**, with a stock left, from wherever it can come out. `SuperInCombo` goes around the three places where the game asks for one
+(`0x82358658`, and `0x82357B78` and `0x82358110` for those that need a full gauge): the combo is over for as long as it asks, and comes back when none came
+out. A timed one starts from the gauge as it was before the combo. The shadows go, and the gauge on screen is told (`+0x25` of it = 4), as it
+waits for a gauge that isn't in use any more and would never see that.
+
+**No Super Art for nothing.** As the gauge is in use, the game took the combo for a Super Art with a timer. Q could do the two moves that follow Total Destruction
+(commands with `0x1000`), Oro's punches were the grabs of Kishin-Riki and Yun had Genei Jin's normals, when that was the one picked. All off now
+(`0x822F95E0` is the script command that asks).
+
 - The switches `0x822D4188` makes are two words for each player: `0x833C3E58` and `0x833C3F58`. **A set bit is a switch that's off.**
   Each fighter gets a copy at the start of a round, at `+0x394` and `+0x398`, and the fight reads that copy. So one fighter can have
   switches of their own; training mode does it too (`0x8232E680`). Ours clears `0x01300006` of `+0x398`.
 - A fighter's record is `0x474` bytes at `0x82F073C0`, and the rollback saves both whole. Bytes `0x468` to `0x473` are never used by the
-  game: the frames left are at `+0x468`.
+  game: the frames left are at `+0x468`, the gauge's own `+0x13` at `+0x46A`, what the attack has touched at `+0x46B` and how long both mediums still count
+  at `+0x46C`. The rest is free.
 - `+0x24` 4 = fighting; `+0x26` 0 free, 1 hit or guarding (`+0x28` 4 to 7 = guarding), 2 throwing, 3 thrown, 4 attacking; `+0x68`
   height; `+0x390` input (byte `0x10` LP+LK, `0x11` MP+MK, `0x12` HP+HK); `+0x221` what the move may be cancelled into now
   (`0x40` Super Art, `0x20` special, `0x10` target combo, `0x08` chain, `0x02` dash, `0x01` high jump); `+0x2E3` it touched.
@@ -134,7 +160,10 @@ In the air it's asked for at the taunt check `0x8235A000`, and only starts from 
   they start, at `0x8233ED90`. Both last while the gauge is in use.
 - Effects are numbered from `0x820F2568` (their frame) and, for scripts, from `0x820F2900` (what makes them). The scripts are in
   `assets/Player/PS2_Chdat.ppx`: zlib after each `pCMP`.
-- Checked by running the game's own `0x82342010` and `0x822C5C78` (gauge), `0x82341828` and `0x823A4E20` (start), `0x8233E998` and `0x82393618` (shadows) and `0x822C9250` (a move touches) with it. **Not yet in the real game.**
+- Checked by running the game's own `0x82342010` and `0x822C5C78` (gauge), `0x82341828` and `0x823A4E20` (start), `0x8233E998` and `0x82393618` (shadows) and `0x822C9250` (a move touches) with it.
+- 2026-12-31, the new parts in whole fights in the emulator, from the pressed buttons on: every normal of the 20 fighters into a combo and on, every
+  fireball into the next one, and the Super Arts on the ground against the same ones without a combo (stocks, gauge, timer: the same). Random fights with it on,
+  and frames played again from the 420 saved places: the same. With the switch off: the same as before. **Not yet in the real game.**
 
 Next: **Alpha Counter**, forward + any punch + any kick while guarding (the user's choice, as in Alpha 3), one stock.
 

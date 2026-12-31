@@ -73,10 +73,11 @@ int main()
             }
         }
         set(4, 5);
-        half(f + 0x468, 100);  // a custom combo
+        half(f + 0x468, 100);  // a custom combo, which a Super Art can end: the same
         {
+            const int need = FullSuperStocks(base, f);
             const FullSuperStep step(base, f);
-            CHECK(get(kStocks) == 4 && get(kMost) == 5);
+            CHECK(get(kStocks) == need && get(kMost) == need);
         }
         half(f + 0x468, 0);
     }

@@ -1,4 +1,5 @@
 // Custom Combo on a made-up fighter. That the game's own gauge and cancels go along with it was checked by running its code.
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -56,6 +57,116 @@ int main()
         StepCombo(base, f, 240);
         CHECK(!ComboLeft(base, f) && flags(f) == kOff);  // hit
         half(f + 0x26, 0), half(f + 0x28, 0);
+
+        // Out of an attack. +0x26: 4 attacks; +0x28 from 16 on is a special move; +0x2A: it has begun; +0x350: what it is.
+        const uint32_t other = kFighters + (1 - player) * kFighterSize;
+        half(f + 0x06, 1), half(other + 0x24, 4), half(other + 0x9E, 100);
+        const auto attack = [&](uint32_t move, uint8_t what) {
+            ResetCombo(base, f);
+            ready(2);
+            half(f + 0x26, 4), half(f + 0x28, move), half(f + 0x2A, 1), half(f + 0x44, 0), half(other + 0x26, 0);
+            base[f + 0x350] = what;
+            base[kInput + 0x11] = 0;
+        };
+        const auto press = [&](bool pressed) {
+            base[kInput + 0x11] = pressed;
+            return CancelCombo(base, f, 240);
+        };
+        const auto hits = [&] {
+            half(other + 0x26, 1);
+            Touched(base, f);
+        };
+        attack(0, 2);
+        CHECK(!press(true) && !press(false) && base[kGauge + 0x23] == 2);  // it doesn't touch anybody
+        hits();
+        half(f + 0x44, 9);
+        for (int i = 0; i < 9; ++i) CHECK(!press(false));  // pressed a bit before, and it waits while the hit stops the fight
+        half(f + 0x44, 0);
+        CHECK(press(false) && ComboLeft(base, f) == 240 && base[kGauge + 0x23] == 1);
+        CHECK(base[f + 0x27] == 0 && base[f + 0x29] == 1 && base[f + 0x2B] == 0);  // he's about to stand
+        CHECK(!press(true) && PressCombo(base, f, 240) == Press::kSwallowed);
+        attack(0, 2), hits();
+        half(other + 0x26, 0);  // as somebody who blocked is a frame later
+        CHECK(press(true));
+        attack(0, 2);
+        half(other + 0x26, 0);
+        Touched(base, f);  // parried
+        CHECK(!press(true));
+        attack(0, 2), press(true);
+        for (int i = 0; i < 10; ++i) press(false);
+        hits();
+        CHECK(!press(false) && press(true));  // much too early, then once more
+        attack(0, 2), hits(), half(f + 0x2A, 0);
+        CHECK(!press(true));  // the next move, which hasn't begun
+        attack(19, 0x20), hits();
+        CHECK(!press(true));  // a Super Art
+        attack(17, 8), hits(), half(f + 0x68, 30);
+        CHECK(!press(true));  // in the air
+        half(f + 0x68, 0);
+        attack(0, 2), hits(), half(kGauge + 0x22, 0);
+        CHECK(!press(true));  // no stock
+        attack(0, 2), hits(), base[0x833C3E50] = 1;
+        CHECK(!press(true));  // the round is over
+        base[0x833C3E50] = 0;
+        // One of the two buttons a frame early: the game asks in the first frames of the normal that it makes.
+        attack(0, 2), base[kInput + 0x11] = 1;
+        CHECK(PressCombo(base, f, 240) == Press::kSwallowed && !ComboLeft(base, f) && press(false) && ComboLeft(base, f));
+
+        // A fireball: an object that he has out, of command 29
+        constexpr uint32_t kObject = 0x8338B680 + 5 * 0x700, kFlags = kInput + 2 * (0xEB + 29);
+        for (uint32_t i = 0; i < 8; ++i) half(f + 0x334 + 2 * i, 0xFFFF);
+        half(f + 0x334, 5), half(kObject + 0x06, 4), half(kObject + 0x08, 13), word(kObject + 0x390, f), half(kObject + 0x34A, 29);
+        half(kObject + 0x24, 1), half(kObject + 0x26, 0), word(kObject + 0x10, other);
+        const auto thrown = [&](uint32_t move, uint8_t what) {
+            attack(move, what);
+            half(other + 0x26, 1);
+            Touched(base, kObject);
+        };
+        thrown(0, 2);
+        CHECK(!press(true));  // it hits while he misses with a normal
+        thrown(16, 8);
+        CHECK(press(true));
+        half(f + 0x26, 4), half(f + 0x28, 16), half(f + 0x2A, 1), base[f + 0x221] = 0;
+        StepCombo(base, f, 240);
+        CHECK(base[f + 0x221] == 0);
+        Touched(base, kObject);
+        StepCombo(base, f, 240);
+        CHECK(base[f + 0x221] == 0x60);  // from now on into special moves and Super Arts
+        CHECK(StillOut(base, f, 29) && !StillOut(base, f, 30));
+        half(kObject + 0x26, 2);
+        CHECK(!StillOut(base, f, 29));  // it fades away
+        half(kObject + 0x26, 0);
+        const uint32_t done = 0x8338AB20 + 36 * player;
+        half(kFlags, 0xC05), half(kFlags + 2, 0x1005), half(kInput + 2 * (0x0B + 30), 7), half(kInput + 2 * (0x0B + 31), 7);
+        base[done + 9] = base[done + 10] = 1;
+        StepCombo(base, f, 240);
+        CHECK(!base[done + 9] && base[done + 10] && !base[kInput + 2 * (0x0B + 30) + 1] && base[kInput + 2 * (0x0B + 31) + 1] == 7);
+        half(kFlags, 0), half(kFlags + 2, 0), half(f + 0x334, 0xFFFF);
+
+        // A Super Art while the combo runs
+        const uint32_t display = 0x82F07CA8 + 0x34 * player;
+        base[display + 0x24] = 1, base[display + 0x25] = 2;
+        const std::vector<uint8_t> record(base + f, base + f + kFighterSize), gauge(base + kGauge, base + kGauge + 0x2C);
+        {
+            SuperInCombo combo(base, f);
+            CHECK(!ComboLeft(base, f) && base[kGauge + 0x0A] == 1 && base[kGauge + 0x10] == 1 && base[kGauge + 0x19] == 33 && flags(f) == kOff);
+        }
+        CHECK(std::equal(record.begin(), record.end(), base + f) && std::equal(gauge.begin(), gauge.end(), base + kGauge));  // none came out
+        CHECK(base[display + 0x25] == 2);
+        half(kGauge + 0x22, 0);
+        {
+            SuperInCombo combo(base, f);
+            CHECK(ComboLeft(base, f) && base[kGauge + 0x0A] == 0xFF);  // without a stock there's none
+        }
+        half(kGauge + 0x22, 1);
+        {
+            SuperInCombo combo(base, f);
+            base[kGauge + 0x0A] = 0xFF;  // as the game does when one comes out
+            combo.CameOut();
+        }
+        CHECK(!ComboLeft(base, f) && base[kGauge + 0x23] == 1 && base[kGauge + 0x0A] == 0xFF && !base[kGauge + 0x13] && flags(f) == kOff);
+        CHECK(base[f + 0x400] == 0 && base[f + 0x401] == 0 && base[display + 0x25] == 4);
+        half(f + 0x26, 0), half(f + 0x28, 0), half(other + 0x26, 0);
     }
     if (!g_failed) std::puts("all checks passed");
     return g_failed != 0;
