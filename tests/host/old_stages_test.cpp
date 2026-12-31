@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <random>
 
 #include "lobby/game_font.h"
@@ -75,7 +77,7 @@ int main(int count, char** words)
     CHECK(files && !MakePier(disc, std::span(game).first(1000)) && !MakePier(std::span(disc).first(start), game));
     CHECK(files && files->colours.size() == 8192);
     size_t at = 0, tiles = 0;
-    while (files && at + 16 <= files->pictures.size()) {
+    while (files && at + 16 <= files->pictures.size() && files->pictures[at + 1] == 'T') {
         const auto& b = files->pictures;
         const auto big = [&](size_t i) { return size_t(b[i]) << 24 | size_t(b[i + 1]) << 16 | size_t(b[i + 2]) << 8 | b[i + 3]; };
         const size_t size = big(at + 4), boxes = big(at + 12);
@@ -89,6 +91,21 @@ int main(int count, char** words)
         at += (size + 3) / 4 * 4, ++tiles;
     }
     CHECK(tiles == 57);  // as many as the stage has that it's in place of
+    // The game's own way through the file (0x822E7BB4): only this ends it.
+    CHECK(at + 4 == files->pictures.size() && std::equal(files->pictures.end() - 4, files->pictures.end(), "pEND"));
+    {
+        const auto folder = std::filesystem::temp_directory_path() / "old_stages_test";
+        const auto file = PierFolder(folder) / "Stage" / "stage13.ppg";
+        std::filesystem::create_directories(file.parent_path());
+        const auto write = [&](size_t size) { std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(files->pictures.data()), std::streamsize(size)); };
+        write(files->pictures.size() - 4);
+        MendPier(folder);
+        CHECK(std::filesystem::file_size(file) == files->pictures.size());
+        MendPier(folder);
+        CHECK(std::filesystem::file_size(file) == files->pictures.size());
+        std::filesystem::remove_all(folder);
+        MendPier(folder);
+    }
     CHECK(!MakePier(std::span(disc).first(5000), game) && !MakePier({}, {}));
 
     if (count > 2) {

@@ -17,7 +17,8 @@ order in pages of 512 by 512. Pages 0 and 2 are the far picture, 1 and 3 the nea
 `Stage/stageNN.ppg`: for each tile of 128 by 128 `pTEX`, the size (big end first, then up to a multiple of 4), `08 08 02 81`, how many boxes, the boxes, and a zlib stream
 with a byte a dot. A box is a row of colours, its first square (0 to 63), and (how wide - 1) << 4 | (how high - 1). `Colors/bgNN0.bin` has the rows: 64 colours each, 1555, little end
 first; the first is "nothing there". `sub_822CD028` loads them: `0x821021D0` + 12 * stage has a mask for each of up to three layers, the top bit for the first of 8 by 4 tiles,
-and the file has only those that are set. Stage 13 has `FFFFFF38` and `3FFFFFFF`, 64 rows, and little else, so it's the one that the pier stands in for.
+and the file has only those that are set. **The file has to end with `pEND`**: the game goes from tile
+to tile until it finds that, and never looks at the file's size. Stage 13 has `FFFFFF38` and `3FFFFFFF`, 64 rows, and little else, so it's the one that the pier stands in for.
 
 ## The pieces that stand on a picture (Double Impact disc)
 

@@ -140,6 +140,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
     // With it the songs of the music packs. Which of them play is for the player to say (music_screen.h).
     sf3tsoereborn::menu::SetDlcFolder(user_data_root());
+    sf3tsoereborn::menu::MendPier(user_data_root());
     auto folders = sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root());
     if (sf3tsoereborn::menu::PierOn(user_data_root())) {
       folders.push_back(std::filesystem::absolute(sf3tsoereborn::menu::PierFolder(user_data_root())));

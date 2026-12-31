@@ -471,3 +471,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Start or A on Player 2's controller or keyboard becomes Player 1, for that time only (`FirstPress` in `src/menu/pads.*`). `kOnlineVersion` stays 27.
 - 2026-12-31 (Track A): the controller fix worked in the real game: the player's log shows Start on Player 2's controller, then the main menu and a match. The
   arcade files of the first two games confirm the stages' colours. Rule, agreed with the player: everybody uses their own disc for the old stages.
+- 2026-12-31 (Track A): **the crash on the San Francisco pier.** Its file had no end mark (`pEND`), so the game's loader (`0x822E7AF8`) read on into memory; the
+  player's log has the violation as the fight began. New ones have it, and `MendPier` puts it at the end of one that's already there. Checked by running the
+  game's own loader on the game's stage, the old file (stops in the same loop) and the new one (all 57 tiles right). Not yet seen in the real game.
+  On the stage page of a versus match (after the handicap; left and right change it, it starts on RANDOM) the pier is MEXICO, ORMECA RUINS, URIEN STAGE.

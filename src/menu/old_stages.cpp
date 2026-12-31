@@ -254,6 +254,7 @@ bool Paint(Picture& picture, std::span<const uint8_t> b, const Pieces& pieces, s
 // ---- Into the game's kind: tiles of 128 by 128 with a byte for each dot, and for each square one of 64 rows of 64 colours. The first of a
 // row is "nothing there".
 
+constexpr char kEnd[] = {'p', 'E', 'N', 'D'};
 constexpr int kRows = 64, kColours = 64;
 constexpr uint32_t kFarTiles = 0xFFFFFF38, kNearTiles = 0x3FFFFFFF;  // which of the 32 tiles that stage has, from the game's own table
 
@@ -688,10 +689,27 @@ std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::
             out.insert(out.end(), packed.begin(), packed.end());
             while (out.size() % 4) out.push_back(0);
         }
+    // The game goes from tile to tile until it finds this and never looks at the file's size. Without it, it reads on into memory and crashes.
+    files.pictures.insert(files.pictures.end(), std::begin(kEnd), std::end(kEnd));
     return files;
 }
 
 fs::path PierFolder(const fs::path& data) { return data / "stages" / "san-francisco"; }
+
+void MendPier(const fs::path& data)
+{
+    const fs::path file = PierFolder(data) / "Stage" / "stage13.ppg";
+    std::array<char, 4> last{};
+    std::error_code error;
+    const auto size = fs::file_size(file, error);
+    if (error || size < 16 || size % 4) return;
+    {
+        std::ifstream in(file, std::ios::binary);
+        in.seekg(-4, std::ios::end);
+        if (!in.read(last.data(), last.size()) || std::ranges::equal(last, kEnd)) return;
+    }
+    std::ofstream(file, std::ios::binary | std::ios::app).write(kEnd, sizeof(kEnd));
+}
 
 bool HasPier(const fs::path& data)
 {
