@@ -1,0 +1,81 @@
+// What we look for in an old stage's files before the game gets them, with made-up ones. With <folder of a stage>: that one.
+#include "menu/old_stage_file.h"
+
+#include <filesystem>
+#include <fstream>
+
+#include "check.h"
+
+using namespace sf3tsoereborn::menu;
+
+namespace {
+using Bytes = std::vector<uint8_t>;
+
+Bytes Pictures(int tiles, bool end = true)
+{
+    Bytes file;
+    for (int i = 0; i < tiles; ++i) {
+        const uint8_t size = uint8_t(17 + i % 4);  // the next piece begins at a multiple of 4
+        file.insert(file.end(), {'p', 'T', 'E', 'X', 0, 0, 0, size, 8, 8, 2, 0x81, 0, 0, 0, 0});
+        file.resize(file.size() + 4, uint8_t(i));
+    }
+    if (end) file.insert(file.end(), {'p', 'E', 'N', 'D'});
+    return file;
+}
+void Save(const std::filesystem::path& path, const Bytes& bytes)
+{
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+}  // namespace
+
+int main(int count, char** words)
+{
+    Bytes file = Pictures(kAllTiles);
+    CHECK(LookThrough(file) && LookThrough(file)->tiles == kAllTiles && !LookThrough(file)->speed);
+    const FarSpeed speed{0x1000, 0x11000};
+    const auto mark = FarMark(speed);
+    CHECK(mark == std::array<uint8_t, kFarMark>{'o', 'S', 'T', 'G', 0, 0, 0x10, 0, 0, 1, 0x10, 0, 0, 0, 0, 0});
+    file.insert(file.end(), mark.begin(), mark.end());
+    CHECK(LookThrough(file)->tiles == kAllTiles && LookThrough(file)->speed == speed);
+    file.resize(kPicturesRoom, 0);  // as the game has it: with nothing behind it, as long as its own
+    CHECK(LookThrough(file)->speed == speed);
+    CHECK(!LookThrough(std::span(file).first(Pictures(kAllTiles).size() + 15))->speed);
+
+    CHECK(!LookThrough({}) && !LookThrough(Pictures(5, false)) && LookThrough(Pictures(0))->tiles == 0);
+    for (size_t size = 0; size < Pictures(3).size(); ++size) CHECK(!LookThrough(std::span(file).first(size)));
+    Bytes bad = Pictures(3);
+    bad[7] = 0;  // would never get on
+    CHECK(!LookThrough(bad));
+    bad[4] = 0xFF;
+    CHECK(!LookThrough(bad));
+
+    const auto folder = std::filesystem::temp_directory_path() / "old_stage_file_test";
+    std::filesystem::remove_all(folder);
+    std::string wrong;
+    CHECK(!ReadOldStage(folder, wrong) && !wrong.empty());
+    Save(folder / "Stage" / "stage13.ppg", Pictures(kAllTiles));
+    CHECK(!ReadOldStage(folder, wrong));
+    Save(folder / "Colors" / "bg130.bin", Bytes(100));
+    CHECK(!ReadOldStage(folder, wrong));
+    Save(folder / "Colors" / "bg130.bin", Bytes(kColoursRoom, 7));
+    const auto stage = ReadOldStage(folder, wrong);
+    CHECK(stage && stage->pictures == Pictures(kAllTiles) && stage->colours == Bytes(kColoursRoom, 7));
+    Save(folder / "Stage" / "stage13.ppg", Pictures(kOwnTiles));
+    CHECK(ReadOldStage(folder, wrong));
+    Save(folder / "Stage" / "stage13.ppg", Pictures(kAllTiles - 1));
+    CHECK(!ReadOldStage(folder, wrong));
+    Bytes big = Pictures(kAllTiles);
+    big.resize(kPicturesRoom + 1);
+    Save(folder / "Stage" / "stage13.ppg", big);
+    CHECK(!ReadOldStage(folder, wrong));
+    std::filesystem::remove_all(folder);
+
+    if (count > 1) {
+        const auto real = ReadOldStage(words[1], wrong);
+        std::printf("%s\n", real ? "can be used" : wrong.c_str());
+        CHECK(real);
+    }
+    if (!g_failed) std::puts("ok");
+    return g_failed != 0;
+}

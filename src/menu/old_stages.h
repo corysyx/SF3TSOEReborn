@@ -1,6 +1,6 @@
-// A stage of Street Fighter III: 2nd Impact in place of one of the game's, made from the player's own Double Impact disc (Dreamcast). A first
-// test: Ken's San Francisco pier in place of Urien's jungle. Only its two pictures and its colours change; the walls, the floor and all that
-// moves stay the game's, so a match online isn't touched by it. Standard library only.
+// The stages of Street Fighter III: New Generation and 2nd Impact in place of one of the game's, made from the player's own Double Impact disc
+// (Dreamcast). Each takes the place of Urien's jungle for a match. Only its two pictures and its colours change; the walls, the floor and all that moves stay
+// the game's, so a match online isn't touched by it. What there is and how it's made: old_stages_list.h. Standard library only.
 #pragma once
 
 #include <cstdint>
@@ -11,6 +11,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "menu/old_stages_list.h"
 
 namespace sf3tsoereborn::menu {
 
@@ -25,17 +27,16 @@ struct StageFiles {
     StageBytes pictures, colours;  // Stage/stage13.ppg and Colors/bg130.bin
 };
 std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);  // SFNG2/B0C.PK, SFNG2/SF3_2ND.BIN
+// The stage's own file, B*.PK, and the disc's program: SFNG/SF3_1ST.BIN or SFNG2/SF3_2ND.BIN. Nothing when they aren't what they should be.
+std::optional<StageFiles> MakeStage(const OldStage& stage, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
+// What the game needs to know about it, as stage.txt beside the two files: `name`, `line1` to `line3`, and `far` with two 16.16 numbers in hex
+std::string StageText(const OldStage& stage);
 StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
 
-std::filesystem::path PierFolder(const std::filesystem::path& data);  // goes on top of the game's files
-// The first ones that were made (30 December) had no end mark, and the game crashed as the fight began. Puts it there.
-void MendPier(const std::filesystem::path& data);
-// Whether its far picture has all 32 tiles, as those made from 31 December on. old_stages_hook.cpp tells the game.
-bool PierIsWhole(const std::filesystem::path& data);
-bool HasPier(const std::filesystem::path& data);
-bool PierOn(const std::filesystem::path& data);  // it's there, and the player wants it
-void UsePier(const std::filesystem::path& data, bool on);  // from the next start of the game on
-// Says what went wrong, in words for the player; empty when it's there.
-std::string AddPier(const std::filesystem::path& folder, const std::filesystem::path& data);
+std::filesystem::path StageFolder(const std::filesystem::path& data, std::string_view id);  // goes on top of the game's files
+// Makes one, or all of them, from the disc in `folder`. Says what went wrong, in words for the player; empty when it's there. `go_on` is asked
+// before each one and stops it with false.
+std::string AddStage(const std::filesystem::path& folder, const std::filesystem::path& data, const OldStage& stage);
+std::string AddStages(const std::filesystem::path& folder, const std::filesystem::path& data, const std::function<bool(size_t done, size_t all)>& go_on = {});
 
 }  // namespace sf3tsoereborn::menu

@@ -103,13 +103,14 @@ std::optional<std::string> ColourParts::Add(std::span<const uint8_t> part) {
   return whole;
 }
 
-constexpr size_t kGreetingHead = 13;
+constexpr size_t kGreetingHead = 21;
 
 std::vector<uint8_t> WriteGreeting(const Greeting& greeting) {
   std::vector<uint8_t> body(kGreetingHead);
   Put(body, 0, greeting.version, 4);
   Put(body, 4, greeting.identity, 8);
   body[12] = greeting.packs;
+  Put(body, 13, greeting.stages, 8);
   body.insert(body.end(), greeting.moves.begin(), greeting.moves.end());
   return body;
 }
@@ -122,6 +123,7 @@ std::optional<Greeting> ReadGreeting(std::span<const uint8_t> body) {
     if (greeting.version == kOnlineVersion) return std::nullopt;
   } else {
     greeting.packs = body[12];
+    greeting.stages = Take(body, 13, 8);
     greeting.moves.assign(body.begin() + kGreetingHead, body.end());
   }
   if (greeting.identity == 0 || greeting.identity >> 40) return std::nullopt;

@@ -48,6 +48,7 @@ struct LinkOptions {
   uint32_t home_ip = 0;  // 0 = find out
   std::string moves;     // our versions of the fighters, packed; the friend gets them as we connect
   uint8_t packs = 0;     // our colour packs, the same way
+  uint64_t stages = 0;   // our old stages, too
   uint32_t version = 0;  // 0 = kOnlineVersion; tests pretend to be another
   std::chrono::milliseconds lost_after{10000};
   std::chrono::milliseconds give_up_finding{6000};  // for our internet address
@@ -80,6 +81,7 @@ class Link {
   // connection is lost, as the fight that's on may still need them.
   std::optional<std::pair<std::string, std::string>> Moves() const;
   std::optional<std::pair<uint8_t, uint8_t>> Packs() const;
+  std::optional<std::pair<uint64_t, uint64_t>> Stages() const;
   std::string PeerColours() const;
 
  private:

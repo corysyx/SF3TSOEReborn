@@ -121,7 +121,7 @@ class Sessions {
         known = found_;
         session = std::find_if(known.begin(), known.end(), same);
       }
-      joined_rules_ = session == known.end() ? std::string() : session->rules;
+      joined_rules_ = session == known.end() ? std::nullopt : std::optional(session->rules);
     }
     SetJoined(true);
     PickSession(info);
@@ -243,7 +243,7 @@ class Sessions {
   bool tournament_ = false;  // hosted_ is one
   std::vector<HostedSession> found_;  // by the last search
   std::optional<SessionInfo> joined_;  // the match we joined
-  std::string joined_rules_;
+  std::optional<std::string> joined_rules_;  // nothing: no search has found that match yet, so the first that does counts
   std::optional<SessionFolder> folder_;
 };
 

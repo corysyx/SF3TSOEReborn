@@ -1,13 +1,16 @@
-// The packing, and a stage from a made-up disc file. With <folder of the disc> <data>: the player's own.
+// The packing, the list of stages, and a stage from a made-up disc file. With <folder of the disc> <data>: all of them from the player's own.
 #include "menu/old_stages.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <set>
 
 #include "lobby/game_font.h"
+#include "menu/old_stage_file.h"
 
 using namespace sf3tsoereborn::menu;
 
@@ -91,35 +94,61 @@ int main(int count, char** words)
         at += (size + 3) / 4 * 4, ++tiles;
     }
     CHECK(tiles == 62);  // the far picture whole, the near one as many as the stage has that it's in place of
-    // The game's own way through the file (0x822E7BB4): only this ends it.
-    CHECK(at + 4 == files->pictures.size() && std::equal(files->pictures.end() - 4, files->pictures.end(), "pEND"));
-    {
-        const auto folder = std::filesystem::temp_directory_path() / "old_stages_test";
-        const auto file = PierFolder(folder) / "Stage" / "stage13.ppg";
-        std::filesystem::create_directories(file.parent_path());
-        const auto write = [&](size_t size) { std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(files->pictures.data()), std::streamsize(size)); };
-        write(files->pictures.size() - 4);
-        CHECK(PierIsWhole(folder));
-        MendPier(folder);
-        CHECK(std::filesystem::file_size(file) == files->pictures.size() && PierIsWhole(folder));
-        MendPier(folder);
-        CHECK(std::filesystem::file_size(file) == files->pictures.size());
-        write(200);
-        CHECK(!PierIsWhole(folder));
-        std::filesystem::remove_all(folder);
-        CHECK(!PierIsWhole(folder));
-        MendPier(folder);
-    }
+    // The game's own way through the file (0x822E7BB4): only "pEND" ends it. How fast the far picture moves is behind that.
+    const auto whole = files ? LookThrough(files->pictures) : std::nullopt;
+    CHECK(whole && whole->tiles == kAllTiles && whole->speed == (FarSpeed{0xC000, 0xC000}) && at + 4 + kFarMark == files->pictures.size());
     CHECK(!MakePier(std::span(disc).first(5000), game) && !MakePier({}, {}));
 
+    // What the list says has to be possible: everything within the pictures, from the back to the front, each folder once.
+    std::set<std::string_view> ids;
+    std::set<int> numbers;
+    for (const OldStage& stage : OldStages()) {
+        const Recipe& recipe = stage.recipe;
+        CHECK(stage.number >= 0 && stage.number <= 62 && numbers.insert(stage.number).second);
+        CHECK(ids.insert(stage.id).second && !stage.name.empty() && (stage.game == 1 || stage.game == 2));
+        CHECK(std::ranges::all_of(stage.id, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }));
+        for (const auto line : stage.lines)
+            CHECK(!line.empty() && line.size() <= 26 && std::ranges::all_of(line, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' '; }));
+        CHECK(stage.far_x <= 0x10000 && stage.far_y && stage.far_y <= 0x14000);
+        for (const Box& box : recipe.boxes)
+            CHECK(box.onto <= kNear && box.layer >= 1 && box.layer <= 3 && box.x >= 0 && box.y >= 0 && box.x + box.wide <= 1024 && box.y + box.high <= 512 &&
+                  box.sheet < 2 && box.from_x + box.wide <= 1024 && box.from_y + box.high <= 1024);
+        CHECK(std::ranges::is_sorted(recipe.things, std::greater<>{}, &Thing::depth) && recipe.things.empty() == recipe.colours.empty());
+        for (const Copy& copy : recipe.copies)
+            CHECK(copy.x >= 0 && copy.y >= 0 && copy.x + copy.wide <= 1024 && copy.y + copy.high <= 512 && copy.from_x >= 0 && copy.from_y >= 0 &&
+                  copy.from_x + copy.wide <= 1024 && copy.from_y + copy.high <= 512);
+        const std::string text = StageText(stage);
+        CHECK(text.starts_with("name ") && std::ranges::count(text, '\n') == 5);
+    }
+    CHECK(ids.contains("san-francisco"));
+    {
+        // The same made-up disc by another list: one thing turned round, and one that isn't there
+        OldStage stage = *std::ranges::find(OldStages(), "san-francisco", &OldStage::id);
+        const Thing turned[]{{kNear, 80, 0, 1, 300, 300, 0, true, false, false}}, missing[]{{kNear, 80, 1, 0, 300, 300, 0, false, false, false}};
+        const ColourRows rows[]{{0, 0, 18, 1}};
+        stage.recipe.things = turned, stage.recipe.colours = rows;
+        CHECK(MakeStage(stage, disc, game));
+        stage.recipe.things = missing;
+        CHECK(!MakeStage(stage, disc, game));
+        stage.recipe.things = turned, stage.recipe.set = 1;
+        CHECK(!MakeStage(stage, disc, game));
+    }
+
     if (count > 2) {
-        const std::string problem = AddPier(words[1], words[2]);
-        std::printf("%s\n", problem.empty() ? "made" : problem.c_str());
-        CHECK(problem.empty() && PierOn(words[2]));
-        UsePier(words[2], false);
-        CHECK(HasPier(words[2]) && !PierOn(words[2]));
-        UsePier(words[2], true);
-        CHECK(PierOn(words[2]) && !AddPier(words[2], words[2]).empty());
+        const auto start = std::chrono::steady_clock::now();
+        size_t asked = 0;
+        const std::string problem = AddStages(words[1], words[2], [&](size_t done, size_t all) { return done == asked++ && all == OldStages().size(); });
+        std::printf("%s, %.1f s\n", problem.empty() ? "made" : problem.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+        CHECK(problem.empty() && asked == OldStages().size());
+        for (const OldStage& stage : OldStages()) {
+            std::string wrong;
+            const auto real = ReadOldStage(StageFolder(words[2], stage.id), wrong);
+            const auto look = real ? LookThrough(real->pictures) : std::nullopt;
+            if (!look) std::printf("%s: %s\n", std::string(stage.id).c_str(), wrong.c_str());
+            CHECK(look && look->tiles == kAllTiles && look->speed == (FarSpeed{int32_t(stage.far_x), int32_t(stage.far_y)}));
+        }
+        CHECK(!AddStages(words[2], words[2]).empty());
+        for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(words[2]) / "stages")) CHECK(!entry.path().has_extension());
     }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;

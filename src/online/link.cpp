@@ -124,6 +124,11 @@ class Link::Run : public std::enable_shared_from_this<Run> {
     if (!peer_moves_) return std::nullopt;
     return std::pair{options_.packs, peer_packs_};
   }
+  std::optional<std::pair<uint64_t, uint64_t>> Stages() const {
+    const std::lock_guard lock(mutex_);
+    if (!peer_moves_) return std::nullopt;
+    return std::pair{options_.stages, peer_stages_};
+  }
   uint64_t token() const { return code_.token; }
   bool host() const { return host_; }
 
@@ -333,8 +338,9 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         }
         if (!peer_.Known()) Connect(from, hello->identity);
         peer_packs_ = hello->packs;
+        peer_stages_ = hello->stages;
         peer_moves_ = hello->moves;  // also when it's the same friend again, with the game started anew
-        Send(from, Type::kWelcome, WriteGreeting({options_.version, options_.identity, options_.moves, options_.packs}));
+        Send(from, Type::kWelcome, WriteGreeting({options_.version, options_.identity, options_.moves, options_.packs, options_.stages}));
         return;
       }
       case Type::kWelcome: {
@@ -342,6 +348,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         if (host_ || peer_.Known() || !welcome || welcome->identity == options_.identity) return;
         Connect(from, welcome->identity);
         peer_packs_ = welcome->packs;
+        peer_stages_ = welcome->stages;
         peer_moves_ = welcome->moves;
         return;
       }
@@ -464,7 +471,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         if (host_) {
           Send(address, Packet::Type::kKnock);
         } else {
-          Send(address, Packet::Type::kHello, WriteGreeting({options_.version, options_.identity, options_.moves, options_.packs}));
+          Send(address, Packet::Type::kHello, WriteGreeting({options_.version, options_.identity, options_.moves, options_.packs, options_.stages}));
         }
       }
     }
@@ -500,6 +507,7 @@ class Link::Run : public std::enable_shared_from_this<Run> {
   ColourParts peer_parts_;
   std::optional<std::string> peer_moves_;
   uint8_t peer_packs_ = 0;
+  uint64_t peer_stages_ = 0;
   bool session_changed_ = false, peer_has_session_ = false;
   Clock::time_point heard_{}, joining_since_{};
   Every ask_address_{kAskAddressEvery}, knock_{kKnockEvery}, ping_{kPingEvery}, send_session_{kSessionEvery},
@@ -574,6 +582,7 @@ void Link::SetColours(std::string packed) {
 
 std::optional<std::pair<std::string, std::string>> Link::Moves() const { return run_ ? run_->Moves() : std::nullopt; }
 std::optional<std::pair<uint8_t, uint8_t>> Link::Packs() const { return run_ ? run_->Packs() : std::nullopt; }
+std::optional<std::pair<uint64_t, uint64_t>> Link::Stages() const { return run_ ? run_->Stages() : std::nullopt; }
 
 std::string Link::PeerColours() const { return run_ ? run_->PeerColours() : std::string(); }
 

@@ -67,6 +67,10 @@ void Packets() {
   const auto older = WriteGreeting({kOnlineVersion - 1, 77, {}});
   CHECK(ReadGreeting(std::span(older).first(12)) && ReadGreeting(std::span(older).first(12))->version == kOnlineVersion - 1);
   CHECK(ReadGreeting(WriteGreeting({kOnlineVersion, 77, "moves", 6}))->packs == 6 && ReadGreeting(WriteGreeting({kOnlineVersion, 77, "moves", 6}))->moves == "moves");
+  // The old stages, all 64 bits of them, between the packs and the moves; one from before them is still read for its version.
+  const auto with_stages = ReadGreeting(WriteGreeting({kOnlineVersion, 77, "moves", 6, 0x8000000100000003}));
+  CHECK(with_stages && with_stages->stages == 0x8000000100000003 && with_stages->packs == 6 && with_stages->moves == "moves");
+  CHECK(ReadGreeting(hello)->stages == 0 && !ReadGreeting(std::span(hello).first(20)) && ReadGreeting(std::span(older).first(20)));
   CHECK(!ReadGreeting(WriteGreeting({kOnlineVersion, 0, {}})) && !ReadGreeting(WriteGreeting({kOnlineVersion, 1ull << 40, {}})));
 }
 

@@ -20,6 +20,9 @@ void SaveRules(const PPCContext& ctx, uint8_t* base, const RuleBytes& rules);
 
 // The rules for online fights from now on; nothing = arcade rules. Both PCs must set the same ones before a fight starts.
 void SetOnlineRules(const std::optional<RuleBytes>& rules);
+// Whether that match can have our extras: not a ranked one or a tournament, which have the arcade rules. The same on both PCs, since both have
+// the host's rules. A player match with those very rules (everything normal, and without the new moves) counts as one of them.
+bool ExtrasOnline();
 
 // One of the game's own texts about the switches, in the player's language; empty when there is none.
 std::u16string SwitchText(const uint8_t* base, uint32_t number);

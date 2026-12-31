@@ -73,5 +73,8 @@ std::optional<TwoMoves> SharedMoves();
 // The same for the colour packs that each has (colours/pack_looks.h)
 struct TwoPacks { uint8_t ours, theirs; };
 std::optional<TwoPacks> SharedPacks();
+// And for the old stages (menu/stage_choice.h)
+struct TwoStages { uint64_t ours, theirs; };
+std::optional<TwoStages> SharedStages();
 
 }  // namespace sf3tsoereborn::online

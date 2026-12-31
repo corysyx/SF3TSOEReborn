@@ -13,7 +13,7 @@
 #include "menu/menu_pad.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
-#include "menu/old_stages.h"
+#include "menu/old_stages_here.h"
 #include "menu/pad_players.h"
 #include "menu/pads.h"
 #include "online/live_intercept.h"
@@ -634,9 +634,6 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       dlc_round_ = work.round;
       dlc_ = menu::InstalledDlc(user_settings_path_.parent_path());
       music_ = menu::MusicReady();
-      pier_ = menu::HasPier(user_settings_path_.parent_path());
-      pier_on_ = menu::PierOn(user_settings_path_.parent_path());
-      pier_whole_ = menu::PierIsWhole(user_settings_path_.parent_path());
     }
     ImGui::SeparatorText("DLC");
     if (dlc_.empty()) {
@@ -675,27 +672,34 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     }
   }
 
-  // A first test of the older games' stages: menu/old_stages.h
+  // The stages of the first two games: menu/old_stages.h. They're picked in the game itself, on its STAGE SELECT page; here they're only made.
   void DrawOldStages() {
     using menu::DlcWork;
     const DlcWork work = menu::DlcProgress();
     const bool busy = work.state != DlcWork::kNothing && work.state != DlcWork::kDone;
-    ImGui::SeparatorText("Old stages (test)");
-    ImGui::TextWrapped("Ken's San Francisco pier from 2nd Impact, in place of Urien's jungle.");
-    if (pier_ && ImGui::Checkbox("Use it (after a restart)##pier", &pier_on_)) menu::UsePier(user_settings_path_.parent_path(), pier_on_), pier_changed_ = true;
+    const size_t here = menu::OldStagesHere(), all = menu::OldStagesThere();
+    ImGui::SeparatorText("Old stages");
+    if (here) {
+      ImGui::TextWrapped("%zu stages of New Generation and 2nd Impact are ready. Pick one on the STAGE SELECT page of a match, after the game's own.", here);
+    } else {
+      ImGui::TextWrapped("The stages of New Generation and 2nd Impact, for the STAGE SELECT page of a match.");
+    }
+    if (here && here < all) ImGui::TextWrapped("%zu are missing. Press Make them again to get them all.", all - here);
     ImGui::BeginDisabled(busy);
-    if (ImGui::Button(pier_ ? "Make it again..." : "Make it from my disc...")) menu::AddPierFromPickedFolder();
+    if (ImGui::Button(here ? "Make them again..." : "Make them from my disc...")) menu::MakeStagesFromPickedFolder();
     ImGui::EndDisabled();
     if (work.stage && work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
-    if (work.stage && work.state == DlcWork::kLooking) ImGui::TextUnformatted("Making it...");
-    const bool done = work.stage && work.state == DlcWork::kDone;
-    if (done && !work.problem.empty()) ImGui::TextWrapped("%s.", work.problem.c_str());
-    if ((done && work.problem.empty()) || pier_changed_) {
-      if (done && work.problem.empty()) ImGui::TextUnformatted("Done. It shows after a restart.");
-      if (ImGui::Button("Restart now##pier") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
+    if (work.stage && work.state == DlcWork::kLooking) ImGui::TextUnformatted("Looking for the disc...");
+    if (work.stage && work.state == DlcWork::kInstalling && work.total) {
+      const std::string words = std::to_string(work.done) + " of " + std::to_string(work.total);
+      ImGui::ProgressBar(float(work.done) / float(work.total), ImVec2(-FLT_MIN, 0), words.c_str());
     }
-    if (pier_ && !pier_whole_) ImGui::TextWrapped("There is a better pier now. Press Make it again to get it.");
-    if (!pier_) Note("You need your own Street Fighter III: Double Impact disc for the Dreamcast as files. Unzip it first, then pick its folder. The pier has no moving parts yet.");
+    if (work.stage && work.state == DlcWork::kDone) {
+      if (work.problem.empty()) ImGui::TextUnformatted("Done. No restart needed.");
+      else ImGui::TextWrapped("%s", work.problem.c_str());
+    }
+    if (here) Note("Online: player matches only, and only the stages that both of you have. If you make them while online, open or join the match again. A match with every switch normal and New Moves off counts as ranked, so it has none.");
+    else Note("You need your own Street Fighter III: Double Impact disc for the Dreamcast as files. Unzip it first, then pick its folder.");
   }
 
   // All of it at once. One stage at a time is in the game's own menu, under Content.
@@ -1743,7 +1747,6 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   std::vector<std::string> dlc_;    // the installed ones
   int hd_asks_ = 0;           // 1: to make the HD pictures again, 2: to remove them
   bool hd_removed_ = false;   // since the menu opened
-  bool pier_ = false, pier_whole_ = false, pier_on_ = false, pier_changed_ = false;  // the San Francisco pier: made, in use, just switched
   std::vector<int> music_;          // the music packs that were there as the game started
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged

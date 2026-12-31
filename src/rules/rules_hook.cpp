@@ -79,6 +79,12 @@ void SetOnlineRules(const std::optional<RuleBytes>& rules)
     g_online = rules;
 }
 
+bool ExtrasOnline()
+{
+    const auto agreed = OnlineRules();
+    return agreed && *agreed != ArcadeRules();
+}
+
 }  // namespace sf3tsoereborn::rules
 
 #ifdef SF3TSOEREBORN_TU  // the addresses are for the game without a title update

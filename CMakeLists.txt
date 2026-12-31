@@ -113,8 +113,14 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/menu_pad.cpp
     src/menu/menu_pages.cpp
     src/menu/game_sets.cpp
+    src/menu/old_stage_file.cpp
     src/menu/old_stages.cpp
+    src/menu/old_stages_here.cpp
+    src/menu/old_stages_list.cpp
     src/menu/old_stages_hook.cpp
+    src/menu/stage_choice.cpp
+    src/menu/stage_plate.cpp
+    src/menu/stage_plate_hook.cpp
     src/menu/music_choice.cpp
     src/menu/music_draw.cpp
     src/menu/music_screen.cpp

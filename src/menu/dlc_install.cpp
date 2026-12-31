@@ -11,6 +11,7 @@
 #include <rex/platform.h>
 
 #include "menu/old_stages.h"
+#include "menu/old_stages_here.h"
 
 #if REX_PLATFORM_WIN32
 #include <windows.h>
@@ -129,7 +130,7 @@ void Install(const fs::path& folder)
     });
 }
 
-void MakeStage(const fs::path& folder)
+void MakeStages(const fs::path& folder)
 {
     fs::path data;
     Tell([&](DlcWork& now) {
@@ -137,8 +138,15 @@ void MakeStage(const fs::path& folder)
         now.stage = true;
         data = TheWork().data;
     });
-    const std::string problem = AddPier(folder, data);
-    REXLOG_INFO("[stages] San Francisco pier: {}", problem.empty() ? "made" : problem);
+    const std::string problem = AddStages(folder, data, [](size_t done, size_t all) {
+        Tell([&](DlcWork& now) {
+            now.state = DlcWork::kInstalling;
+            now.done = done, now.total = all;
+        });
+        return true;
+    });
+    LookForOldStages(data);
+    REXLOG_INFO("[stages] making them: {}", problem.empty() ? "done" : problem);
     Tell([&](DlcWork& now) {
         now.state = DlcWork::kDone;
         now.problem = problem;
@@ -209,17 +217,17 @@ void InstallDlcFromPickedFolder()
 #endif
 }
 
-void AddPierFromPickedFolder()
+void MakeStagesFromPickedFolder()
 {
 #if REX_PLATFORM_WIN32
     const HWND game = GetForegroundWindow();
     Start(DlcWork::kPicking, [game] {
         Tell([](DlcWork& now) { now.stage = true; });
-        if (const auto folder = AskFolder(game, L"Pick the folder with your Double Impact disc (Track 3)")) MakeStage(*folder);
+        if (const auto folder = AskFolder(game, L"Pick the folder with your Double Impact disc (Track 3)")) MakeStages(*folder);
         else Tell([](DlcWork& now) { now.state = DlcWork::kNothing; });
     });
 #else
-    Start(DlcWork::kLooking, [] { MakeStage(Downloads()); });
+    Start(DlcWork::kLooking, [] { MakeStages(Downloads()); });
 #endif
 }
 

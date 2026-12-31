@@ -489,3 +489,9 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-31 (Track A): what changes between rounds on the old stages, from two playlists that the player found, in [old-stages.md](../old-stages.md). Notes only.
 - 2026-12-31 (Track A): where everything stands on all of New Generation's stages, and what each round has, in [old-stages.md](../old-stages.md). Notes and numbers only.
 - 2026-12-31 (Track A): the pier, made again with all its tiles, **seen in the real game**: the player says it looks good, and the log has `the pier, with all its tiles`. No red squares in a recording of two fights with the new room for pictures (5971 MB). The white screen just before "ROUND 1" is in every match on every stage since the first recordings.
+- 2026-12-31 (Track A): **all 33 old stages on the game's own STAGE SELECT page. `kOnlineVersion` 28: both PCs need the new version.** Esc, Extras, Old stages makes them all at once from
+  the player's own Double Impact disc; no restart. Then right past the game's stages: 2nd Impact's 15, New Generation's 18. Online only those that both PCs have, and none in ranked matches and
+  tournaments. Each has its own name, far picture speed and fighter's song. How it works: [old-stages.md](../old-stages.md). The pier isn't in place of the jungle any more; a pier made before the
+  31st has to be made again. Also mended: who joined a match that no search had found could keep other switches than the host.
+  Checked here: all host tests; the game's own loader, stepping and drawing on every stage in the emulator, with nothing that's kept for online changed. **Not yet seen in the real game**: the page
+  itself, a switch between stages, the songs, and any of it online. Still to come: moving people, rounds in another place.

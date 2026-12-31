@@ -20,6 +20,25 @@ first; the first is "nothing there". `sub_822CD028` loads them: `0x821021D0` + 1
 and the file has only those that are set. **The file has to end with `pEND`**: the game goes from tile
 to tile until it finds that, and never looks at the file's size. Stage 13 has `FFFFFF38` and `3FFFFFFF`, 64 rows, and little else, so it's the one that the pier stands in for.
 
+**How fast the far picture moves** goes right behind the `pEND` of an old stage's `stage13.ppg`, 16 bytes: `oSTG`, the speed across and the speed up (65536 for as fast
+as the near one, big end first), four zeros. `FarMark` in `src/menu/old_stage_file.h` makes them. The game never sees them; `src/menu/old_stages_hook.cpp` takes them out of the
+loaded file and moves the far picture only while it's drawn (`sub_822D6090`), to 512 + (near - 512) * speed, and up * speed. The game's own table of speeds (`0x82100A18`) is
+copied into the state that's kept for a match online, so it isn't touched. All 62 tiles must be there, or the stage moves like the jungle.
+
+**The picked stage's files** go in as the game loads stage 13, by `OldStageOfMatch()` (`src/menu/old_stages_here.*`): nothing for the jungle. `sub_8230DC30` (group 33) asks for all of a stage's
+files, for every match; both of ours are read there. `sub_82383420` would start to read one in the background and gets the bytes instead. The place for the pictures is
+300,116 bytes (a list of sizes in the game, `0x82E35F70`, not the file's), so a stage can't be bigger, with the 16 bytes. The colours are 8192. No folder is put on top of
+the game's files: the list of those, with their sizes, is made once as the program starts.
+
+**On the STAGE SELECT page** (`src/menu/stage_choice.*`, `stage_plate*`): to the right of the game's own stages and RANDOM come 2nd Impact's, then New Generation's. The page keeps
+the stage in the byte `0x8343650A` (20: RANDOM). An old stage is `0x40` + its number there (`OldStage::number`, for good), so the page's state is saved and played again online like the
+rest. `sub_822DF760` is left and right, `sub_822DF960` gives the match its stage (13 for all of ours), `sub_823700D8` draws the name, letter by letter from the plates of the game's own.
+Online the greeting has 64 bits, the stages that a PC has; only those that both have are there, and only in player matches with extras (`rules::ExtrasOnline`). RANDOM has the game's own only.
+Another fight mode forgets the pick; a rematch keeps it. Making them again swaps whole folders, so a match never loads half of one.
+
+**Music**: each has its fighter's song from Music Pack 1 (New Generation) or 2 (2nd Impact), or Urien's without the pack (`SongOfStage`). Which song is whose was found by comparing all 25
+songs of the packs with those on the disc, whose program lists them by fighter: every one had one clear match. The packs play them at 0.84 of the speed that we took for the disc's files.
+
 ## The pieces that stand on a picture (Double Impact disc)
 
 After the squares, at the next multiple of 2048, most `B*.PK` files have a list of pieces that the disc's game draws by itself. Without them a picture has

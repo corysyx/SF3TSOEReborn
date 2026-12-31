@@ -18,11 +18,11 @@ struct DlcWork {
     std::vector<DlcResult> results;
     std::string problem;
     int round = 0;  // goes up when something was installed
-    bool stage = false;  // it's about an old stage, not DLC
+    bool stage = false;  // it's about the old stages, not DLC
 };
 DlcWork DlcProgress();
 void InstallDlcFromDownloads();
 void InstallDlcFromPickedFolder();  // asks which one, in Windows' own window
-void AddPierFromPickedFolder();     // old_stages.h; the same, for the folder of the player's Double Impact disc
+void MakeStagesFromPickedFolder();  // old_stages.h; the same, for the folder of the player's Double Impact disc: all of them
 
 }  // namespace sf3tsoereborn::menu

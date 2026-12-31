@@ -1,0 +1,44 @@
+// The two files of an old stage as the game takes them in place of stage 13's, and what we add to one of them: how fast its far picture moves.
+// Standard library only.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace sf3tsoereborn::menu {
+
+// How far the far picture goes for each dot that the near one goes, 65536 for as far
+struct FarSpeed {
+    int32_t x = 0xC000, y = 0xE000;  // stage 13's own
+    bool operator==(const FarSpeed&) const = default;
+};
+
+// The game stops reading a .ppg at "pEND" and never looks at what comes after it. These 16 bytes go right behind it: "oSTG", the speed across,
+// the speed up (both with the big end first), and four zeros.
+inline constexpr size_t kFarMark = 16;
+std::array<uint8_t, kFarMark> FarMark(FarSpeed speed);
+
+struct StagePictures {
+    int tiles = 0;
+    std::optional<FarSpeed> speed;  // when the 16 bytes are there
+};
+// Nothing when the pieces don't end with "pEND" inside `file`: the game would read on into memory and crash.
+std::optional<StagePictures> LookThrough(std::span<const uint8_t> file);
+
+// All of the tiles that two layers can have (32 and 30), and those of stage 13's own file, which the first piers have too
+inline constexpr int kAllTiles = 62, kOwnTiles = 57;
+// What the game sets aside, by a list of its own and not by the size of the file. A longer one would be written over what lies behind it.
+inline constexpr size_t kPicturesRoom = 300116, kColoursRoom = 8192;
+
+struct OldStageFiles {
+    std::vector<uint8_t> pictures, colours;
+};
+// Stage/stage13.ppg and Colors/bg130.bin of a folder: both, and such that the game can take them. Otherwise nothing, and `wrong` says why.
+std::optional<OldStageFiles> ReadOldStage(const std::filesystem::path& folder, std::string& wrong);
+
+}  // namespace sf3tsoereborn::menu

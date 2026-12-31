@@ -42,7 +42,7 @@
 #include "menu/dlc_install.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
-#include "menu/old_stages.h"
+#include "menu/old_stages_here.h"
 #include "name.h"
 #include "menu/pad_players.h"
 #include "settings.h"
@@ -142,13 +142,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
     // With it the songs of the music packs. Which of them play is for the player to say (music_screen.h).
     sf3tsoereborn::menu::SetDlcFolder(user_data_root());
-    sf3tsoereborn::menu::MendPier(user_data_root());
-    auto folders = sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root());
-    if (sf3tsoereborn::menu::PierOn(user_data_root())) {
-      folders.push_back(std::filesystem::absolute(sf3tsoereborn::menu::PierFolder(user_data_root())));
-      REXLOG_INFO("[stages] the San Francisco pier is in place of stage 13{}",
-                  sf3tsoereborn::menu::PierIsWhole(user_data_root()) ? "" : ", an older one");
-    }
+    sf3tsoereborn::menu::LookForOldStages(user_data_root());
+    const auto folders = sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root());
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit",
                                          folders);
 

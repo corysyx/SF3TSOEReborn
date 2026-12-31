@@ -112,6 +112,7 @@ struct Side {
     options.port = 0;
     options.moves = "moves of " + std::to_string(place);
     options.packs = uint8_t(2 * place);
+    options.stages = 0x100000001ull << place;
     options.home_ip = kThisPc;
     options.address_servers = {{"127.0.0.1", server}};
     options.lost_after = 1000ms;
@@ -158,6 +159,7 @@ void PlayAndComeBack() {
   // Both have the fighters' versions of both from the first moment on
   const std::string first = "moves of 1", second = "moves of 2";
   CHECK(one.link.Moves() == std::pair(first, second) && two.link.Moves() == std::pair(second, first));
+  CHECK(one.link.Stages() == std::pair(uint64_t{0x200000002}, uint64_t{0x400000004}) && two.link.Stages() == std::pair(uint64_t{0x400000004}, uint64_t{0x200000002}));
   // The effect colours, both ways, before and after connecting; later ones too
   one.link.SetColours("red");
   two.link.SetColours("blue");

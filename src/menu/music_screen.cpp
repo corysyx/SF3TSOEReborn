@@ -22,7 +22,7 @@
 #include "lobby/lobby_overlay.h"
 #include "menu/music_choice.h"
 #include "menu/music_draw.h"
-#include "menu/old_stages.h"
+#include "menu/old_stages_here.h"
 
 // Up to 2026-12-28 one pack played for everything, by this setting. Only read, once, for who had it.
 REXCVAR_DEFINE_STRING(music_pack, "original", "Game", "Not used any more: see Content > Music").allowed({"original", "1", "2"});
@@ -30,7 +30,7 @@ REXCVAR_DEFINE_STRING(music_pack, "original", "Game", "Not used any more: see Co
 namespace sf3tsoereborn::menu {
 namespace {
 
-constexpr int kPierPlace = 14;  // Mexico, where Urien is at home
+constexpr int kOldStagePlace = 14;  // Mexico, where Urien is at home: the old stages take its place
 
 struct State {
     std::mutex mutex;
@@ -38,7 +38,7 @@ struct State {
     std::vector<Song> game;
     MusicPacksSongs packs;
     MusicChoice choice;
-    bool pier = false;                      // old_stages.h: it's in place of the stage of Mexico
+    std::string old_song;                   // of the fighter whose old stage the match is on (old_stages_here.h); empty: it isn't on one
     bool changed = false;                   // the game's list has to be brought up to date
     std::optional<Song> preview;            // to be heard, or with `quiet` the menu's own song again
     bool quiet = false;
@@ -76,17 +76,19 @@ MusicChoice ForAll(const State& state, int pack)
     return choice;
 }
 
-// What the player chose, and for the San Francisco pier Ken's song of 2nd Impact, when nothing was chosen for the stage that it's in place of.
+// What the player chose, and on an old stage its own fighter's song, from the music pack of that game. Without that pack it has Urien's.
 std::vector<Song> Songs(const State& state)
 {
     auto songs = ChosenSongs(state.game, state.packs, state.choice);
-    const auto pack = state.packs.find(kSecondImpact);
-    if (!state.pier || state.choice.pack[size_t(kPierPlace)] || pack == state.packs.end()) return songs;
-    const auto own = std::ranges::find(pack->second, "DLC_MP_02_NYC_B", &Song::name);  // Alex's is A
-    if (own == pack->second.end()) return songs;
-    Song song = *own;
-    song.place = kPierPlace;
-    return WithPack(std::move(songs), std::array{song});
+    if (state.old_song.empty()) return songs;
+    for (const auto& [set, pack] : state.packs) {
+        const auto own = std::ranges::find(pack, state.old_song, &Song::name);
+        if (own == pack.end()) continue;
+        Song song = *own;
+        song.place = kOldStagePlace;
+        return WithPack(std::move(songs), std::array{song});
+    }
+    return songs;
 }
 
 class Overlay final : public rex::ui::ImGuiDialog {
@@ -110,7 +112,6 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
     state.file = std::filesystem::absolute(data) / "music-choice.txt";
-    state.pier = PierOn(data);
     std::vector<std::filesystem::path> folders;
     try {
         state.game = GameSongs(game_files);
@@ -368,6 +369,11 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
     if (!g_read) return;
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
+    const auto stage = OldStageOfMatch();
+    if (std::string song = stage ? SongOfStage(stage->game, stage->fighter) : std::string(); song != state.old_song) {
+        state.old_song = std::move(song);
+        state.changed = true;
+    }
     if (state.changed) {
         state.changed = false;
         if (Update(ctx, base, Songs(state))) Play(ctx, base, Word(base, kPlaying + 8), Word(base, kPlaying + 12));
