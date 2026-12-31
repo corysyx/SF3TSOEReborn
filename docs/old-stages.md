@@ -1,5 +1,8 @@
 # Stages of New Generation and 2nd Impact
 
+**Every player makes these from their own disc.** The stages, their colours and songs are never in this repository, in a built game, or sent from one player to
+another, online play included. Arcade files are only for looking things up while working on this; nobody needs them to play.
+
 Made on each PC from the player's own **Street Fighter III: Double Impact** disc (Dreamcast). Nothing made from it is shared or committed.
 
 ## On the disc
