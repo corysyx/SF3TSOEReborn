@@ -714,10 +714,20 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     constexpr const char* kSets[] = {"As in the game's options", "New Generation", "2nd Impact", "3rd Strike arcade", "3rd Strike arranged", "Online Edition"};
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::BeginCombo("##music", used < 0 ? "Mixed" : kSets[used])) {
-      if (ImGui::Selectable(kSets[0], used == 0)) menu::UseMusicForAll(0);
+      const auto pick = [&](int set) {
+        if (used < 0) music_asked_ = set;  // the player has chosen songs for some stages: not all gone by one click
+        else menu::UseMusicForAll(set);
+      };
+      if (ImGui::Selectable(kSets[0], used == 0)) pick(0);
       for (const int set : music_)
-        if (ImGui::Selectable(kSets[set], used == set)) menu::UseMusicForAll(set);
+        if (ImGui::Selectable(kSets[set], used == set)) pick(set);
       ImGui::EndCombo();
+    }
+    if (music_asked_ >= 0) {
+      ImGui::TextWrapped("%s for all stages? The songs that you chose for single stages go.", kSets[music_asked_]);
+      if (ImGui::Button("Yes, for all")) menu::UseMusicForAll(std::exchange(music_asked_, -1));
+      ImGui::SameLine();
+      if (ImGui::Button("No")) music_asked_ = -1;
     }
     Note("It changes at once. A stage that the set has no song for keeps its own. To listen, or for one stage at a time: Content > Music on the main menu.");
   }
@@ -1781,6 +1791,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   double hd_copied_ = -100;   // when the report was copied
   bool hd_removed_ = false;   // since the menu opened
   std::vector<int> music_;          // the music packs that were there as the game started
+  int music_asked_ = -1;  // the set that was picked for all, while it's asked whether it's meant
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged
   const char* picking_ = nullptr;  // the keyboard setting that waits for a key

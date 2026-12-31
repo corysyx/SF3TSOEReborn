@@ -31,7 +31,7 @@ volume, first and last repeating piece, number. It picks a song by its number an
 the same kind of list, and its songs are the same kind of files. So the folders of
 both packs go on top of the game's files, like a mod (their names never meet), and the game's list is changed **in memory**.
 
-- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_screen.*`). First the places: 3rd Strike's stages,
+- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_length.*`, `music_screen.*`). First the places: 3rd Strike's stages,
   the old stages that this PC has, the character select and the main menu. Then the songs for that place: every stage's in each of the five sets, and
   "Other music" (bonus games, endings, staff roll and so on). A: play only this, Y: add to the playlist or take out, X: listen. On the places Y puts the
   normal song back. "Everything" has the five sets for all of 3rd Strike at once, as Extras in the Esc menu. The row in the Flash menu tells the game
@@ -39,8 +39,18 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 - The choice is in `data/music-choice.txt` as `place=songs`: `0=1 14=3:13,4:0 ng-hot-spring=2:4`. A place is 0 to 18 or an old stage's id. A song is
   `set`, the place's own one, or `set:place`, or `set:place:which` for only one of the two that a pack has there. Set 6 is the other music, by
   the number in the game's list. Files from before have only `place=set` and work as they are. Who had the older setting `music_pack` starts with that.
-- A playlist plays another song each match: all of them once, in any order, then again. `sub_8231E928` (stage, round) asks for a round's song, and at
-  round 0 we move on before the song begins. What it asked for is at `0x8350EBD0`; the number there says which place it is.
+- **Two views.** Simple: left and right change the version of a place's song. Advanced (BACK, and it's remembered): next to the places the rows MUSIC and
+  ORDER, what will be heard and the next song, Y resets the place, and RT copies its songs and its order to the places that are ticked.
+- **ORDER, for each place.** SHUFFLE: every song once, in a mixed order, before any comes again, and never the same twice in a row. IN ORDER. RANDOM: any
+  song of the game, whatever is chosen for the place. REPEAT ONE: always the first. In the simple view LT changes it where a place has several songs.
+  IN ORDER and SHUFFLE begin anew with each start of the game. RANDOM leaves out the six short songs, which would only go round and round.
+- **The song picker** has favourites (LT) and "never play" (RT), which counts only in SHUFFLE and RANDOM, never for a song that's alone, and not when no
+  song would be left. BACK sorts by name, place or length. The lengths come from the first 60 bytes of each file (`XmaSeconds`: samples that are played by
+  samples a second), read once by a thread of its own when the menu is first opened. A song with a file missing has no length.
+- Orders, favourites, "never play", the view and the sorting are in `data/music-options.txt`, not in `music-choice.txt`: older versions would take such
+  words for stages, and lose them with the next change. So an older version still reads and writes the choice as before, and knows no orders: it shuffles.
+- A place's next song is picked one match ahead (`Turns`), so that the menu can say it, with random numbers of our own. `sub_8231E928` (stage, round) asks
+  for a round's song, and at round 0 we move on before the song begins. What it asked for is at `0x8350EBD0`; the number there says which place it is.
   It moves on once for each match: a match begins in `sub_82334538`, and the same beginning played again online doesn't count (`OncePerMatch`).
 - **Online play takes frames back** (`src/menu/music_rewind.*`, `music_rewind_hook.*`). The music's step `sub_822AA4B0` is in each frame, so a song began
   anew when its first frame was played again (`sub_821FBE58`). Now its calls to the sound player are only noted down in such frames, and after the last
@@ -59,7 +69,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be
 chosen, and the log says so. Checked with the game's own loader in an emulator: all 116 songs are where we expect them, and a changed one gives the
-right file names. **The menu of 31 December 2026 (any song in any place, playlists, left and right for versions) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
+right file names. **The menu of 31 December 2026 (any song in any place, playlists, orders, the two views, the song picker, copying) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
 
 ## Still to do
 

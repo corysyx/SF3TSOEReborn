@@ -95,7 +95,7 @@ add_host_test(crt_filter_test crt_filter_test.cpp ${REPO_SRC}/video/filter_row.c
 
 # Add-ons, and the game's screens without what a PC has no use for (Track A)
 add_host_test(dlc_files_test dlc_files_test.cpp ${REPO_SRC}/menu/dlc_files.cpp)
-add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp)
+add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(music_rewind_test music_rewind_test.cpp ${REPO_SRC}/menu/music_rewind.cpp)
 add_host_test(old_stages_test old_stages_test.cpp ${REPO_SRC}/menu/old_stages.cpp ${REPO_SRC}/menu/old_stages_list.cpp ${REPO_SRC}/menu/old_stages_moving.cpp
               ${REPO_SRC}/menu/old_stages_moving_ng.cpp ${REPO_SRC}/menu/old_stages_moving_2i.cpp ${REPO_SRC}/menu/old_stage_file.cpp ${REPO_SRC}/lobby/game_font.cpp)

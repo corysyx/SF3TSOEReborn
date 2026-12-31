@@ -104,6 +104,7 @@ set(SF3TSOEREBORN_SOURCES
     src/lobby/switch_menu.cpp
     src/lobby/switch_menu_draw.cpp
     src/menu/add_ons_hook.cpp
+    src/menu/controls_page_hook.cpp
     src/menu/button_icons.cpp
     src/menu/clean_pictures.cpp
     src/menu/dlc_files.cpp
@@ -128,6 +129,7 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/stage_plate_hook.cpp
     src/menu/music_choice.cpp
     src/menu/music_draw.cpp
+    src/menu/music_length.cpp
     src/menu/music_rewind.cpp
     src/menu/music_rewind_hook.cpp
     src/menu/music_screen.cpp

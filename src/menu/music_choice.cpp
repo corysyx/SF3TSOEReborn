@@ -14,6 +14,8 @@ namespace {
 
 constexpr int kSelect = 16, kSelectToo = 17, kMainMenu = 18;
 constexpr size_t kMostSongs = 200;  // in one playlist: more than the menu has
+constexpr const char *kShort = "Short", *kOptionsBegin = "music-options";
+constexpr const char *kOrders[] = {"shuffle", "in-order", "random", "repeat-one"}, *kSorts[] = {"name", "place", "length"};
 
 // In the order of the console game's page. The titles are those of the soundtrack of 1999, for 3rd Strike's three sets.
 struct Named {
@@ -48,10 +50,10 @@ struct Other {
 };
 constexpr Other kOthers[] = {
     {60, "BONUS GAME 1", ""},   {61, "BONUS GAME 2", ""},        {48, "ENDING 1", ""},
-    {49, "ENDING 2", ""},       {62, "STAFF ROLL", ""},          {63, "REMIX", "Never played by the game"},
-    {51, "OPENING", ""},        {56, "STAGE SELECT", "Short"},   {53, "NAME ENTRY", ""},
-    {54, "WINNER", "Short"},    {55, "JUDGEMENT", ""},           {59, "GILL", "Short"},
-    {57, "CONTINUE", "Short"},  {58, "GAME OVER", "Short"},      {50, "BEFORE A MATCH", "Short"},
+    {49, "ENDING 2", ""},       {62, "STAFF ROLL", ""},          {63, "REMIX", "Unused in the game"},
+    {51, "OPENING", ""},        {56, "STAGE SELECT", kShort},   {53, "NAME ENTRY", ""},
+    {54, "WINNER", kShort},    {55, "JUDGEMENT", ""},           {59, "GILL", kShort},
+    {57, "CONTINUE", kShort},  {58, "GAME OVER", kShort},      {50, "BEFORE A MATCH", kShort},
 };
 
 // Where a pack has a song for each of two fighters
@@ -86,20 +88,69 @@ std::string_view FightersOf(int set, const Named& named)
     return named.place == 0 ? "Alex" : named.place == 1 ? "Necro" : named.place == 4 && set == kNewGeneration ? "Ryu, Ken" : named.fighters;
 }
 
-// Nothing when it can't be one of ours: empty, or full of zeros after the power went. No choice at all is a line with nothing on it.
-std::optional<MusicChoice> Whole(const std::filesystem::path& file)
+// Nothing when it can't be one of ours: empty, or full of zeros after the power went
+std::optional<std::string> TextOf(const std::filesystem::path& file)
 {
     std::ifstream in(file, std::ios::binary);
     std::ostringstream all;
     all << in.rdbuf();  // a disk that can't be read leaves it empty, and doesn't throw
-    const std::string text = all.str();
+    std::string text = all.str();
     if (text.empty() || text.find('\0') != std::string::npos) return {};
-    const MusicChoice choice = MusicChoiceFrom(text);
-    if (choice == MusicChoice{} && text.find_first_not_of(" \t\r\n") != std::string::npos) return {};
+    return text;
+}
+
+// No choice at all is a line with nothing on it.
+std::optional<MusicChoice> Whole(const std::filesystem::path& file)
+{
+    const auto text = TextOf(file);
+    if (!text) return {};
+    const MusicChoice choice = MusicChoiceFrom(*text);
+    if (choice == MusicChoice{} && text->find_first_not_of(" \t\r\n") != std::string::npos) return {};
     return choice;
+}
+std::optional<MusicOptions> WholeOptions(const std::filesystem::path& file)
+{
+    const auto text = TextOf(file);
+    return text ? MusicOptionsFrom(*text) : std::nullopt;
 }
 
 std::filesystem::path With(std::filesystem::path file, const char* end) { return file += end; }
+
+// `good`: the one that's there can be read. A broken one never takes the place of a good backup.
+bool Write(const std::filesystem::path& file, const std::string& text, bool good)
+{
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    const auto fresh = With(file, ".new");
+    {
+        std::ofstream out(fresh, std::ios::binary);
+        out << text << '\n';
+        out.close();
+        if (!out) return false;
+    }
+    if (good) std::filesystem::copy_file(file, With(file, ".bak"), std::filesystem::copy_options::overwrite_existing, error);
+    std::filesystem::rename(fresh, file, error);
+    return !error;
+}
+
+bool IsPlaceKey(std::string_view key) { return !key.empty() && std::ranges::all_of(key, [](char c) { return c >= '0' && c <= '9'; }); }
+bool IsKey(std::string_view key)
+{
+    return !key.empty() && key.size() <= 40 && std::ranges::all_of(key, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}
+
+// "JAPAN SUZAKU" is "Japan Suzaku", and "BRAZIL (Oro)" "Brazil (Oro)".
+std::string Titled(std::string text)
+{
+    const auto letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '\''; };
+    char before = ' ';
+    for (char& c : text) {
+        const char was = c;
+        if (letter(before) && c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+        before = was;
+    }
+    return text;
+}
 
 std::string Text(const SongList& list, int place)
 {
@@ -156,7 +207,7 @@ MusicChoice MusicChoiceFrom(std::string_view text)
         const auto [last, bad] = std::from_chars(key.data(), key.data() + key.size(), place);
         const bool number = bad == std::errc() && last == key.data() + key.size();
         if (number ? place < 0 || place >= kMusicPlaces
-                   : key.size() > 40 || !std::ranges::all_of(key, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }))
+                   : !IsKey(key))
             continue;
         SongList list;
         std::istringstream songs(word.substr(equals + 1));
@@ -169,21 +220,51 @@ MusicChoice MusicChoiceFrom(std::string_view text)
     return choice;
 }
 
-bool SaveMusicChoice(const std::filesystem::path& file, const MusicChoice& choice)
+std::string ToText(const MusicOptions& options)
 {
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    const auto fresh = With(file, ".new");
-    {
-        std::ofstream out(fresh, std::ios::binary);
-        out << ToText(choice) << '\n';
-        out.close();
-        if (!out) return false;
+    std::string text = std::string(kOptionsBegin) + (options.advanced ? " view=advanced" : " view=simple") + " sort=" + kSorts[size_t(options.sort)];
+    for (const auto& [place, order] : options.orders) text += " order." + place + "=" + kOrders[size_t(order)];
+    if (!options.favourites.empty()) text += " favourites=" + Text(options.favourites, -1);
+    if (!options.never.empty()) text += " never=" + Text(options.never, -1);
+    return text;
+}
+
+std::optional<MusicOptions> MusicOptionsFrom(std::string_view text)
+{
+    std::istringstream words{std::string(text)};
+    std::string word;
+    if (!(words >> word) || word != kOptionsBegin) return {};
+    MusicOptions options;
+    const auto songs = [](const std::string& value, SongList& list) {
+        std::istringstream each(value);
+        for (std::string one; std::getline(each, one, ',');)
+            if (const auto ref = RefFrom(one, -1); ref && std::ranges::find(list, *ref) == list.end() && list.size() < kMostSongs) list.push_back(*ref);
+    };
+    while (words >> word) {
+        const size_t equals = word.find('=');
+        if (equals == std::string::npos) continue;
+        const std::string key = word.substr(0, equals), value = word.substr(equals + 1);
+        if (key == "view") options.advanced = value == "advanced";
+        if (key == "sort")
+            if (const auto sort = std::ranges::find(kSorts, value); sort != std::end(kSorts)) options.sort = Sort(sort - std::begin(kSorts));
+        if (key == "favourites") songs(value, options.favourites);
+        if (key == "never") songs(value, options.never);
+        if (key.starts_with("order.") && IsKey(key.substr(6)))
+            if (const auto order = std::ranges::find(kOrders, value); order != std::end(kOrders)) options.orders[key.substr(6)] = Order(order - std::begin(kOrders));
     }
-    // A broken one never takes the place of a good backup.
-    if (Whole(file)) std::filesystem::copy_file(file, With(file, ".bak"), std::filesystem::copy_options::overwrite_existing, error);
-    std::filesystem::rename(fresh, file, error);
-    return !error;
+    std::erase_if(options.never, [&](const SongRef& ref) { return std::ranges::find(options.favourites, ref) != options.favourites.end(); });
+    return options;
+}
+
+bool SaveMusicChoice(const std::filesystem::path& file, const MusicChoice& choice) { return Write(file, ToText(choice), Whole(file).has_value()); }
+bool SaveMusicOptions(const std::filesystem::path& file, const MusicOptions& options) { return Write(file, ToText(options), WholeOptions(file).has_value()); }
+
+std::optional<MusicOptions> ReadMusicOptions(const std::filesystem::path& file)
+{
+    // Who takes the file away wants to start afresh, as with the choice.
+    if (std::error_code error; !std::filesystem::exists(file, error)) return {};
+    auto options = WholeOptions(file);
+    return options ? options : WholeOptions(With(file, ".bak"));
 }
 
 SavedMusic ReadMusicChoice(const std::filesystem::path& file)
@@ -254,30 +335,111 @@ std::optional<SongRef> SongOfFighter(int set, std::string_view fighter, std::str
     return {};
 }
 
-size_t Turns::Now(const std::string& place, size_t songs) const
+SongList Library(const MusicPacksSongs& packs)
 {
-    const auto found = turns_.find(place);
-    return found != turns_.end() && found->second.now < songs ? found->second.now : 0;
+    SongList all;
+    for (int set = 1; set <= kOtherSongs; ++set)
+        for (const SongRow& row : SongRows(packs, set)) {
+            const bool both = !row.ref.part && std::ranges::any_of(kTwo, [&](const Two& two) { return two.set == set && two.place == row.ref.from; });
+            if (!both && !(set == kOtherSongs && row.about == kShort) && !SongsOf(packs, row.ref).empty()) all.push_back(row.ref);
+        }
+    return all;
 }
 
-void Turns::Next(const std::string& place, size_t songs, uint32_t random)
+Plan PlanOf(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options, const std::string& place, int like)
 {
-    Turn& turn = turns_[place];
-    const bool first = turn.songs == 0;
-    if (turn.songs != songs) turn.songs = songs, turn.left.clear();
-    if (songs < 2) {
-        turn.now = 0;
-        return;
+    Plan plan{place, {}, Order::kShuffle};
+    if (IsPlaceKey(place)) {
+        int number = -1;
+        std::from_chars(place.data(), place.data() + place.size(), number);
+        if (number >= 0 && number < kMusicPlaces) plan.songs = Playable(packs, choice.places[size_t(number)]);
+    } else if (const auto chosen = choice.old.find(place); chosen != choice.old.end()) {
+        plan.songs = Playable(packs, chosen->second);
     }
-    const bool again = turn.left.empty();
-    if (again)
-        for (size_t i = 0; i < songs; ++i) turn.left.push_back(i);
-    // The one that was heard last comes anywhere but first in the next round.
-    std::vector<size_t> may;
-    for (const size_t i : turn.left)
-        if (!again || first || i != turn.now) may.push_back(i);
-    turn.now = may[random % may.size()];
-    std::erase(turn.left, turn.now);
+    const auto order = options.orders.find(place);
+    if (order != options.orders.end()) plan.order = order->second;
+    if (plan.songs.empty() && like >= 0) {
+        Plan theirs = PlanOf(packs, library, choice, options, std::to_string(like));
+        if (order == options.orders.end()) return theirs;
+        plan.songs = Playable(packs, choice.places[size_t(like)]);
+    }
+    if (plan.order == Order::kInOrder || plan.order == Order::kRepeatOne) return plan;
+    if (plan.order == Order::kRandom) plan.songs = library;
+    // When none would be left, "never" doesn't count. One for both fighters of a stage counts for each of the two.
+    SongList may;
+    std::ranges::copy_if(plan.songs, std::back_inserter(may), [&](const SongRef& ref) {
+        return std::ranges::none_of(options.never, [&](const SongRef& no) { return no.set == ref.set && no.from == ref.from && (no.part == ref.part || !no.part); });
+    });
+    // A song that's alone was picked by hand.
+    if (!may.empty() && plan.songs.size() > 1) plan.songs = std::move(may);
+    return plan;
+}
+
+SongRef Turns::Pick(Turn& turn, const std::optional<SongRef>& after)
+{
+    const SongList& songs = turn.songs;
+    if (turn.order == Order::kRepeatOne || songs.size() < 2) return songs[0];
+    if (turn.order == Order::kInOrder) {
+        const auto was = after ? std::ranges::find(songs, *after) : songs.end();
+        return was == songs.end() || was + 1 == songs.end() ? songs[0] : was[1];
+    }
+    const bool shuffle = turn.order == Order::kShuffle;
+    if (shuffle && turn.left.empty()) turn.left = songs;
+    // The one that was heard last comes anywhere but first when all come again.
+    SongList may = shuffle ? turn.left : songs;
+    if (after && may.size() > 1) std::erase(may, *after);
+    const SongRef pick = may[std::uniform_int_distribution<size_t>(0, may.size() - 1)(numbers_)];
+    std::erase(turn.left, pick);
+    return pick;
+}
+
+bool Turns::Sync(const Plan& plan, bool plays)
+{
+    const auto [found, fresh] = turns_.try_emplace(plan.turns);
+    Turn& turn = found->second;
+    if (fresh) turn.heard = plays;
+    if (!fresh && turn.songs == plan.songs && turn.order == plan.order) return false;
+    const auto was = turn.now;
+    turn.songs = plan.songs;
+    turn.order = plan.order;
+    turn.left.clear();
+    if (turn.songs.empty()) {
+        turn.now.reset(), turn.next.reset();
+        return was.has_value();
+    }
+    // One that has just been heard, and still is one of them, isn't cut short in the menus and doesn't come again at once.
+    if (turn.heard && was && turn.order != Order::kRepeatOne && std::ranges::find(turn.songs, *was) != turn.songs.end()) {
+        turn.left = turn.songs;
+        std::erase(turn.left, *was);
+    } else {
+        turn.now = Pick(turn, turn.heard ? was : std::nullopt);
+        turn.heard = plays;
+    }
+    turn.next = Pick(turn, turn.now);
+    return turn.now != was;
+}
+
+bool Turns::Next(const std::string& place)
+{
+    const auto found = turns_.find(place);
+    if (found == turns_.end() || !found->second.now) return false;
+    Turn& turn = found->second;
+    if (!std::exchange(turn.heard, true)) return false;
+    const auto was = std::exchange(turn.now, turn.next);
+    turn.next = Pick(turn, turn.now);
+    return turn.now != was;
+}
+
+std::optional<SongRef> Turns::Now(const std::string& place) const
+{
+    const auto found = turns_.find(place);
+    return found == turns_.end() ? std::nullopt : found->second.now;
+}
+
+std::optional<SongRef> Turns::Upcoming(const std::string& place) const
+{
+    const auto found = turns_.find(place);
+    return found == turns_.end() ? std::nullopt : found->second.heard ? found->second.next : found->second.now;
 }
 
 std::vector<Song> WithSongs(std::vector<Song> game, int place, std::vector<Song> songs)
@@ -288,14 +450,25 @@ std::vector<Song> WithSongs(std::vector<Song> game, int place, std::vector<Song>
     return WithPack(std::move(game), songs);
 }
 
-std::vector<Song> ChosenSongs(std::vector<Song> game, const MusicPacksSongs& packs, const MusicChoice& choice, const Turns& turns)
+std::vector<Song> ChosenSongs(std::vector<Song> game, const MusicPacksSongs& packs, const MusicChoice& choice, const MusicOptions& options, const SongList& library,
+                              const Turns& turns)
 {
     for (int place = 0; place < kMusicPlaces; ++place) {
         if (place == kSelectToo) continue;  // it always has the first one's
-        const SongList list = Playable(packs, choice.places[size_t(place)]);
-        if (!list.empty()) game = WithSongs(std::move(game), place, SongsOf(packs, list[turns.Now(std::to_string(place), list.size())]));
+        const Plan plan = PlanOf(packs, library, choice, options, std::to_string(place));
+        if (!plan.songs.empty()) game = WithSongs(std::move(game), place, SongsOf(packs, turns.Now(plan.turns).value_or(plan.songs[0])));
     }
     return game;
+}
+
+void UseSet(const MusicPacksSongs& packs, int set, MusicChoice& choice, MusicOptions& options)
+{
+    // A place that the set has nothing for keeps what it has.
+    for (int place = 0; place < kMusicPlaces; ++place) {
+        if (set && !HasMusic(packs, set, place)) continue;
+        choice.places[size_t(place)] = set ? SongList{{uint8_t(set), uint8_t(OwnSongs(place)), 0}} : SongList{};
+        options.orders.erase(std::to_string(place));
+    }
 }
 
 int PlaceOfSong(const std::vector<Song>& game, uint32_t number)
@@ -357,10 +530,54 @@ std::string SongTitle(const MusicPacksSongs& packs, const SongRef& ref)
     return titled ? named->title : SongName(packs, ref);
 }
 
-MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const std::array<uint8_t, kMusicPlaces>& own, const std::vector<OldPlace>& old)
-    : packs_(packs), choice_(now), own_(own)
+const char* SetLabel(int set)
 {
-    for (int set = 1; set <= kOtherSongs; ++set) rows_[size_t(set)] = SongRows(packs_, set);
+    constexpr const char* kNames[] = {"Mixed", "New Generation", "2nd Impact", "Arcade", "Arranged", "Online Edition", "Other music"};
+    return kNames[set > 0 && set <= kOtherSongs ? set : 0];
+}
+
+std::string SongLabel(const MusicPacksSongs& packs, const SongRef& ref)
+{
+    // A title is written as it is: "Jazzy NYC '99".
+    std::string name = SongTitle(packs, ref);
+    if (name == SongName(packs, ref)) name = Titled(std::move(name));
+    return ref.set == kOtherSongs ? name : name + ", " + SetLabel(ref.set);
+}
+
+namespace {
+
+// All songs, as they're picked from
+std::vector<Picked> AllSongs(const MusicPacksSongs& packs)
+{
+    std::vector<Picked> all;
+    int game = 0;
+    for (const int set : {int(kArcade), int(kArranged), int(kOnlineEdition), int(kSecondImpact), int(kNewGeneration), kOtherSongs}) {
+        const bool third = set >= kArcade && set <= kOnlineEdition;
+        if (!third) ++game;
+        const auto rows = SongRows(packs, set);
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const SongRow& row = rows[i];
+            const std::string title = SongTitle(packs, row.ref);
+            Picked song{row.ref, third && title != SongName(packs, row.ref) ? title : Titled(row.name), row.about, "", "", 100 * game, {}};
+            const auto named = std::ranges::find(kNamed, int(row.ref.from), &Named::place);
+            if (set != kOtherSongs) song.place += int(named - std::begin(kNamed));
+            else song.place += int(i);
+            if (third) song.from = *named->title ? Titled(named->name) : "", song.who = named->fighters;
+            for (const char c : song.name) song.key += c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+            if (song.key.starts_with("the ")) song.key.erase(0, 4);
+            all.push_back(std::move(song));
+        }
+    }
+    return all;
+}
+
+}  // namespace
+
+MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const std::array<uint8_t, kMusicPlaces>& own, const std::vector<OldPlace>& old,
+                     const MusicOptions& options, const Turns* turns)
+    : packs_(packs), library_(Library(packs)), all_(AllSongs(packs)), choice_(now), options_(options), turns_(turns), own_(own)
+{
+    for (const Picked& song : all_) has_[song.ref.set] = true;
     groups_ = {{"STAGES", {{"EVERYTHING", "All of 3rd Strike at once", {}, {}, {}, -1, {}}}}, {"2ND IMPACT", {}}, {"NEW GENERATION", {}}, {"MENUS", {}}};
     for (int place = 0; place < kMusicPlaces; ++place) groups_[0].entries[0].places.push_back(place);
     for (const Named& named : kNamed) {
@@ -382,7 +599,8 @@ std::optional<SongRef> MusicMenu::Normal(const Entry& entry) const
 
 bool MusicMenu::Changed(const Entry& entry) const
 {
-    if (entry.Everything()) return choice_ != MusicChoice{};
+    if (entry.Everything()) return choice_ != MusicChoice{} || !options_.orders.empty();
+    if (options_.orders.contains(entry.Key())) return true;
     if (entry.places.empty()) return choice_.old.contains(entry.old);
     return std::ranges::any_of(entry.places, [&](int place) { return !choice_.places[size_t(place)].empty(); });
 }
@@ -429,11 +647,72 @@ bool MusicMenu::Own(const Entry& entry, const SongRef& ref) const
     return std::ranges::find(all, ref) != all.end();
 }
 
-int MusicMenu::First() const { return std::clamp(at_ - kRows / 2, 0, std::max(0, int(groups_[size_t(group_)].entries.size()) - kRows)); }
+int MusicMenu::First() const { return std::clamp(at_ - Seen() / 2, 0, std::max(0, int(groups_[size_t(group_)].entries.size()) - Seen())); }
+
+Order MusicMenu::OrderHere(const Entry& entry) const
+{
+    return entry.Everything() ? Order::kShuffle : PlanOf(packs_, library_, choice_, options_, entry.Key(), entry.like).order;
+}
+
+bool MusicMenu::CanOrder(const Entry& entry) const { return !entry.Everything() && (InUse(entry).size() > 1 || OrderHere(entry) == Order::kRandom); }
+
+std::optional<SongRef> MusicMenu::Upcoming(const Entry& entry) const
+{
+    if (!turns_ || entry.Everything()) return {};
+    const Plan plan = PlanOf(packs_, library_, choice_, options_, entry.Key(), entry.like);
+    const auto next = turns_->Upcoming(plan.turns);
+    return next && std::ranges::find(plan.songs, *next) != plan.songs.end() ? next : std::nullopt;
+}
+
+size_t MusicMenu::InRandom() const
+{
+    MusicOptions any = options_;
+    any.orders["any"] = Order::kRandom;
+    return PlanOf(packs_, library_, {}, any, "any").songs.size();
+}
+
+bool MusicMenu::Favourite(const SongRef& ref) const { return std::ranges::find(options_.favourites, ref) != options_.favourites.end(); }
+bool MusicMenu::Never(const SongRef& ref) const { return std::ranges::find(options_.never, ref) != options_.never.end(); }
+
+std::vector<const MusicMenu::Entry*> MusicMenu::Targets() const
+{
+    std::vector<const Entry*> targets;
+    for (const Entry& entry : groups_[size_t(copy_group_)].entries)
+        if (!entry.Everything() && &entry != &Here()) targets.push_back(&entry);
+    return targets;
+}
+
+std::vector<const MusicMenu::Entry*> MusicMenu::Replaced() const
+{
+    std::vector<const Entry*> replaced;
+    for (const Group& group : groups_)
+        for (const Entry& entry : group.entries)
+            if (Ticked(entry) && Changed(entry)) replaced.push_back(&entry);
+    return replaced;
+}
+
+void MusicMenu::SetLengths(const SongLengths& lengths)
+{
+    for (Picked& song : all_) {
+        song.seconds.clear();
+        for (const Song& one : EachOnce(SongsOf(packs_, song.ref))) {
+            const auto found = lengths.find(one.name);
+            if (found == lengths.end()) {
+                song.seconds.clear();
+                break;
+            }
+            song.seconds.push_back(found->second);
+        }
+        lengths_ |= !song.seconds.empty();
+    }
+    if (page_ == Page::kSongs) ShowSongs(row_ < int(rows_.size()) ? std::optional(rows_[size_t(row_)].ref) : std::nullopt);
+}
 
 int MusicMenu::SetInUse() const
 {
     // Everything is a set's when all that it has songs for is.
+    for (int place = 0; place < kMusicPlaces; ++place)
+        if (const auto order = options_.orders.find(std::to_string(place)); order != options_.orders.end() && order->second == Order::kRandom) return -1;
     const auto same = [&](int set, int place) {
         const SongList list = Playable(packs_, choice_.places[size_t(place)]);
         return list.empty() ? own_[size_t(place)] == set : list == SongList{{uint8_t(set), uint8_t(OwnSongs(place)), 0}};
@@ -448,11 +727,31 @@ int MusicMenu::SetInUse() const
 
 void MusicMenu::Put(const Entry& entry, SongList list)
 {
-    if (list == Untouched(entry)) list.clear();
+    if (const auto order = options_.orders.find(entry.Key()); list.size() < 2 && order != options_.orders.end() && order->second != Order::kRandom) options_.orders.erase(order);
+    if (!LikeAny(entry) && list == Untouched(entry)) list.clear();
     for (const int place : entry.places) choice_.places[size_t(place)] = list;
     if (!entry.places.empty()) return;
     if (list.empty()) choice_.old.erase(entry.old);
     else choice_.old[entry.old] = std::move(list);
+}
+
+// The place that it's like plays any song. Its normal one then has to be chosen, or it would play any as well.
+bool MusicMenu::LikeAny(const Entry& entry) const
+{
+    return entry.like >= 0 && PlanOf(packs_, library_, choice_, options_, std::to_string(entry.like)).order == Order::kRandom;
+}
+
+void MusicMenu::PutOrder(const Entry& entry, Order order)
+{
+    if (order != Order::kRandom && LikeAny(entry) && Chosen(entry).empty()) Put(entry, InUse(entry));
+    options_.orders.erase(entry.Key());
+    if (order == Order::kRandom || InUse(entry).size() > 1 ? OrderHere(entry) != order : OrderHere(entry) == Order::kRandom) options_.orders[entry.Key()] = order;
+}
+
+void MusicMenu::Reset(const Entry& entry)
+{
+    options_.orders.erase(entry.Key());
+    Put(entry, {});
 }
 
 MusicMenu::Wish MusicMenu::Quiet(Wish other) { return std::exchange(playing_, std::nullopt) ? Wish::kStop : other; }
@@ -471,15 +770,63 @@ void MusicMenu::ToGroup(int step)
     at_ = 0;
 }
 
-void MusicMenu::ToSet(int step)
+void MusicMenu::ShowSongs(const std::optional<SongRef>& at)
 {
-    // On to the same stage's song in the next group, so that one's own is always a press away
-    const auto was = row_ < int(Rows().size()) ? std::optional(Rows()[size_t(row_)].ref) : std::nullopt;
-    const int count = int(kSetOrder.size()), at = int(std::ranges::find(kSetOrder, set_) - kSetOrder.begin());
-    set_ = kSetOrder[size_t((at + step + count) % count)];
-    const auto& rows = Rows();
-    const auto same = std::ranges::find_if(rows, [&](const SongRow& row) { return was && row.ref.from == was->from; });
-    row_ = same == rows.end() ? 0 : int(same - rows.begin());
+    rows_.clear();
+    std::ranges::copy_if(all_, std::back_inserter(rows_), [&](const Picked& song) {
+        const int set = song.ref.set;
+        return tab_ == kAll || (tab_ == kFavourites && Favourite(song.ref)) || (tab_ == kThirdStrike && set >= kArcade && set <= kOnlineEdition) ||
+               (tab_ == kSecond && set == kSecondImpact) || (tab_ == kNew && set == kNewGeneration) || (tab_ == kOther && set == kOtherSongs);
+    });
+    std::ranges::stable_sort(rows_, [&](const Picked& a, const Picked& b) {
+        if (SortNow() == Sort::kName && a.key != b.key) return a.key < b.key;
+        const auto length = [](const Picked& song) { return song.seconds.empty() ? 1 << 20 : song.seconds[0]; };
+        if (SortNow() == Sort::kLength && length(a) != length(b)) return length(a) < length(b);
+        return a.place < b.place;
+    });
+    // On to the same song, or to the same stage's
+    row_ = 0;
+    if (!at) return;
+    auto same = std::ranges::find(rows_, *at, &Picked::ref);
+    if (same == rows_.end())
+        same = std::ranges::find_if(rows_, [&](const Picked& song) { return song.ref.from == at->from && (song.ref.set == kOtherSongs) == (at->set == kOtherSongs); });
+    if (same != rows_.end()) row_ = int(same - rows_.begin());
+}
+
+void MusicMenu::Jump(int step)
+{
+    const int count = int(rows_.size());
+    if (SortNow() == Sort::kLength) {
+        // Ten on, but never past the end without stopping there
+        const int to = row_ + 10 * step;
+        row_ = row_ == (step > 0 ? count - 1 : 0) ? (step > 0 ? 0 : count - 1) : std::clamp(to, 0, count - 1);
+        return;
+    }
+    const auto group = [&](int row) { return SortNow() == Sort::kName ? int(rows_[size_t(row)].key[0]) : rows_[size_t(row)].place; };
+    const auto start = [&](int row) {
+        while (row > 0 && group(row - 1) == group(row)) --row;
+        return row;
+    };
+    if (step > 0) {
+        const int was = group(row_);
+        while (row_ < count && group(row_) == was) ++row_;
+        if (row_ == count) row_ = 0;
+    } else {
+        const int first = start(row_);
+        row_ = first < row_ ? first : start((row_ + count - 1) % count);
+    }
+}
+
+MusicMenu::Wish MusicMenu::ToOrder(int step)
+{
+    const Entry& here = Here();
+    std::vector<Order> may{Order::kShuffle};
+    if (InUse(here).size() > 1) may = {Order::kShuffle, Order::kInOrder, Order::kRandom, Order::kRepeatOne};
+    else if (!library_.empty()) may.push_back(Order::kRandom);
+    if (may.size() < 2) return Wish::kNothing;
+    const int count = int(may.size()), at = int(std::ranges::find(may, OrderHere(here)) - may.begin()) % count;
+    PutOrder(here, may[size_t((at + step + count) % count)]);
+    return Wish::kSave;
 }
 
 MusicMenu::Wish MusicMenu::ToVersion(int step, bool asked)
@@ -492,6 +839,14 @@ MusicMenu::Wish MusicMenu::ToVersion(int step, bool asked)
     if (!asked && (has.size() > 1 || (has.size() == 1 && !Own(here, has[0])))) {
         replacing_ = has.size();
         return Wish::kNothing;
+    }
+    if (OrderHere(here) == Order::kRandom) {
+        // From any song it goes back to its own.
+        const SongRef own = used.size() == 1 && std::ranges::find(versions, used[0]) != versions.end() ? used[0] : Normal(here).value_or(versions[0]);
+        Put(here, {own});
+        PutOrder(here, Order::kShuffle);
+        playing_ = own;
+        return Wish::kUse;
     }
     const int count = int(versions.size());
     const auto index = [&](const SongRef& ref) { return int(std::ranges::find(versions, ref) - versions.begin()); };
@@ -510,9 +865,33 @@ MusicMenu::Wish MusicMenu::Press(uint32_t buttons, uint32_t held)
 {
     using P = colours::Presses;
     constexpr uint32_t kSides = P::kLeft | P::kRight;
-    if (page_ == Page::kPlaces) buttons &= ~(held & (P::kUp | P::kDown) ? kSides : held & kSides);
+    // Holding on only counts where left and right go through the list of songs.
+    if (held & (P::kUp | P::kDown)) buttons &= ~kSides;
+    else if (page_ != Page::kSongs) buttons &= ~(held & kSides);
     if (!buttons) return Wish::kNothing;
-    return page_ == Page::kPlaces ? PressPlaces(buttons) : page_ == Page::kSongs ? PressSongs(buttons) : PressSets(buttons);
+    switch (page_) {
+    case Page::kPlaces: return PressPlaces(buttons);
+    case Page::kSongs: return PressSongs(buttons);
+    case Page::kSets: return PressSets(buttons);
+    case Page::kCopy: return PressCopy(buttons);
+    }
+    return Wish::kNothing;
+}
+
+// The songs for the place that the cursor is on, or the sets for everything
+MusicMenu::Wish MusicMenu::Open()
+{
+    const auto used = InUse(Here());
+    if (Here().Everything()) {
+        set_ = std::max(SetInUse(), 1);
+        while (set_ < kSongSets && !HasSet(set_)) ++set_;
+        if (HasSet(set_)) page_ = Page::kSets;
+        return Quiet(Wish::kNothing);
+    }
+    tab_ = kAll;
+    ShowSongs(used.empty() ? std::nullopt : std::optional(used[0]));
+    page_ = Page::kSongs;
+    return Quiet(Wish::kNothing);
 }
 
 MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
@@ -522,29 +901,36 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
     const Entry& here = Here();
     const bool everything = here.Everything();
     const int count = int(groups_[size_t(group_)].entries.size());
-    if (buttons & P::kB) return Wish::kClose;
+    if (buttons & P::kB) {
+        if (!std::exchange(in_rows_, false)) return Wish::kClose;
+        return Wish::kNothing;
+    }
+    if (buttons & P::kBack) {
+        options_.advanced = !options_.advanced;
+        in_rows_ = false;
+        return Wish::kSave;
+    }
     if (buttons & (P::kA | P::kStart)) {
-        const auto used = InUse(here);
-        page_ = everything ? Page::kSets : Page::kSongs;
-        set_ = everything ? std::max(SetInUse(), 1) : used.empty() ? int(kArcade) : used[0].set;
-        while (everything && set_ < kSongSets && !HasSet(set_)) ++set_;
-        if (everything && !HasSet(set_)) page_ = Page::kPlaces;
-        row_ = 0;
-        for (size_t i = 0; !everything && !used.empty() && i < Rows().size(); ++i)
-            if (Rows()[i].ref == used[0]) row_ = int(i);
-        return Quiet(Wish::kNothing);
+        if (!Advanced() || everything || (in_rows_ && at_row_ == kMusicRow)) return Open();
+        if (in_rows_) return ToOrder(1);
+        in_rows_ = true;
+        at_row_ = kMusicRow;
+        return Wish::kNothing;
     }
     if (buttons & P::kX) {
+        if (playing_ || everything) return Quiet(Wish::kNothing);
         const auto used = InUse(here);
-        if (!everything && !used.empty()) return Listen(used[0]);
-        return Quiet(Wish::kNothing);
+        const auto next = Upcoming(here);
+        if (next && (Advanced() || OrderHere(here) == Order::kRandom)) return Listen(*next);
+        return used.empty() ? Wish::kNothing : Listen(used[0]);
     }
     if (buttons & P::kY) {
         if (!Changed(here)) return Wish::kNothing;
         if (!everything && (asked || Chosen(here).size() < 2)) {
-            Put(here, {});
+            Reset(here);
         } else if (asked) {
             choice_ = {};
+            options_.orders.clear();
         } else {
             asking_ = true;
             return Wish::kNothing;
@@ -552,12 +938,30 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
         playing_.reset();
         return Wish::kSave;
     }
+    if (buttons & P::kLT) return !Advanced() && CanOrder(here) ? ToOrder(1) : Wish::kNothing;
+    if (buttons & P::kRT) {
+        if (!Advanced() || everything || (InUse(here).empty() && OrderHere(here) != Order::kRandom)) return Wish::kNothing;
+        page_ = Page::kCopy;
+        copy_group_ = group_;
+        copy_at_ = 0;
+        ticked_.clear();
+        return Quiet(Wish::kNothing);
+    }
     if (buttons & (P::kLB | P::kRB)) {
         ToGroup(buttons & P::kRB ? 1 : -1);
+        in_rows_ = false;
     } else if (buttons & (P::kUp | P::kDown)) {
+        if (in_rows_) {
+            at_row_ = (at_row_ + 1) % kRowsHere;
+            return Wish::kNothing;
+        }
         at_ = (at_ + (buttons & P::kDown ? 1 : count - 1)) % count;
     } else if (buttons & (P::kLeft | P::kRight)) {
-        return ToVersion(buttons & P::kRight ? 1 : -1, replace);
+        const int step = buttons & P::kRight ? 1 : -1;
+        if (!Advanced()) return ToVersion(step, replace);
+        if (in_rows_ && at_row_ == kOrderRow) return ToOrder(step);
+        if (in_rows_ != (step > 0) && !everything) in_rows_ = step > 0, at_row_ = kMusicRow;
+        return Wish::kNothing;
     } else {
         return Wish::kNothing;
     }
@@ -567,34 +971,109 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
 MusicMenu::Wish MusicMenu::PressSongs(uint32_t buttons)
 {
     using P = colours::Presses;
-    const auto& rows = Rows();
-    const int count = int(rows.size());
+    const int count = int(rows_.size());
+    const bool asked = std::exchange(asking_, false);
+    const Entry& here = Here();
     if (buttons & P::kB) {
         page_ = Page::kPlaces;
         return Quiet(Wish::kNothing);
     }
-    if (buttons & (P::kLB | P::kRB | P::kLeft | P::kRight)) {
-        ToSet(buttons & (P::kRB | P::kRight) ? 1 : -1);
+    const auto at = count ? std::optional(rows_[size_t(row_)].ref) : std::nullopt;
+    if (buttons & (P::kLB | P::kRB)) {
+        tab_ = Tab((tab_ + (buttons & P::kRB ? 1 : kTabs - 1)) % kTabs);
+        ShowSongs(at);
         return Wish::kNothing;
     }
-    if (!count) return Wish::kNothing;
-    const SongRef ref = rows[size_t(row_)].ref;
+    if (buttons & P::kBack) {
+        options_.sort = Sort((int(SortNow()) + 1) % (lengths_ ? 3 : 2));
+        ShowSongs(at);
+        return Wish::kSave;
+    }
+    if (!at) return Wish::kNothing;
+    const SongRef ref = *at;
     if (buttons & (P::kA | P::kStart)) {
-        Put(Here(), {ref});
+        if (Chosen(here).size() > 1 && !asked) {
+            asking_ = true;
+            return Wish::kNothing;
+        }
+        Put(here, {ref});
+        PutOrder(here, Order::kShuffle);
         playing_ = ref;
         return Wish::kUse;
     }
     if (buttons & P::kY) {
-        SongList list = InUse(Here());
+        SongList list = InUse(here);
         if (!std::erase(list, ref)) list.push_back(ref);
         // Songs of a pack that isn't there now stay in it for when it is.
-        for (const SongRef& saved : Chosen(Here()))
+        for (const SongRef& saved : Chosen(here))
             if (SongsOf(packs_, saved).empty()) list.push_back(saved);
-        Put(Here(), std::move(list));
+        // Who picks songs wants to hear those, and not any.
+        const Order order = OrderHere(here);
+        Put(here, std::move(list));
+        PutOrder(here, order == Order::kRandom ? Order::kShuffle : order);
         return Wish::kSave;
     }
     if (buttons & P::kX) return Listen(ref);
+    if (buttons & (P::kLT | P::kRT)) {
+        SongList& marked = buttons & P::kLT ? options_.favourites : options_.never;
+        SongList& other = buttons & P::kLT ? options_.never : options_.favourites;
+        std::erase(other, ref);
+        if (!std::erase(marked, ref)) marked.push_back(ref);
+        const int row = row_;
+        ShowSongs(ref);
+        if (tab_ == kFavourites) row_ = std::clamp(row, 0, std::max(0, int(rows_.size()) - 1));
+        return Wish::kSave;
+    }
     if (buttons & (P::kUp | P::kDown)) row_ = (row_ + (buttons & P::kDown ? 1 : count - 1)) % count;
+    else if (buttons & (P::kLeft | P::kRight)) Jump(buttons & P::kRight ? 1 : -1);
+    return Wish::kNothing;
+}
+
+MusicMenu::Wish MusicMenu::PressCopy(uint32_t buttons)
+{
+    using P = colours::Presses;
+    const bool asked = std::exchange(asking_, false);
+    if (buttons & P::kB) {
+        if (!asked) page_ = Page::kPlaces;
+        return Wish::kNothing;
+    }
+    if (buttons & P::kRT) {
+        if (ticked_.empty()) return Wish::kNothing;
+        if (!asked) {
+            asking_ = true;
+            return Wish::kNothing;
+        }
+        const SongList list = Chosen(Here()).empty() ? InUse(Here()) : Chosen(Here());
+        const Order order = OrderHere(Here());
+        for (const Group& group : groups_)
+            for (const Entry& entry : group.entries) {
+                if (!Ticked(entry)) continue;
+                if (!OnlyOrder()) Put(entry, list);
+                PutOrder(entry, order);
+            }
+        page_ = Page::kPlaces;
+        return Wish::kSave;
+    }
+    if (buttons & (P::kLB | P::kRB)) {
+        const int count = int(groups_.size());
+        copy_group_ = (copy_group_ + (buttons & P::kRB ? 1 : count - 1)) % count;
+        copy_at_ = 0;
+        return Wish::kNothing;
+    }
+    const auto targets = Targets();
+    const int count = int(targets.size());
+    if (!count) return Wish::kNothing;
+    if (buttons & P::kA) {
+        const std::string key = targets[size_t(copy_at_)]->Key();
+        if (!ticked_.erase(key)) ticked_.insert(key);
+    } else if (buttons & P::kX) {
+        const bool all = std::ranges::all_of(targets, [&](const Entry* entry) { return Ticked(*entry); });
+        for (const Entry* entry : targets)
+            if (all) ticked_.erase(entry->Key());
+            else ticked_.insert(entry->Key());
+    } else if (buttons & (P::kUp | P::kDown)) {
+        copy_at_ = (copy_at_ + (buttons & P::kDown ? 1 : count - 1)) % count;
+    }
     return Wish::kNothing;
 }
 
@@ -623,9 +1102,7 @@ MusicMenu::Wish MusicMenu::PressSets(uint32_t buttons)
             asking_ = true;
             return Wish::kNothing;
         }
-        // A place that this set has nothing for keeps what it has.
-        for (int place = 0; place < kMusicPlaces; ++place)
-            if (HasMusic(packs_, set_, place)) choice_.places[size_t(place)] = {{uint8_t(set_), uint8_t(OwnSongs(place)), 0}};
+        UseSet(packs_, set_, choice_, options_);
         playing_ = heard();
         return Wish::kUse;
     }

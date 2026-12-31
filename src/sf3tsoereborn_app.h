@@ -39,6 +39,7 @@
 #include "online/live_intercept.h"
 #include "online/play_online.h"
 #include "menu/button_icons.h"
+#include "menu/controls_page_hook.h"
 #include "menu/dlc_install.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
@@ -139,6 +140,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
 
     // Before the row below, which changes the options screen too when the filters can work
     sf3tsoereborn::video::Prepare(user_settings_path());
+    sf3tsoereborn::menu::SaveControlsPageIn(user_settings_path());
 
     // The Colour Edit row on the main menu. The game hasn't opened any of its files yet.
     // With it the songs of the music packs. Which of them play is for the player to say (music_screen.h).

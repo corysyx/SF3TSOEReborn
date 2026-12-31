@@ -20,6 +20,12 @@ Nothing of that changes a fight. The next one does, and needs the same version o
 
 To the game, letting go of a button is as good as pressing it when the motion of a special move is done. Each player can turn that off for his own fighter (`src/moves/button_release.*`).
 
+It's in two places, and they're the same setting:
+
+- **The game's own CONTROLS page**, below 3-KICK: **BUTTON RELEASE**, ON or OFF. The page is under HELP & OPTIONS, in the pause menus and at the fighter select, and is always for the controller that opened it.
+  Left, right or A change it. As with the buttons above it, it counts with SAVE; CANCEL forgets it, and DEFAULT puts it to ON.
+- Esc, Controls, "Button release input". There it counts at once. A CONTROLS page that's open meanwhile shows it when it's opened again.
+
 - `sub_8233DF58` works out a player's buttons for a frame, at `0x83437420` + `0x406` for each player: `+2` held, `+4` held before, `+6` pressed, `+8` let go, `+0x0A` pressed or let go.
   Two punches at once are also `0x80` there, two kicks `0x800`, in the frame that they go down or up in and the one after it. EX moves ask for those.
 - Every command of a fighter says which of these its button is looked for in: the low byte of its eighth number. In both lists, over all 20 fighters, it's 5 (`+0x0A`) for special moves, EX moves and Super
@@ -47,3 +53,18 @@ same. The 16 moves that go by a button while they run: the same, tapped, held an
 same, and with ON everything the same as without any of this. The game's own packer and unpacker for the net carry the bit. One thing is different: Lightning Legs by fast presses come at the next press, 2 or 3
 frames later, when it was letting go that would have brought them.
 A target combo's hit that comes by letting go was only read in the game's code: none came up in 338 tries. **Not yet in the real game**, nor online between two PCs.
+
+### The row on the CONTROLS page
+
+`flash/controlConfig.gfx` in `screens.zip`, changed in the copy that is made as the game starts, like the other menus (`WithReleaseRow` in `src/menu/tidy_screens.cpp`). A file that isn't as expected stays as it was, and the log says so.
+
+- The page is eight rows and SAVE, DEFAULT, CANCEL, for one controller. It asks with `GetConfigData` and gets `ReturnConfigData` (the eight buttons and `controller`); SAVE sends `SaveConfigData`, DEFAULT
+  `GetDefaultControllerData`, answered by `DefaultConfigData`. The game's side is `0x822646A0`, in all three menus that show the page.
+- Any button on one of its rows gives that button to the row, so there's no way back but CANCEL. On ours only left, right and A do something.
+- The rows are 36 dots apart in place of 38, so that the ninth fits above SAVE. Its ON and OFF are the page's own text for SAVE and the like. No picture is changed, so the sharp ones still fit. The words are
+  English in all six languages.
+- `src/menu/controls_page_hook.cpp`: `buttonRelease` (1 or 0) goes along with `ReturnConfigData` (`0x82264960`), and `ButtonReleaseOn` or `ButtonReleaseOff` comes just before `SaveConfigData`. It's saved for the
+  same controller as the buttons, the game's `+0x24`.
+
+Checked by running the page's own steps in a small Flash player of ours, with the game's fonts and pictures: 180 runs of random presses do the same as before, but for the extra row. The game's side is only read.
+**Not yet in the real game.**

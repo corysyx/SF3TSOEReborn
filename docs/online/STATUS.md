@@ -539,3 +539,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Songs that would be lost need the button twice. Agreed for later, one at a time: an Advanced view, playlists with names, fighters' songs, setups. The restart fix (`src/menu/music_rewind*`): while frames
   are played again the music's calls are only noted, and what's left to do is done once; before, a round's song began again. Only on this PC, `kOnlineVersion` isn't touched. How:
   [add-ons.md](../add-ons.md). Checked by somebody who hadn't made it, in the emulator. **Not yet heard in the real game**, nor over a real connection.
+- 2026-12-31 (Track A): **BUTTON RELEASE is a row on the game's own CONTROLS page** (Help & Options, pause menu, character select), as the user had asked; the tick in Esc stays, it's the same setting.
+  How: [controllers.md](../controllers.md). **Stage 2 of the music menu:** the order of a place's songs (shuffle, in order, random, repeat one; LT in the Simple view), the Advanced view, all songs in one
+  list with favourites and "never play", and copying to other places. How: [add-ons.md](../add-ons.md). `kOnlineVersion` isn't touched by either. Both checked by somebody who hadn't made them, with the menu's own
+  script, the emulator and the user's compiler. **Not yet in the real game.** Seen there since the last entry: the build with clang 23, the red moon, fireballs of the shadows, the first music menu.

@@ -13,6 +13,7 @@
 #include <rex/runtime.h>
 #include <rex/system/interfaces/graphics.h>
 
+#include "menu/controls_page_hook.h"
 #include "menu/hd_pictures.h"
 #include "online/live_intercept.h"
 #include "video/final_picture_shader.h"
@@ -236,6 +237,7 @@ REX_HOOK_RAW(sub_824D4000)
         Write(base, ctx.r6.u32 + 8, uint32_t(number >> 32));
         Write(base, ctx.r6.u32 + 12, uint32_t(number));
     }
+    sf3tsoereborn::menu::AddToControlsPage(ctx, base);
     __imp__sub_824D4000(ctx, base);
 }
 

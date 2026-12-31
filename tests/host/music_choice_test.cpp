@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 
 #include "colours/colour_editor.h"
@@ -78,29 +79,92 @@ int main(int count, char** words)
     // One whose pack is gone: the others of the list, or else the normal song
     CHECK(ChosenSongs(game, {{1, packs.at(1)}}, MusicChoiceFrom("0=2 9=2,1")) == ChosenSongs(game, {{1, packs.at(1)}}, MusicChoiceFrom("9=1")));
 
-    // A playlist: each once before any comes again, never twice in a row, and a round in between changes nothing
-    Turns turns;
-    CHECK(turns.Now("0", 3) == 0);
-    size_t was = 9;
     uint32_t random = 7;
-    for (int again = 0; again < 200; ++again) {
-        std::set<size_t> heard;
-        for (int i = 0; i < 5; ++i) {
-            turns.Next("0", 5, random = random * 48271u % 2147483647u);
-            const size_t now = turns.Now("0", 5);
-            CHECK(now < 5 && now != was && turns.Now("0", 5) == now);
-            heard.insert(was = now);
-        }
-        CHECK(heard.size() == 5);
-    }
-    CHECK(turns.Now("1", 5) == 0);
-    turns.Next("0", 2, 1);
-    CHECK(turns.Now("0", 2) < 2 && turns.Now("0", 1) == 0);
     const MusicChoice list = MusicChoiceFrom("0=1,2");
-    turns = {};
-    std::set<std::string> played;
-    for (uint32_t i = 0; i < 2; ++i) turns.Next("0", 2, i), played.insert(ChosenSongs(game, packs, list, turns)[0].name);
-    CHECK(played == std::set<std::string>({"ONE0_A", "TWO0_A"}));
+    const auto shuffled = [](const std::string& place, SongList songs, Order order) { return Plan{place, std::move(songs), order}; };
+    const SongList five{{1, 0, 0}, {1, 9, 0}, {2, 0, 0}, {2, 2, 0}, {2, 9, 0}};
+    {
+        // SHUFFLE: each once before any comes again, never twice in a row, also where one round ends and the next begins, and each as often as the others there
+        Turns turns(11);
+        CHECK(!turns.Now("0") && !turns.Upcoming("0") && !turns.Next("0"));
+        CHECK(turns.Sync(shuffled("0", five, Order::kShuffle)) && !turns.Sync(shuffled("0", five, Order::kShuffle)));
+        CHECK(turns.Upcoming("0") == turns.Now("0") && !turns.Next("0") && turns.Upcoming("0") != turns.Now("0"));  // the first match has what was said
+        std::map<int, int> begins;
+        std::optional<SongRef> was;
+        for (int again = 0; again < 20000; ++again) {
+            std::set<std::pair<int, int>> heard;
+            for (int i = 0; i < 5; ++i) {
+                const auto now = *turns.Now("0"), next = *turns.Upcoming("0");
+                CHECK(now != was);
+                if (i == 0) ++begins[now.set * 100 + now.from];
+                heard.insert({now.set, now.from});
+                was = now;
+                CHECK(turns.Next("0") && turns.Now("0") == next);
+            }
+            CHECK(heard.size() == 5);
+        }
+        CHECK(begins.size() == 5);
+        for (const auto& [song, times] : begins) CHECK(times > 3700 && times < 4300);
+        // RANDOM: all about as often, never the same one twice in a row
+        turns.Sync(shuffled("0", five, Order::kRandom));
+        std::map<int, int> heard;
+        for (int i = 0; i < 50000; ++i) {
+            const auto before_it = *turns.Now("0");
+            CHECK(turns.Next("0") && turns.Now("0") != before_it);
+            ++heard[turns.Now("0")->set * 100 + turns.Now("0")->from];
+        }
+        for (const auto& [song, times] : heard) CHECK(times > 9600 && times < 10400);
+        // IN ORDER begins with the first, REPEAT ONE stays with it
+        turns.Sync(shuffled("3", five, Order::kInOrder));
+        for (int i = 0; i < 12; ++i) {
+            turns.Next("3");
+            CHECK(turns.Now("3") == five[size_t(i % 5)] && turns.Upcoming("3") == five[size_t((i + 1) % 5)]);
+        }
+        turns.Sync(shuffled("3", five, Order::kRepeatOne));
+        for (int i = 0; i < 3; ++i) CHECK(turns.Now("3") == five[0] && !turns.Next("3"));
+        // The menu's song plays already: one more in its list doesn't stop it, without it another begins, and the next match has the next one
+        turns.Sync(shuffled("18", {five[1]}, Order::kShuffle), true);
+        CHECK(!turns.Sync(shuffled("18", five, Order::kShuffle), true) && turns.Now("18") == five[1] && turns.Upcoming("18") != five[1]);
+        CHECK(turns.Next("18") && turns.Sync(shuffled("18", {five[1]}, Order::kShuffle), true) && turns.Now("18") == five[1] && !turns.Next("18"));
+        CHECK(turns.Sync(shuffled("18", {}, Order::kShuffle), true) && !turns.Now("18") && !turns.Next("18"));
+        // What plays in a match is what's said there, and a song that isn't in the list any more is never said
+        turns.Sync(shuffled("0", {five[0], five[2]}, Order::kShuffle));
+        std::set<std::string> played;
+        for (uint32_t i = 0; i < 2; ++i) played.insert(ChosenSongs(game, packs, list, {}, {}, turns)[0].name), turns.Next("0"), turns.Next("0"), turns.Next("0");
+        CHECK(played == std::set<std::string>({"ONE0_A", "TWO0_A"}));
+    }
+
+    // What a place plays from
+    {
+        const SongList library = Library(all);
+        CHECK(std::ranges::find(library, SongRef(2, 9, 1)) != library.end() && std::ranges::find(library, SongRef(2, 9, 2)) != library.end());  // each of the two once, not both as well
+        CHECK(std::ranges::find(library, SongRef(2, 9, 0)) == library.end() && std::ranges::find(library, SongRef(2, 2, 0)) != library.end());
+        CHECK(std::ranges::find(library, SongRef(kOtherSongs, 58, 0)) == library.end());  // short
+        const auto plan = [&](const char* choice, const char* options, const char* place, int like = -1) {
+            return PlanOf(all, library, MusicChoiceFrom(choice), *MusicOptionsFrom(std::string("music-options ") + options), place, like);
+        };
+        CHECK(plan("0=1,2", "", "0").songs.size() == 2 && plan("", "", "0").songs.empty() && plan("0=1,2", "", "nowhere").songs.empty());
+        CHECK(plan("", "order.0=random", "0").songs == library && plan("0=1,2", "order.0=random never=1:0", "0").songs.size() == library.size() - 1);
+        CHECK(plan("", "order.0=random never=2:9", "0").songs.size() == library.size() - 2);  // both that share the stage
+        // Never play: only in SHUFFLE and RANDOM, not for one song, and not when none would be left
+        CHECK(plan("0=1,2", "never=1:0", "0").songs == SongList({{2, 0, 0}}) && plan("0=1,2", "never=1:0 order.0=in-order", "0").songs.size() == 2);
+        CHECK(plan("0=1", "never=1:0", "0").songs.size() == 1 && plan("0=1,2", "never=1:0,2:0", "0").songs.size() == 2);
+        CHECK(ChosenSongs(game, packs, MusicChoiceFrom("0=1"), *MusicOptionsFrom("music-options never=1:0"))[0].name == "ONE0_A");
+        std::string none_left = "never=";
+        for (const SongRef& ref : library) none_left += std::to_string(ref.set) + ":" + std::to_string(ref.from) + ":" + std::to_string(ref.part) + ",";
+        CHECK(plan("", (none_left + " order.0=random").c_str(), "0").songs == library);
+        // The red moon has Akuma's songs and his turns, until it has something of its own
+        CHECK(plan("7=1:0,2:0", "order.7=in-order", "3s-red-moon", 7).turns == "7" && plan("7=1:0,2:0", "order.7=in-order", "3s-red-moon", 7).order == Order::kInOrder);
+        CHECK(plan("7=1:0,2:0", "order.3s-red-moon=repeat-one", "3s-red-moon", 7).turns == "3s-red-moon" && plan("7=1:0,2:0", "order.3s-red-moon=repeat-one", "3s-red-moon", 7).songs.size() == 2);
+        CHECK(plan("7=1:0 3s-red-moon=2:0", "", "3s-red-moon", 7).songs == SongList({{2, 0, 0}}));
+        // One set for all takes the orders of its places too
+        MusicChoice choice = MusicChoiceFrom("0=1,2 ng-hot-spring=1:0");
+        MusicOptions options = *MusicOptionsFrom("music-options order.0=random order.3=random order.ng-hot-spring=random never=1:0");
+        UseSet(all, 1, choice, options);
+        CHECK(choice.places[0] == SongList({{1, 0, 0}}) && options.orders.size() == 2 && options.orders.contains("3"));
+        UseSet(all, 0, choice, options);
+        CHECK(ToText(choice) == "ng-hot-spring=1:0" && options.orders.size() == 1 && options.never.size() == 1);
+    }
 
     // The menu
     using I = MusicMenu;
@@ -120,26 +184,28 @@ int main(int count, char** words)
     CHECK(menu.Here().name == "Q" && menu.InUse(menu.Here()) == SongList({{kArranged, 13, 0}}) && !menu.Changed(menu.Here()));
     CHECK(press(menu, {P::kLeft, P::kRight}) == Wish::kNothing && menu.Here().name == "Q" && menu.Choice() == none);  // no other set here has it
     // Another stage's song: listen, use it, add one, take it out, back to normal
-    CHECK(press(menu, {P::kA}) == Wish::kNothing && menu.Shown() == I::Page::kSongs && menu.Set() == kArranged && menu.Rows()[size_t(menu.Row())].ref.from == 13);
-    CHECK(press(menu, {P::kUp, P::kX}) == Wish::kPlay && menu.Playing() == SongRef(kArranged, 12, 0) && press(menu, {P::kX}) == Wish::kStop && !menu.Playing());
+    const auto to = [&](I& on, const SongRef& ref) {
+        for (size_t i = 0; i <= on.Rows().size(); ++i, on.Press(P::kDown))
+            if (on.Rows()[size_t(on.RowAt())].ref == ref) return true;
+        return false;
+    };
+    CHECK(press(menu, {P::kA}) == Wish::kNothing && menu.Shown() == I::Page::kSongs && menu.AtTab() == I::kAll && menu.Rows()[size_t(menu.RowAt())].ref == SongRef(kArranged, 13, 0));
+    CHECK(to(menu, {kArranged, 12, 0}) && press(menu, {P::kX}) == Wish::kPlay && menu.Playing() == SongRef(kArranged, 12, 0) && press(menu, {P::kX}) == Wish::kStop && !menu.Playing());
     CHECK(press(menu, {P::kA}) == Wish::kUse && ToText(menu.Choice()) == "13=4:12" && menu.Playing() == SongRef(kArranged, 12, 0));
-    press(menu, {P::kRB, P::kRB});
-    CHECK(menu.Set() == kSecondImpact && menu.Row() == 0 && press(menu, {P::kDown, P::kDown, P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=4:12,2:0:2");
-    CHECK(press(menu, {P::kLeft, P::kLeft}) == Wish::kNothing && menu.Set() == kArranged && menu.Rows()[size_t(menu.Row())].ref.from == 0);  // the same stage's
-    CHECK(press(menu, {P::kLB}) == Wish::kNothing && menu.Set() == kArcade && menu.Rows().empty() && press(menu, {P::kA}) == Wish::kNothing && press(menu, {P::kDown}) == Wish::kNothing);
+    CHECK(to(menu, {2, 0, 2}) && press(menu, {P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=4:12,2:0:2");
+    // Several songs aren't lost by one press, and any other button is a no
+    CHECK(press(menu, {P::kA}) == Wish::kNothing && menu.Asking() && press(menu, {P::kDown}) == Wish::kNothing && !menu.Asking() && press(menu, {P::kA}) == Wish::kNothing && ToText(menu.Choice()) == "13=4:12,2:0:2");
     CHECK(press(menu, {P::kB}) == Wish::kStop && menu.Shown() == I::Page::kPlaces && menu.InUse(menu.Here()).size() == 2);
-    CHECK(press(menu, {P::kA}) == Wish::kNothing && menu.Rows()[size_t(menu.Row())].ref.from == 12);  // starts at the first of them
-    CHECK(press(menu, {P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=2:0:2" && press(menu, {P::kDown, P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=2:0:2,4");
-    CHECK(press(menu, {P::kA}) == Wish::kUse && menu.Choice() == none);  // the normal one alone is no choice
-    press(menu, {P::kUp, P::kY});
+    CHECK(press(menu, {P::kA}) == Wish::kNothing && menu.Rows()[size_t(menu.RowAt())].ref.from == 12);  // starts at the first of them
+    CHECK(press(menu, {P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=2:0:2" && to(menu, {kArranged, 13, 0}) && press(menu, {P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=2:0:2,4");
+    CHECK(press(menu, {P::kA, P::kA}) == Wish::kUse && menu.Choice() == none);  // the normal one alone is no choice
+    CHECK(to(menu, {kArranged, 12, 0}) && press(menu, {P::kY}) == Wish::kSave);
     CHECK(ToText(menu.Choice()) == "13=4,4:12" && press(menu, {P::kB, P::kY, P::kY}) == Wish::kSave && menu.Choice() == none && press(menu, {P::kY}) == Wish::kNothing);
     // The old stages, one with its own song and one without
-    press(menu, {P::kRB, P::kA, P::kY});
-    CHECK(menu.Here().old == "san-francisco" && menu.Choice() == none && menu.Set() == kArcade && menu.Rows().empty());
-    press(menu, {P::kRB, P::kY});
-    CHECK(ToText(menu.Choice()) == "san-francisco=4:0" && press(menu, {P::kY}) == Wish::kSave && menu.Choice() == none);
+    CHECK(press(menu, {P::kRB, P::kA}) == Wish::kNothing && menu.Here().old == "san-francisco" && menu.RowAt() == 0 && to(menu, {kArranged, 0, 0}));
+    CHECK(press(menu, {P::kY}) == Wish::kSave && ToText(menu.Choice()) == "san-francisco=4:0" && press(menu, {P::kY}) == Wish::kSave && menu.Choice() == none);
     press(menu, {P::kB, P::kRB, P::kA});
-    CHECK(menu.Set() == kNewGeneration && press(menu, {P::kDown, P::kY}) == Wish::kSave && menu.Choice().old.at("ng-hot-spring").size() == 2);
+    CHECK(to(menu, {1, 9, 1}) && press(menu, {P::kY}) == Wish::kSave && menu.Choice().old.at("ng-hot-spring").size() == 2);
     // Everything, and all back
     press(menu, {P::kB, P::kLB, P::kLB, P::kA});
     CHECK(menu.Shown() == I::Page::kSets && menu.Set() == kArranged && press(menu, {P::kUp}) == Wish::kNothing && menu.Set() == kSecondImpact);
@@ -155,10 +221,8 @@ int main(int count, char** words)
     I follows(all, MusicChoiceFrom("7=2:9"), own, {{"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7}});
     press(follows, {P::kUp});
     CHECK(follows.InUse(follows.Here()) == SongList({{2, 9, 0}}) && !follows.Changed(follows.Here()));
-    press(follows, {P::kA, P::kLB, P::kLB, P::kLB});  // to 3rd Strike's own songs
-    while (follows.Set() != kArranged) press(follows, {P::kRB});
-    while (follows.Rows()[size_t(follows.Row())].ref.from != 7) press(follows, {P::kDown});
-    CHECK(press(follows, {P::kA}) == Wish::kUse && ToText(follows.Choice()) == "7=2:9 3s-red-moon=4:7");  // Akuma's normal one, while his stage has another
+    press(follows, {P::kA});
+    CHECK(to(follows, {kArranged, 7, 0}) && press(follows, {P::kA}) == Wish::kUse && ToText(follows.Choice()) == "7=2:9 3s-red-moon=4:7");  // Akuma's normal one, while his stage has another
     CHECK(press(follows, {P::kB, P::kY}) == Wish::kSave && ToText(follows.Choice()) == "7=2:9");
 
     // Left and right: the versions of a place's own song, heard and saved at once, and round again
@@ -208,35 +272,157 @@ int main(int count, char** words)
     const auto gone = MusicChoiceFrom("7=4,5 3s-red-moon=2:9,1:0");
     CHECK(Playable({{kArranged, all[kArranged]}, {kOnlineEdition, all[kOnlineEdition]}}, gone.old.at("3s-red-moon")).empty() && Playable(all, gone.places[7]).size() == 2);
 
+    // The order in the simple view: only with several songs
+    I turned(all, MusicChoiceFrom("0=1,2:9 1=2:9"), own, old);
+    CHECK(press(turned, {P::kDown, P::kLT}) == Wish::kSave && turned.OrderHere(turned.Here()) == Order::kInOrder && ToText(turned.Options()) == "music-options view=simple sort=name order.0=in-order");
+    CHECK(press(turned, {P::kLT}) == Wish::kSave && turned.OrderHere(turned.Here()) == Order::kRandom && turned.CanOrder(turned.Here()) && ToText(turned.Choice()) == "0=1,2:9 1=2:9");
+    CHECK(press(turned, {P::kLT, P::kLT}) == Wish::kSave && turned.Options() == MusicOptions{} && press(turned, {P::kDown, P::kLT}) == Wish::kNothing && turned.Options() == MusicOptions{});
+    CHECK(press(turned, {P::kRT}) == Wish::kNothing && turned.Shown() == I::Page::kPlaces);  // copying is for the advanced view
+    // RANDOM: one's own version ends it, and so does picking a song
+    press(turned, {P::kUp, P::kLT, P::kLT});
+    CHECK(press(turned, {P::kRight}) == Wish::kNothing && turned.Replacing() == 2 && press(turned, {P::kRight}) == Wish::kUse && turned.Options() == MusicOptions{} && ToText(turned.Choice()) == "1=2:9");
+
+    // The advanced view
+    const auto here_is = [](const I& on, const char* name) { return on.Here().name == name; };
+    I more_of(all, MusicChoiceFrom("0=1,2:9"), own, {old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}});
+    CHECK(press(more_of, {P::kDown, P::kBack}) == Wish::kSave && more_of.Advanced() && press(more_of, {P::kLT}) == Wish::kNothing && here_is(more_of, "AMERICA") && !more_of.InRows());
+    CHECK(press(more_of, {P::kA}) == Wish::kNothing && more_of.InRows() && more_of.AtRow() == I::kMusicRow && press(more_of, {P::kDown, P::kLeft}) == Wish::kSave && more_of.OrderHere(more_of.Here()) == Order::kRepeatOne);
+    CHECK(more_of.Press(P::kLeft, P::kLeft) == Wish::kNothing && press(more_of, {P::kA}) == Wish::kSave && more_of.Options().orders.empty());  // held on it does nothing
+    CHECK(press(more_of, {P::kUp, P::kA}) == Wish::kNothing && more_of.Shown() == I::Page::kSongs && press(more_of, {P::kB}) == Wish::kNothing && more_of.InRows());
+    CHECK(press(more_of, {P::kB}) == Wish::kNothing && !more_of.InRows() && press(more_of, {P::kDown, P::kRight, P::kDown, P::kRight}) == Wish::kSave && more_of.OrderHere(more_of.Here()) == Order::kRandom);
+    CHECK(more_of.Changed(more_of.Here()) && press(more_of, {P::kY}) == Wish::kSave && !more_of.Changed(more_of.Here()) && more_of.Options().orders.empty());
+    // Akuma's plays any song: the red moon can still have its normal one
+    press(more_of, {P::kB});
+    while (!here_is(more_of, "JAPAN HOUSYU")) press(more_of, {P::kDown});
+    press(more_of, {P::kRight, P::kDown, P::kRight, P::kB});
+    while (!here_is(more_of, "RED MOON")) press(more_of, {P::kDown});
+    CHECK(more_of.OrderHere(more_of.Here()) == Order::kRandom && !more_of.Changed(more_of.Here()) && press(more_of, {P::kRight, P::kDown, P::kRight}) == Wish::kSave);
+    CHECK(more_of.OrderHere(more_of.Here()) == Order::kShuffle && ToText(more_of.Choice()) == "0=1,2:9 3s-red-moon=4:7" && press(more_of, {P::kY}) == Wish::kSave && !more_of.Changed(more_of.Here()));
+
+    // Copying: ticks, what goes, then the question
+    I copy(all, MusicChoiceFrom("0=1,2:9,2 1=2:9 9=1,2,4:3"), own, {old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}}, *MusicOptionsFrom("music-options view=advanced order.0=in-order order.9=random"));
+    const std::string all_before = ToText(copy.Choice());
+    CHECK(press(copy, {P::kRT}) == Wish::kNothing && copy.Shown() == I::Page::kPlaces && press(copy, {P::kDown, P::kRT}) == Wish::kNothing && copy.Shown() == I::Page::kCopy);
+    CHECK(copy.Targets().size() == 16 && copy.Targets()[0]->name == "RUSSIA" && press(copy, {P::kRT}) == Wish::kNothing && !copy.Asking());  // no ticks yet
+    press(copy, {P::kA, P::kDown, P::kA});
+    CHECK(copy.Ticks() == 2 && copy.Replaced().size() == 1 && copy.Replaced()[0]->name == "RUSSIA" && press(copy, {P::kRT}) == Wish::kNothing && copy.Asking() && ToText(copy.Choice()) == all_before);
+    CHECK(press(copy, {P::kB}) == Wish::kNothing && !copy.Asking() && copy.Shown() == I::Page::kCopy && press(copy, {P::kX}) == Wish::kNothing && copy.Ticks() == 16 && press(copy, {P::kX}) == Wish::kNothing && copy.Ticks() == 0);
+    press(copy, {P::kLB, P::kA, P::kRB, P::kUp, P::kA, P::kRB, P::kA});  // the character select, the red moon, San Francisco
+    CHECK(copy.Ticks() == 3 && press(copy, {P::kRT, P::kRT}) == Wish::kSave && copy.Shown() == I::Page::kPlaces && here_is(copy, "AMERICA"));
+    CHECK(ToText(copy.Choice()) == "0=1,2:9,2 1=2:9 9=1,2,4:3 16=1:0,2:9,2:0 17=1:0,2:9,2:0 3s-red-moon=1:0,2:9,2:0 san-francisco=1:0,2:9,2:0" || (std::printf("%s\n", ToText(copy.Choice()).c_str()), false));
+    CHECK(copy.Options().orders.size() == 5 && copy.Options().orders.at("16") == Order::kInOrder && copy.Options().orders.at("3s-red-moon") == Order::kInOrder && copy.Options().orders.at("san-francisco") == Order::kInOrder);
+
+    // The songs to pick from: tabs, sorting, letters, favourites and never play
+    {
+        I pick(all, {}, own, old);
+        press(pick, {P::kDown, P::kA});
+        CHECK(pick.Rows().size() > 25 && std::ranges::is_sorted(pick.Rows(), {}, &Picked::key) && pick.SortNow() == Sort::kName && !pick.Lengths());
+        CHECK(pick.Rows()[0].name == "America" && pick.Rows()[0].from == "Both, one each round" && std::ranges::count(pick.Rows(), "Jazzy NYC '99", &Picked::name) == 2);
+        const auto letter = [&] { return pick.Rows()[size_t(pick.RowAt())].key[0]; };
+        std::string letters;
+        while (pick.RowAt()) press(pick, {P::kUp});
+        do letters += letter(), press(pick, {P::kRight});
+        while (pick.RowAt());
+        CHECK(std::set<char>(letters.begin(), letters.end()).size() == letters.size() && std::ranges::is_sorted(letters) && letters.size() > 8);
+        press(pick, {P::kLeft});
+        CHECK(letter() == letters.back() && pick.Press(P::kLeft, P::kLeft) == Wish::kNothing && letter() == letters[letters.size() - 2]);  // and it may be held
+        CHECK(press(pick, {P::kRB}) == Wish::kNothing && pick.AtTab() == I::kFavourites && pick.Rows().empty() && press(pick, {P::kA}) == Wish::kNothing && press(pick, {P::kRight, P::kLT, P::kDown}) == Wish::kNothing);
+        press(pick, {P::kRB});
+        CHECK(pick.AtTab() == I::kThirdStrike && std::ranges::all_of(pick.Rows(), [](const Picked& song) { return song.ref.set >= kArcade && song.ref.set <= kOnlineEdition; }));
+        CHECK(to(pick, {kArranged, 7, 0}) && press(pick, {P::kRT}) == Wish::kSave && pick.Never({kArranged, 7, 0}) && press(pick, {P::kLT}) == Wish::kSave && !pick.Never({kArranged, 7, 0}) && pick.Favourite({kArranged, 7, 0}));
+        CHECK(to(pick, {kArranged, 8, 0}) && press(pick, {P::kLT, P::kLB}) == Wish::kNothing && pick.Rows().size() == 2 && ToText(pick.Options()) == "music-options view=simple sort=name favourites=4:7,4:8");
+        CHECK(press(pick, {P::kLT}) == Wish::kSave && pick.Rows().size() == 1 && pick.RowAt() == 0 && pick.Choice() == none);
+        // By place, and by length once that's known
+        press(pick, {P::kLB});
+        CHECK(press(pick, {P::kBack}) == Wish::kSave && pick.SortNow() == Sort::kPlace && std::ranges::is_sorted(pick.Rows(), {}, &Picked::place) && press(pick, {P::kBack}) == Wish::kSave && pick.SortNow() == Sort::kName);
+        const auto was_on = pick.Rows()[size_t(pick.RowAt())].ref;
+        pick.SetLengths({{"G0", 100}, {"G1", 61}, {"TWO9_A", 30}});
+        CHECK(pick.Lengths() && pick.Rows()[size_t(pick.RowAt())].ref == was_on && press(pick, {P::kBack, P::kBack}) == Wish::kSave && pick.SortNow() == Sort::kLength);
+        CHECK(pick.Rows()[0].ref == SongRef(2, 9, 1) && pick.Rows()[1].seconds == std::vector<int>{61} && pick.Rows().back().seconds.empty());
+        CHECK(SongLabel(all, {kArranged, 0, 0}) == "Jazzy NYC '99, Arranged" && SongLabel(all, {2, 9, 2}) == "Brazil (Oro), 2nd Impact" && SongLabel(all, {kOtherSongs, 58, 0}) == "Game Over");
+    }
+
+    // How long a song is: samples to be played by samples a second
+    {
+        namespace fs = std::filesystem;
+        const auto head = [](uint32_t rate, uint32_t samples) {
+            std::vector<uint8_t> file(kXmaHead + 20);
+            const auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; ++i) file[at + size_t(i)] = uint8_t(value >> (8 * i)); };
+            std::ranges::copy(std::string_view("RIFF"), file.begin()), std::ranges::copy(std::string_view("WAVEfmt "), file.begin() + 8);
+            put(16, 0x34), put(20, 0x166 | 2 << 16), put(24, rate), put(56, samples);
+            return file;
+        };
+        CHECK(XmaSeconds(head(48000, 96000)) == 2.0 && !XmaSeconds(head(0, 96000)) && !XmaSeconds(std::vector<uint8_t>(200)) && !XmaSeconds({}));
+        const fs::path folder = fs::temp_directory_path() / "sf3-music-length-test", in = folder / "b" / "Sound" / "BGM";
+        fs::remove_all(folder);
+        fs::create_directories(in);
+        const auto write = [&](const std::string& name, uint32_t seconds) { const auto file = head(48000, seconds * 48000); std::ofstream(in / name, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), long(file.size())); };
+        for (int i = 0; i < 12; ++i) write(i < 10 ? "P_0" + std::to_string(i) + ".xma" : i == 10 ? "P_0A.xma" : "P_0B.xma", 10);
+        write("ONE.xma", 95), write("Q_00.xma", 10);
+        const std::map<int, std::vector<Song>> of{{1, {{"P", 1, 0, 0, 1, 11, 0}, {"ONE", 2, 1, 0, 0, 0, 1}, {"Q", 1, 2, 0, 1, 2, 2}, {"GONE", 0, 3, 0, 0, 0, 3}}}};
+        CHECK(LengthsOf(of, {folder / "a", folder / "b"}) == SongLengths({{"ONE", 95}, {"P", 120}}));  // not the one with a piece missing
+        fs::remove_all(folder);
+    }
+
     // Any buttons, on every page: nothing changes without being saved, a question changes nothing, and what's saved can be read again
     for (const auto& have : {all, packs, MusicPacksSongs{}}) {
-        I any_menu(have, MusicChoiceFrom(asks + " ng-hot-spring=2:0,1:9,5:3 16=2,1:0 17=2,1:0"), own, {old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}});
+        Turns turns(3);
+        const SongList library = Library(have);
+        const std::vector<OldPlace> stages{old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}};
+        I any_menu(have, MusicChoiceFrom(asks + " ng-hot-spring=2:0,1:9,5:3 16=2,1:0 17=2,1:0"), own, stages, {}, &turns);
         std::set<I::Page> pages;
-        size_t asked = 0, replaced = 0;
-        for (int i = 0; i < 60000; ++i) {
+        std::set<int> tabs, sorts, orders;
+        size_t asked = 0, replaced = 0, copied = 0, advanced = 0, said = 0;
+        for (int i = 0; i < 150000; ++i) {
             random = random * 48271u % 2147483647u;
             const uint32_t button = 1u << random / 7 % 14, held = random / 98 % 5 ? 0 : 1u << random / 490 % 4;
             const MusicChoice was_chosen = any_menu.Choice();
+            const MusicOptions was_set = any_menu.Options();
             const auto page = any_menu.Shown();
             const auto was_at = std::pair(any_menu.InGroup(), any_menu.At());
             const size_t question = any_menu.Replacing();
+            const bool was_asking = any_menu.Asking();
             const Wish wish = any_menu.Press(button, held);
-            CHECK(any_menu.Choice() == was_chosen || wish == Wish::kSave || wish == Wish::kUse);
-            CHECK(MusicChoiceFrom(ToText(any_menu.Choice())) == any_menu.Choice());
-            CHECK(any_menu.At() >= any_menu.First() && any_menu.At() < any_menu.First() + I::kRows && any_menu.First() >= 0);
+            if (random / 1000 % 500 == 0) any_menu.SetLengths(random / 500000 % 2 ? SongLengths{{"G0", 100}, {"ONE9_A", 60}} : SongLengths{});
+            const bool changed = any_menu.Choice() != was_chosen || any_menu.Options() != was_set;
+            CHECK(!changed || wish == Wish::kSave || wish == Wish::kUse);
+            CHECK(MusicChoiceFrom(ToText(any_menu.Choice())) == any_menu.Choice() && MusicOptionsFrom(ToText(any_menu.Options())) == any_menu.Options());
+            for (int place = 0; changed && place < kMusicPlaces; ++place) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), std::to_string(place)));
+            for (const OldPlace& stage : stages)
+                if (changed) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), stage.id, stage.like));
+            CHECK(any_menu.At() >= any_menu.First() && any_menu.At() < any_menu.First() + any_menu.Seen() && any_menu.First() >= 0);
             CHECK(!any_menu.Replacing() || (any_menu.Shown() == I::Page::kPlaces && any_menu.Choice() == was_chosen));
+            CHECK(!any_menu.Asking() || !changed);
+            // More than one song of the player's in a place only goes after a question. Of two one can be taken out, and the normal one alone is no choice.
+            if (page == I::Page::kPlaces || page == I::Page::kSongs)
+                for (size_t place = 0; place < was_chosen.places.size(); ++place)
+                    CHECK(was_chosen.places[place].size() < 3 || any_menu.Choice().places[place].size() + 1 >= was_chosen.places[place].size() || question || was_asking);
             CHECK((wish != Wish::kUse && wish != Wish::kPlay) || any_menu.Playing());
             CHECK(was_at == std::pair(any_menu.InGroup(), any_menu.At()) || !any_menu.Playing());
-            CHECK(any_menu.Shown() != I::Page::kSongs || any_menu.Rows().empty() || any_menu.Row() < int(any_menu.Rows().size()));
+            CHECK(any_menu.Shown() != I::Page::kSongs || (any_menu.RowAt() >= 0 && any_menu.RowAt() < std::max(1, int(any_menu.Rows().size()))));
+            CHECK(any_menu.Shown() != I::Page::kCopy || (any_menu.CopyAt() < std::max(1, int(any_menu.Targets().size())) && !any_menu.Here().Everything()));
+            CHECK(!any_menu.InRows() || (any_menu.Advanced() && !any_menu.Here().Everything()));
             if (page == I::Page::kPlaces && wish == Wish::kUse) {
                 const auto now_plays = any_menu.InUse(any_menu.Here());
-                CHECK(now_plays.size() == 1 && any_menu.Own(any_menu.Here(), now_plays[0]) && any_menu.Playing() == now_plays[0]);
+                CHECK(now_plays.size() == 1 && any_menu.Own(any_menu.Here(), now_plays[0]) && any_menu.Playing() == now_plays[0] && any_menu.OrderHere(any_menu.Here()) != Order::kRandom);
                 replaced += question != 0;
             }
+            if (page == I::Page::kSongs && wish == Wish::kUse) CHECK(any_menu.InUse(any_menu.Here()) == SongList{*any_menu.Playing()} && any_menu.OrderHere(any_menu.Here()) != Order::kRandom);
+            if (const auto next = any_menu.Upcoming(any_menu.Here()); next && i % 50 == 0) {
+                ++said;
+                const auto& entry = any_menu.Here();
+                const Plan plan = PlanOf(have, library, any_menu.Choice(), any_menu.Options(), entry.Key(), entry.like);
+                turns.Next(plan.turns);
+                CHECK(turns.Now(plan.turns) == next && std::ranges::find(plan.songs, *next) != plan.songs.end());
+            }
+            copied += page == I::Page::kCopy && wish == Wish::kSave;
+            advanced += any_menu.Advanced();
             asked += any_menu.Replacing() != 0;
             pages.insert(any_menu.Shown());
+            tabs.insert(any_menu.AtTab()), sorts.insert(int(any_menu.SortNow())), orders.insert(int(any_menu.OrderHere(any_menu.Here())));
         }
-        CHECK(have.empty() || (pages.size() == 3 && asked > 20 && replaced > 5));
+        CHECK(have.empty() || (pages.size() == 4 && tabs.size() == 6 && orders.size() == 4 && asked > 20 && replaced > 5 && copied > 20 && advanced > 20000 && said > 100));
+        CHECK(have.empty() || sorts.size() == 3);
     }
 
     // The file: whole or not at all, and the one from before if it can't be read
@@ -267,6 +453,24 @@ int main(int count, char** words)
         fs::remove_all(folder);
     }
 
+    // Favourites, orders and so on, in a file of their own
+    {
+        namespace fs = std::filesystem;
+        const std::string text = "music-options view=advanced sort=place order.0=random order.2i-pier=in-order favourites=3:7,2:0:1 never=6:63";
+        const auto options = MusicOptionsFrom(text);
+        CHECK(options && ToText(*options) == text && options->orders.at("0") == Order::kRandom && !MusicOptionsFrom("") && !MusicOptionsFrom("0=1") && MusicOptionsFrom("music-options") == MusicOptions{});
+        // What it doesn't know is left out: a newer version may have written it
+        CHECK(MusicOptionsFrom("music-options view=huge sort=9 order.0=backwards order.A=random order.=random themes=1 favourites=x,3:7,3:7,9:1,2:0:1 never=3:7,6:63 view=advanced sort=place order.0=random order.2i-pier=in-order\r\n") == options);
+        const fs::path folder = fs::temp_directory_path() / "sf3-music-options-test", file = folder / "data" / "music-options.txt";
+        fs::remove_all(folder);
+        CHECK(!ReadMusicOptions(file) && SaveMusicOptions(file, *options) && ReadMusicOptions(file) == options && SaveMusicOptions(file, {}) && ReadMusicOptions(file) == MusicOptions{});
+        std::ofstream(file, std::ios::binary) << std::string(30, '\0');
+        CHECK(ReadMusicOptions(file) == options && SaveMusicOptions(file, {}) && fs::exists(file.string() + ".bak"));
+        std::ofstream(file, std::ios::binary) << "";
+        CHECK(ReadMusicOptions(file) == options);  // the broken one didn't take the backup's place
+        fs::remove_all(folder);
+    }
+
     // Several songs aren't lost by one press: not by Y, and not by a set for everything
     MusicMenu careful(packs, MusicChoiceFrom("0=1,2:9 2=2"));
     press(careful, {P::kDown});
@@ -279,7 +483,8 @@ int main(int count, char** words)
     // Songs of a pack that's away stay in the list
     MusicMenu less({{1, Pack("ONE", {0, 9})}}, MusicChoiceFrom("0=1,2:9"));
     CHECK(less.Choice() == MusicChoiceFrom("0=1,2:9"));
-    press(less, {P::kDown, P::kA, P::kDown, P::kY});
+    press(less, {P::kDown, P::kA});
+    CHECK(to(less, {1, 9, 0}) && press(less, {P::kY}) == Wish::kSave);
     CHECK(ToText(less.Choice()) == "0=1,1:9,2:9" || (std::fprintf(stderr, "%s\n", ToText(less.Choice()).c_str()), false));
 
     // Without the game's songs there's nothing to pick

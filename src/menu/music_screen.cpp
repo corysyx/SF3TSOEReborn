@@ -7,7 +7,9 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
+#include <thread>
 
 #include <imgui.h>
 #include <rex/cvar.h>
@@ -39,13 +41,18 @@ constexpr int PlaceOfOld(std::string_view id) { return id == kRedMoon ? 7 : 14; 
 
 struct State {
     std::mutex mutex;
-    std::filesystem::path file;
+    std::filesystem::path file, options_file;
     std::vector<Song> game;
     MusicPacksSongs packs;
+    SongList library;                       // what RANDOM picks from
+    std::vector<std::filesystem::path> folders;  // that the songs' files are in
+    SongLengths lengths;
+    bool measuring = false;
     MusicChoice choice;
+    MusicOptions options;
     std::string old_stage;                  // the id of the old stage that the match is on; empty: it isn't on one
     std::string old_song;                   // and its fighter's song (old_stages_here.h)
-    Turns turns;                            // whose turn it is in each playlist
+    Turns turns{std::random_device{}()};    // whose turn it is in each place, with random numbers of its own
     bool changed = false;                   // the game's list has to be brought up to date
     std::optional<Song> preview;            // to be heard, or with `quiet` the menu's own song again
     bool quiet = false;
@@ -60,49 +67,85 @@ State& TheState()
     return *state;
 }
 
-void Use(State& state, const MusicChoice& choice)
+// The stage that an old one of ours shares its song with as long as nothing is chosen for it, or -1
+int LikeOf(std::string_view id) { return id == kRedMoon ? PlaceOfOld(id) : -1; }
+
+Plan PlanHere(const State& state, const std::string& place) { return PlanOf(state.packs, state.library, state.choice, state.options, place, LikeOf(place)); }
+
+// After any change. The menus' songs are heard already, those of the stages come with the next match.
+void SyncTurns(State& state)
 {
-    if (choice == state.choice) return;
-    state.choice = choice;
-    state.changed = true;
-    const bool saved = SaveMusicChoice(state.file, choice);
-    const std::string text = ToText(choice);
-    REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, saved ? "" : " (couldn't be saved)");
+    std::set<std::string> places;
+    for (int place = 0; place < kMusicPlaces; ++place)
+        if (place != 17) places.insert(std::to_string(place));
+    for (const auto& [id, songs] : state.choice.old) places.insert(id);
+    for (const auto& [id, order] : state.options.orders) places.insert(id);
+    for (const std::string& place : places) state.changed |= state.turns.Sync(PlanHere(state, place), place == "16" || place == "18");
 }
 
-MusicChoice ForAll(const State& state, int pack)
+void Use(State& state, const MusicChoice& choice, const MusicOptions& options)
 {
-    MusicChoice choice;
-    if (pack) choice = state.choice;  // a place that it has nothing for keeps its own
-    choice.old = state.choice.old;    // not of the game's own, so nothing here is about them
-    for (int place = 0; pack && place < kMusicPlaces; ++place)
-        if (HasMusic(state.packs, pack, place)) choice.places[size_t(place)] = {{uint8_t(pack), uint8_t(OwnSongs(place)), 0}};
-    return choice;
+    if (choice != state.choice) {
+        state.choice = choice;
+        state.changed = true;
+        const bool saved = SaveMusicChoice(state.file, choice);
+        const std::string text = ToText(choice);
+        REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, saved ? "" : " (couldn't be saved)");
+    }
+    if (options != state.options) {
+        state.changed |= options.orders != state.options.orders;
+        state.options = options;
+        if (!SaveMusicOptions(state.options_file, options)) REXLOG_WARN("[music] favourites and orders couldn't be saved");
+    }
+    SyncTurns(state);
 }
 
-uint32_t Random()
+void UseForAll(State& state, int pack)
 {
-    static std::minstd_rand numbers{std::random_device{}()};
-    return uint32_t(numbers());
+    MusicChoice choice = state.choice;
+    MusicOptions options = state.options;
+    UseSet(state.packs, pack, choice, options);
+    Use(state, choice, options);
 }
 
-// The next song of a playlist. `place` is a place's number or an old stage's id.
-void NextSong(State& state, const std::string& place, const SongList& list)
+bool AllHave(const State& state, int pack)
 {
-    if (const SongList there = Playable(state.packs, list); there.size() > 1) state.turns.Next(place, there.size(), Random()), state.changed = true;
+    MusicChoice choice = state.choice;
+    MusicOptions options = state.options;
+    UseSet(state.packs, pack, choice, options);
+    return choice == state.choice && options.orders == state.options.orders;
+}
+
+// Some hundreds of files are opened for it, so not on the game's own thread, and only once somebody looks.
+void Measure(State& state)
+{
+    if (std::exchange(state.measuring, true)) return;
+    try {
+        std::thread([packs = state.packs, folders = state.folders] {
+            SongLengths lengths;
+            try {
+                lengths = LengthsOf(packs, folders);
+            } catch (const std::exception&) {
+                return;  // the menu goes without
+            }
+            State& state = TheState();
+            const std::lock_guard lock(state.mutex);
+            state.lengths = std::move(lengths);
+            if (state.menu) state.menu->SetLengths(state.lengths);
+        }).detach();
+    } catch (const std::system_error&) {
+    }
 }
 
 // What the player chose. An old stage has its own choice, and without one its own fighter's song, from the music pack of that game. Without that
 // pack it has Urien's. The red moon has what Akuma's stage has, unless something is chosen for it.
 std::vector<Song> Songs(const State& state)
 {
-    auto songs = ChosenSongs(state.game, state.packs, state.choice, state.turns);
+    auto songs = ChosenSongs(state.game, state.packs, state.choice, state.options, state.library, state.turns);
     if (state.old_stage.empty()) return songs;
     const int place = PlaceOfOld(state.old_stage);
-    if (const auto chosen = state.choice.old.find(state.old_stage); chosen != state.choice.old.end()) {
-        const SongList there = Playable(state.packs, chosen->second);
-        if (!there.empty()) return WithSongs(std::move(songs), place, SongsOf(state.packs, there[state.turns.Now(state.old_stage, there.size())]));
-    }
+    if (const Plan plan = PlanHere(state, state.old_stage); !plan.songs.empty())
+        return WithSongs(std::move(songs), place, SongsOf(state.packs, state.turns.Now(plan.turns).value_or(plan.songs[0])));
     if (const auto own = FindSong(state.packs, state.old_song)) return WithSongs(std::move(songs), place, SongsOf(state.packs, *own));
     return songs;
 }
@@ -141,6 +184,7 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
     state.file = std::filesystem::absolute(data) / "music-choice.txt";
+    state.options_file = std::filesystem::absolute(data) / "music-options.txt";
     std::vector<std::filesystem::path> folders;
     try {
         state.game = GameSongs(game_files);
@@ -172,17 +216,20 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
         state.packs.clear();
         return {};
     }
+    state.library = Library(state.packs);
+    state.folders = folders;
+    state.folders.push_back(std::filesystem::absolute(game_files));
+    if (auto options = ReadMusicOptions(state.options_file)) state.options = std::move(*options);
     auto read = ReadMusicChoice(state.file);
     if (read.from != SavedMusic::kNone) {
         state.choice = std::move(read.choice);
         if (read.from == SavedMusic::kBackup) REXLOG_WARN("[music] the player's choice couldn't be read; the one from before counts");
         if (read.from == SavedMusic::kBroken) REXLOG_WARN("[music] the player's choice couldn't be read, and there's none from before");
     } else if (const std::string before = REXCVAR_GET(music_pack); before == "1" || before == "2") {
-        Use(state, ForAll(state, before == "1" ? 1 : 2));
+        UseForAll(state, before == "1" ? 1 : 2);
     }
     state.changed = true;
-    for (size_t place = 0; place < state.choice.places.size(); ++place) NextSong(state, std::to_string(place), state.choice.places[place]);
-    for (const auto& [id, list] : state.choice.old) NextSong(state, id, list);
+    SyncTurns(state);
     const std::string text = ToText(state.choice);
     REXLOG_INFO("[music] {} sets of songs can play; stage=pack: {}", state.packs.size(), text.empty() ? "the game's own songs" : text);
     return folders;
@@ -202,9 +249,9 @@ int MusicForAll()
 {
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    if (state.choice == ForAll(state, 0)) return 0;
+    if (AllHave(state, 0)) return 0;
     for (const auto& [pack, songs] : state.packs)
-        if (pack <= kSongSets && state.choice == ForAll(state, pack)) return pack;
+        if (pack <= kSongSets && AllHave(state, pack)) return pack;
     return -1;
 }
 
@@ -212,7 +259,7 @@ void UseMusicForAll(int pack)
 {
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    Use(state, ForAll(state, pack));
+    UseForAll(state, pack);
 }
 
 std::unique_ptr<rex::ui::ImGuiDialog> CreateMusicOverlay(rex::ui::ImGuiDrawer* drawer) { return std::make_unique<Overlay>(drawer); }
@@ -222,7 +269,11 @@ bool OnMusicMessage(std::string_view name)
     if (name != colours::kMusicPicked) return false;
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    if (!state.menu) state.menu.emplace(state.packs, state.choice, std::array<uint8_t, kMusicPlaces>{}, OldPlaces(state)), state.ask_own = true;
+    if (state.menu) return true;
+    state.menu.emplace(state.packs, state.choice, std::array<uint8_t, kMusicPlaces>{}, OldPlaces(state), state.options, &state.turns);
+    state.menu->SetLengths(state.lengths);
+    state.ask_own = true;
+    Measure(state);
     return true;
 }
 
@@ -244,11 +295,11 @@ bool TakeMusicPad(const lobby::Pad& pad)
     switch (menu.Press(pressed, held)) {
     case MusicMenu::Wish::kNothing: break;
     case MusicMenu::Wish::kSave:
-        Use(state, menu.Choice());
+        Use(state, menu.Choice(), menu.Options());
         if (!menu.Playing()) state.quiet = true;
         break;
     case MusicMenu::Wish::kUse:
-        Use(state, menu.Choice());
+        Use(state, menu.Choice(), menu.Options());
         play();
         break;
     case MusicMenu::Wish::kPlay: play(); break;
@@ -420,17 +471,16 @@ REX_HOOK_RAW(sub_8231E928)
     if (Word(base, kPlaying) && Word(base, kPlaying + 8) == number - 1) return;
     const int place = PlaceOfSong(state.game, number - 1);
     if (place < 0) return;
-    const auto old = state.choice.old.find(state.old_stage);
-    const bool on_old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage);
-    // When none of its songs is there now, Songs() plays the place's own, so those have to move on.
-    const bool its_own = on_old && old != state.choice.old.end() && !Playable(state.packs, old->second).empty();
-    if (its_own) NextSong(state, old->first, old->second);
-    else NextSong(state, std::to_string(place), state.choice.places[size_t(place)]);
-    for (const int menus : {16, 18}) NextSong(state, std::to_string(menus), state.choice.places[size_t(menus)]);  // heard after the match
+    // An old stage has its own songs, or when none is there now the place's, and then it's those that move on (as in Songs()).
+    const Plan old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage) ? PlanHere(state, state.old_stage) : Plan{};
+    // With its fighter's own song from a pack, neither.
+    const bool fighters = old.songs.empty() && !state.old_stage.empty() && place == PlaceOfOld(state.old_stage) && FindSong(state.packs, state.old_song);
+    if (!fighters) state.changed |= state.turns.Next(old.songs.empty() ? std::to_string(place) : old.turns);
+    for (const char* menus : {"16", "18"}) state.changed |= state.turns.Next(menus);  // heard after the match
     if (!std::exchange(state.changed, false)) return;
     auto songs = Songs(state);
     const auto first = std::ranges::find(songs, number - 1, &Song::id);
-    if (first != songs.end()) REXLOG_INFO("[music] a playlist moves on: {}", first->name);
+    if (first != songs.end()) REXLOG_INFO("[music] the next song: {}", first->name);
     Update(before, base, std::move(songs));
 }
 
