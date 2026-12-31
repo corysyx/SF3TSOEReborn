@@ -51,3 +51,10 @@ Number in the list, then the left and upper edge of the thing on the 1024 by 512
   1 (737, 272), 0 (489, 272). Less sure: 6, 1 and 0. Still to place: the bamboo's stem, the fish.
 - Hidden Shrine (`B07`): no list. Pages 0 and 2 have the waterfall six times, 272 by 256 each: that's its movement. The first one goes at (141, 176).
   Page 4 is the temple in the distance, at (578, 0), and page 6 the sky, 512 wide.
+
+### Where everything stands on all 15 stages of 2nd Impact
+
+[old-stages-places.json](old-stages-places.json): 225 things (people, objects, moving parts with their frames and times), how fast each picture moves, how far
+the camera goes, and where the colours are. Read out of the tables in the player's own disc and compared with the arcade game's: 129 lines are the same in
+both, and the pier's and São Paulo's come out exactly as measured before. Numbers only. Not there: Elena's stage in rounds 2 and 3 (its file isn't on
+the disc). Yun's thing 79 goes behind the near picture. Eight stages were drawn with it and looked at; none but the pier is in the game yet.

@@ -3,6 +3,8 @@
 
 #include "settings.h"
 
+#include "graphics_card.h"
+
 #include "lobby/lobby_overlay.h"
 #include "lobby/switch_menu_draw.h"
 #include "menu/button_icons.h"
@@ -634,6 +636,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       music_ = menu::MusicReady();
       pier_ = menu::HasPier(user_settings_path_.parent_path());
       pier_on_ = menu::PierOn(user_settings_path_.parent_path());
+      pier_whole_ = menu::PierIsWhole(user_settings_path_.parent_path());
     }
     ImGui::SeparatorText("DLC");
     if (dlc_.empty()) {
@@ -691,7 +694,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (done && work.problem.empty()) ImGui::TextUnformatted("Done. It shows after a restart.");
       if (ImGui::Button("Restart now##pier") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
     }
-    if (pier_) Note("Made before 31 December? Make it again: the front of the bicycle and the bench were missing.");
+    if (pier_ && !pier_whole_) ImGui::TextWrapped("There is a better pier now. Press Make it again to get it.");
     if (!pier_) Note("You need your own Street Fighter III: Double Impact disc for the Dreamcast as files. Unzip it first, then pick its folder. The pier has no moving parts yet.");
   }
 
@@ -1740,7 +1743,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   std::vector<std::string> dlc_;    // the installed ones
   int hd_asks_ = 0;           // 1: to make the HD pictures again, 2: to remove them
   bool hd_removed_ = false;   // since the menu opened
-  bool pier_ = false, pier_on_ = false, pier_changed_ = false;  // the San Francisco pier: made, in use, just switched
+  bool pier_ = false, pier_whole_ = false, pier_on_ = false, pier_changed_ = false;  // the San Francisco pier: made, in use, just switched
   std::vector<int> music_;          // the music packs that were there as the game started
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up
   bool busy_ = false;               // something is open on top, or being typed or dragged
@@ -1792,6 +1795,9 @@ void ApplySettingDefaults() {
   for (const auto& d : kGameDefaults) {
     rex::cvar::SetDefaultValue(d.cvar, d.value);
   }
+  const int room = PictureRoom(GraphicsMemory());
+  rex::cvar::SetDefaultValue("texture_cache_memory_limit_hard", std::to_string(room));
+  rex::cvar::SetDefaultValue("texture_cache_memory_limit_soft", std::to_string(std::min(room, 4096)));  // the most that it takes
 }
 
 void PrewarmSettingsDialogCaches() {

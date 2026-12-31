@@ -90,7 +90,7 @@ int main(int count, char** words)
         CHECK(dots && dots->size() == 16384 && std::ranges::all_of(*dots, [](uint8_t d) { return d < 64; }));
         at += (size + 3) / 4 * 4, ++tiles;
     }
-    CHECK(tiles == 57);  // as many as the stage has that it's in place of
+    CHECK(tiles == 62);  // the far picture whole, the near one as many as the stage has that it's in place of
     // The game's own way through the file (0x822E7BB4): only this ends it.
     CHECK(at + 4 == files->pictures.size() && std::equal(files->pictures.end() - 4, files->pictures.end(), "pEND"));
     {
@@ -99,11 +99,15 @@ int main(int count, char** words)
         std::filesystem::create_directories(file.parent_path());
         const auto write = [&](size_t size) { std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(files->pictures.data()), std::streamsize(size)); };
         write(files->pictures.size() - 4);
+        CHECK(PierIsWhole(folder));
+        MendPier(folder);
+        CHECK(std::filesystem::file_size(file) == files->pictures.size() && PierIsWhole(folder));
         MendPier(folder);
         CHECK(std::filesystem::file_size(file) == files->pictures.size());
-        MendPier(folder);
-        CHECK(std::filesystem::file_size(file) == files->pictures.size());
+        write(200);
+        CHECK(!PierIsWhole(folder));
         std::filesystem::remove_all(folder);
+        CHECK(!PierIsWhole(folder));
         MendPier(folder);
     }
     CHECK(!MakePier(std::span(disc).first(5000), game) && !MakePier({}, {}));

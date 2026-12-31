@@ -129,6 +129,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // this it re-ran on every single open). See PrewarmSettingsDialogCaches.
     sf3tsoereborn::PrewarmSettingsDialogCaches();
 
+    REXLOG_INFO("[pictures] room on the graphics card: {} MB", rex::cvar::GetFlagByName("texture_cache_memory_limit_hard"));
+
     // A second controller is Player 2's.
     sf3tsoereborn::menu::ConnectPads(static_cast<rex::input::InputSystem*>(runtime()->input_system()));
 
@@ -144,7 +146,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     auto folders = sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root());
     if (sf3tsoereborn::menu::PierOn(user_data_root())) {
       folders.push_back(std::filesystem::absolute(sf3tsoereborn::menu::PierFolder(user_data_root())));
-      REXLOG_INFO("[stages] the San Francisco pier is in place of stage 13");
+      REXLOG_INFO("[stages] the San Francisco pier is in place of stage 13{}",
+                  sf3tsoereborn::menu::PierIsWhole(user_data_root()) ? "" : ", an older one");
     }
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit",
                                          folders);

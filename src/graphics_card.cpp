@@ -5,7 +5,9 @@
 #ifdef _WIN32
 
 #include <windows.h>
+#include <dxgi.h>
 
+#include <algorithm>
 #include <vector>
 
 // NVIDIA and AMD drivers look for these in the .exe itself. The toolkit has them too, but in a .dll, where they do nothing.
@@ -56,12 +58,35 @@ void UseFastGraphicsCard() {
   }
 }
 
+uint64_t GraphicsMemory() {
+  // Loaded by hand, so that the game doesn't have to be built with it.
+  const HMODULE library = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!library) return 0;
+  using Create = HRESULT(WINAPI*)(REFIID, void**);
+  const auto create = reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(library, "CreateDXGIFactory1")));
+  IDXGIFactory1* factory = nullptr;
+  uint64_t most = 0;
+  if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
+    IDXGIAdapter1* card = nullptr;
+    for (UINT i = 0; factory->EnumAdapters1(i, &card) == S_OK; ++i) {
+      DXGI_ADAPTER_DESC1 about{};
+      if (SUCCEEDED(card->GetDesc1(&about)) && !(about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+        most = std::max<uint64_t>(most, about.DedicatedVideoMemory >> 20);
+      card->Release();
+    }
+    factory->Release();
+  }
+  FreeLibrary(library);
+  return most;
+}
+
 }  // namespace sf3tsoereborn
 
 #else
 
 namespace sf3tsoereborn {
 void UseFastGraphicsCard() {}
+uint64_t GraphicsMemory() { return 0; }
 }  // namespace sf3tsoereborn
 
 #endif

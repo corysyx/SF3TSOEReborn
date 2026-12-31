@@ -30,6 +30,8 @@ StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
 std::filesystem::path PierFolder(const std::filesystem::path& data);  // goes on top of the game's files
 // The first ones that were made (30 December) had no end mark, and the game crashed as the fight began. Puts it there.
 void MendPier(const std::filesystem::path& data);
+// Whether its far picture has all 32 tiles, as those made from 31 December on. old_stages_hook.cpp tells the game.
+bool PierIsWhole(const std::filesystem::path& data);
 bool HasPier(const std::filesystem::path& data);
 bool PierOn(const std::filesystem::path& data);  // it's there, and the player wants it
 void UsePier(const std::filesystem::path& data, bool on);  // from the next start of the game on

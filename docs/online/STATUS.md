@@ -475,3 +475,14 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   player's log has the violation as the fight began. New ones have it, and `MendPier` puts it at the end of one that's already there. Checked by running the
   game's own loader on the game's stage, the old file (stops in the same loop) and the new one (all 57 tiles right). Not yet seen in the real game.
   On the stage page of a versus match (after the handicap; left and right change it, it starts on RANDOM) the pier is MEXICO, ORMECA RUINS, URIEN STAGE.
+- 2026-12-31 (Track A): **three faults in the player's recording of the pier.**
+  (1) Fighters turned into red squares, or were gone, for single frames. Not the stage. Most likely the engine: with the HD menu pictures it goes over its limit of 768 MB and
+  drops old pictures (`CompletedSubmissionUpdated`), but `base_page_hash_cache_` keeps what was in their memory, with nobody watching that memory any more. What the
+  game puts there next is then shown as the old HD picture until it's written again. The engine is ready-made, so we raise the limit instead: half of the graphics card's
+  memory, 768 to 6144 MB (`PictureRoom` in `src/graphics_card.h`; the log has `[pictures] room`). Found by reading the engine, not reproduced. The real fix, for the
+  SDK: forget the page's entry in `Texture::~Texture`.
+  (2) A scrap of dots beside the boat: the jungle's one standing picture, in the pier's colours. Its drawing is left out (`src/menu/old_stages_hook.cpp`), the object stays.
+  In the emulator all 420 places that the game keeps for a match online were the same with and without, in 120 frames.
+  (3) A black strip in the water at the right end when the camera rises: the far picture has all 32 tiles now, and the hook tells the game (`0x8210226C`). The game's
+  own loader takes all 62 tiles. Piers made before have 57 and still work as they were; "Make it again..." in Extras gives the new one.
+  Also: where everything stands on all 15 stages of 2nd Impact, in [old-stages.md](../old-stages.md). `kOnlineVersion` stays 27. None of it seen in the real game yet.

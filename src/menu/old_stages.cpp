@@ -256,7 +256,10 @@ bool Paint(Picture& picture, std::span<const uint8_t> b, const Pieces& pieces, s
 
 constexpr char kEnd[] = {'p', 'E', 'N', 'D'};
 constexpr int kRows = 64, kColours = 64;
-constexpr uint32_t kFarTiles = 0xFFFFFF38, kNearTiles = 0x3FFFFFFF;  // which of the 32 tiles that stage has, from the game's own table
+// Which of the 32 tiles each picture has. The near one's is the game's own for that stage. The far one is whole here, unlike the jungle's
+// (0xFFFFFF38): old_stages_hook.cpp tells the game.
+constexpr uint32_t kFarTiles = 0xFFFFFFFF, kNearTiles = 0x3FFFFFFF;
+constexpr size_t kTiles = 62;
 
 struct Colour {
     float r = 0, g = 0, b = 0;
@@ -610,10 +613,6 @@ std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::
             behind[at(x, y)] = behind[at(nearest, y)];
         }
     }
-    // The far picture has no tiles for most of its lowest quarter, so what shows through there becomes a part of the pier's.
-    for (int y = 3 * kTile; y < kPage; ++y)
-        for (int x = 0; x < kWide; ++x)
-            if (Dot& dot = front[at(x, y)]; !There(dot)) dot = behind[at(x, y)];
 
     std::vector<Counts> counts(2 * 64 * 32);
     const Picture* const both[] = {&behind, &front};
@@ -709,6 +708,18 @@ void MendPier(const fs::path& data)
         if (!in.read(last.data(), last.size()) || std::ranges::equal(last, kEnd)) return;
     }
     std::ofstream(file, std::ios::binary | std::ios::app).write(kEnd, sizeof(kEnd));
+}
+
+bool PierIsWhole(const fs::path& data)
+{
+    std::ifstream in(PierFolder(data) / "Stage" / "stage13.ppg", std::ios::binary);
+    size_t tiles = 0;
+    for (std::array<uint8_t, 8> head; in.read(reinterpret_cast<char*>(head.data()), head.size()); ++tiles) {
+        if (std::memcmp(head.data(), "pTEX", 4)) break;
+        const uint32_t size = uint32_t(head[4]) << 24 | uint32_t(head[5]) << 16 | uint32_t(head[6]) << 8 | head[7];
+        in.seekg((size + 3) / 4 * 4 - std::streamoff(head.size()), std::ios::cur);
+    }
+    return tiles == kTiles;
 }
 
 bool HasPier(const fs::path& data)
