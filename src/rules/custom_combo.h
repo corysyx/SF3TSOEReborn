@@ -1,6 +1,7 @@
 // "Custom Combo": both mediums spend a stored Super Art, and while the Super Arts Gauge runs empty that fighter's moves cancel into
 // each other, like V-ism in Street Fighter Alpha 3. The cancelling is the game's own: every fighter carries a copy of the dip switches at +0x398
 // that chains and cancels are decided by, so those switches go on for one fighter and off again after. The shadows that hit are the game's too.
+// They only do again what the fighter's body does, so the fireballs that they throw as well are ours (ShadowThrows).
 //
 // It can be started out of a normal or special move that has hit or was blocked, so that all of it is one combo, and a Super Art can end it.
 //
@@ -21,8 +22,9 @@ int ComboFrames(uint8_t value);
 bool InAir(const uint8_t* base, uint32_t fighter);
 int ComboLeft(const uint8_t* base, uint32_t fighter);
 void ResetCombo(uint8_t* base, uint32_t fighter);
-// Before each frame of the fighter.
-void StepCombo(uint8_t* base, uint32_t fighter, int frames);
+// Before each frame of the fighter. Tells how a combo ended in this one.
+enum class End { kNot, kTime, kHit, kOver };
+End StepCombo(uint8_t* base, uint32_t fighter, int frames);
 // Before that. True: a combo starts out of the attack that the fighter was in. He's about to stand now; the caller has the game do the first
 // frame of it, and stop the fight.
 bool CancelCombo(uint8_t* base, uint32_t fighter, int frames);
@@ -31,6 +33,36 @@ void Touched(uint8_t* base, uint32_t attack);
 // The game asks whether a fireball of this command is still out, as another one can't be thrown then. In a combo one that has hit and only
 // fades away doesn't count.
 bool StillOut(const uint8_t* base, uint32_t fighter, uint32_t command);
+
+// The game made a fireball of this record (its number in the table at 0x820CCCF0) for `thrower`. In a combo his two shadows throw one too, as
+// each of them gets to where he is now.
+void Threw(uint8_t* base, uint32_t thrower, uint32_t record);
+void ThrewAnother(uint8_t* base, uint32_t thrower);  // the second one of the same throw, as weak as the first
+// After the game has noted where both fighters are in this frame (0x822C0E38), for each `shadow`, 0 or 1. The record to throw, plus one; 0: none.
+uint32_t ShadowThrows(const uint8_t* base, uint32_t fighter, int shadow);
+// Around the game's own function that makes a fireball, called for the fighter: it starts from where he is, so for as long he's at his
+// shadow's place. The things that he has out are as before after it, so that he can throw his own next one just the same.
+class ShadowThrow {
+public:
+    ShadowThrow(uint8_t* base, uint32_t fighter, int shadow);
+    ~ShadowThrow();
+    void Made();
+    ShadowThrow(const ShadowThrow&) = delete;
+    ShadowThrow& operator=(const ShadowThrow&) = delete;
+
+private:
+    uint8_t* base_;
+    uint32_t fighter_, thrown_;
+    uint8_t own_place_[8], own_side_, own_things_[16], own_thrown_[4];
+};
+// An object has taken in a hit of its animation. That of a shadow's fireball gets as weak as the other hits of shadows.
+void WeakenHit(uint8_t* base, uint32_t object);
+// A Super Art stops the other fighter for so many frames, and with him the things that he has out (0x822CC430). His shadows' fireballs too.
+void StopShots(uint8_t* base, uint32_t fighter, uint32_t frames);
+// Fireballs in the combo that runs or was the last one: his own, and those of his shadows.
+struct Shots { int own, shadows; };
+Shots ShotsOf(const uint8_t* base, uint32_t fighter);
+
 // The game asks whether both mediums make an overhead now, or, in the air, what a jumping fighter does. kStarted: a combo starts, and the caller has the game stop the fight for it.
 // kSwallowed: one just did, by the same press. Neither makes an overhead.
 enum class Press { kNothing, kSwallowed, kStarted };
@@ -42,7 +74,8 @@ class SuperInCombo {
 public:
     SuperInCombo(uint8_t* base, uint32_t fighter);
     ~SuperInCombo();
-    void CameOut();
+    // True: a combo ended by it.
+    bool CameOut();
     SuperInCombo(const SuperInCombo&) = delete;
     SuperInCombo& operator=(const SuperInCombo&) = delete;
 

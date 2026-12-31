@@ -1,5 +1,6 @@
 #include "rules/custom_combo.h"
 
+#include <algorithm>
 #include <cstring>
 #include <iterator>
 
@@ -11,7 +12,8 @@ constexpr uint32_t kPlayer = 0x08, kOther = 0x0C, kMode = 0x24, kState = 0x26, k
                    kGauge = 0x3CC, kFrozen = 0x3F8, kTrail = 0x400, kTrailStyle = 0x402, kInSuper = 0x44D;
 // Of a fighter too: of the bytes from 0x468 to 0x473, which the game never uses.
 // kTouch: what his attack has got to somebody with. kAsked: for how long both mediums still count, pressed during an attack.
-constexpr uint32_t kLeft = 0x468, kOwnTimed = 0x46A, kTouch = 0x46B, kAsked = 0x46C;
+// kOwnShots, kShadowShots: only for the log.
+constexpr uint32_t kLeft = 0x468, kOwnTimed = 0x46A, kTouch = 0x46B, kAsked = 0x46C, kOwnShots = 0x46D, kShadowShots = 0x46E;
 constexpr uint8_t kByHimself = 1, kByShot = 2;                         // kTouch
 constexpr uint8_t kAskedAtOnce = 0xFF;                                 // kAsked: in the first frames of a normal, touched or not
 constexpr uint32_t kFighting = 4;                                      // kMode
@@ -19,7 +21,7 @@ constexpr uint32_t kNeutral = 0, kHit = 1, kCaught = 3, kAttacking = 4;  // kSta
 constexpr uint32_t kStanding = 1, kFirstSpecial = 0x10;                // kMove
 constexpr uint32_t kFirstGuard = 4, kLastGuard = 7;                    // kMove, while kHit
 constexpr uint32_t kBothMediums = 0x11;                                // of the input: pressed together
-constexpr uint32_t kKind = 0x06, kType = 0x08, kSetUp = 0x2A, kStop = 0x44, kStepsDone = 0x215, kCancels = 0x221, kContact = 0x2E3,
+constexpr uint32_t kKind = 0x06, kType = 0x08, kSetUp = 0x2A, kStop = 0x44, kAttack = 0x21C, kStepsDone = 0x215, kCancels = 0x221, kContact = 0x2E3,
                    kNextStop = 0x314, kClass = 0x350, kNumber = 0x39C, kHealth = 0x9E;
 constexpr uint8_t kIntoSpecials = 0x20, kIntoSupers = 0x40;            // kCancels
 constexpr uint8_t kSuperArt = 0x60;                                    // kClass: either of these bits
@@ -27,10 +29,23 @@ constexpr uint8_t kSuperArt = 0x60;                                    // kClass
 constexpr uint32_t kThings = 0x334, kObjects = 0x8338B680, kObjectSize = 0x700;
 constexpr int kMostThings = 8, kObjectCount = 128;
 constexpr uint32_t kFireball = 13;                                     // kType
+constexpr uint32_t kPlace = 0x64, kFacing = 0x0A;                       // of an object; the place is four bytes, and so is the height
 constexpr uint32_t kFlight = 0x24, kFate = 0x26, kSort = 0x05, kCommand = 0x34A, kThrower = 0x390, kNoLonger = 0x39D,
                    kVictim = 0x10;                                     // of a fireball
 constexpr uint32_t kFades = 2;                                         // kFate: it has hit or has flown far enough. No attack any more
 constexpr uint32_t kFading = 1 << 0 | 1 << 1 | 1 << 8 | 1 << 13;       // the sorts of fireballs where kFate is known to mean that
+// Where a fighter was in the last 48 frames, the newest first: his shadows are at a place in it. The game writes this byte as 0 with each new
+// frame, moves it along with the rest and never looks at it, so it says what he threw then: the record's number, plus one.
+constexpr uint32_t kFrames = 0x8342FF80, kFramesSize = 0x300, kFrameSize = 0x10, kFrameSide = 0x0C, kFrameThrew = 0x0E;
+constexpr uint32_t kBehind[] = {10, 20};                               // the two shadows: `kShadows` in the table at 0x820F7FB8
+// Of a fireball: the last 0x20 bytes of an object are never used, and cleared when it's let go of.
+constexpr uint32_t kThrownAs = 0x6F0, kSeeThrough = 0x246;
+constexpr uint8_t kByShadow = 1, kOneOfMany = 2;                       // kThrownAs, both together too
+constexpr int kFullPower = 8;                                          // so many of his own in one combo; the next ones have half of it, and
+                                                                       // those of his shadows none
+constexpr uint32_t kFreeObjects = 0x8338B660, kThrownCount = 0x82EF8B94, kThrownCountSize = 0x104;
+constexpr int kKeepFree = 48, kMostByShadows = 6;                      // for the rest of the fight; for each player
+constexpr uint32_t kPower = 0x2C8, kStuns = 0x2CA, kStopsOther = 0x2CD, kChip = 0x2D4, kGaugeFor = 0x2D6;  // of a hit
 // A special move is done once until the next normal, unless it's marked here as not done yet. One byte for each command from 20 on.
 constexpr uint32_t kDone = 0x8338AB20, kDoneSize = 36, kFirstCommand = 20, kFirstSpecialCommand = 28, kFirstInAir = 46;
 // Of the input, two bytes for each command: for how many frames it can still come out, or -1 when the fighter doesn't have it, and what it is.
@@ -100,6 +115,8 @@ void BeginCombo(uint8_t* base, uint32_t fighter, int frames)
     base[gauge + kReady] = kInUse;
     for (const uint32_t at : {0x21u, 0x22u, 0x23u}) base[kGaugeDisplay + kDisplaySize * player + at] = 0;
 
+    base[fighter + kOwnShots] = base[fighter + kShadowShots] = 0;
+    for (uint32_t i = 0; i < kFramesSize; i += kFrameSize) base[kFrames + kFramesSize * player + i + kFrameThrew] = 0;  // of a combo just before
     PutHalf(base, fighter + kLeft, uint32_t(frames));
     PutWord(base, fighter + kFlags, Word(base, fighter + kFlags) & ~kFree);
 }
@@ -126,6 +143,26 @@ uint32_t FireballAt(const uint8_t* base, uint32_t fighter, int place)
     return number < uint32_t(kObjectCount) ? kObjects + kObjectSize * number : 0;
 }
 
+bool IsFighter(uint32_t at) { return at == kFighters || at == kFighters + kFighterSize; }
+
+// Where the fighter was when his shadow is there now.
+uint32_t FrameOf(const uint8_t* base, uint32_t fighter, int shadow)
+{
+    return kFrames + kFramesSize * (Half(base, fighter + kPlayer) & 1u) + kFrameSize * kBehind[shadow];
+}
+
+bool ThrownByShadow(const uint8_t* base, uint32_t object, uint32_t fighter)
+{
+    return base[object] && (base[object + kThrownAs] & kByShadow) && Word(base, object + kThrower) == fighter;
+}
+
+int ThrownByShadows(const uint8_t* base, uint32_t fighter)
+{
+    int count = 0;
+    for (int i = 0; i < kObjectCount; ++i) count += ThrownByShadow(base, kObjects + kObjectSize * uint32_t(i), fighter);
+    return count;
+}
+
 }  // namespace
 
 int ComboFrames(uint8_t value)
@@ -148,8 +185,9 @@ void Touched(uint8_t* base, uint32_t attack)
 {
     const bool himself = Half(base, attack + kKind) == 1;
     if (!himself && Half(base, attack + kType) != kFireball) return;
+    if (!himself && (base[attack + kThrownAs] & kByShadow)) return;  // what he does himself goes on by his own
     const uint32_t fighter = himself ? attack : Word(base, attack + kThrower);
-    if (fighter != kFighters && fighter != kFighters + kFighterSize) return;
+    if (!IsFighter(fighter)) return;
     // Only now: a frame later somebody who guards is free as far as this number goes. After a parry he is at once, and that's no hit.
     if (Half(base, Word(base, fighter + kOther) + kState) != kHit || Half(base, fighter + kState) != kAttacking) return;
     // Two fireballs that meet come by here too, but only one that got to a fighter has him as the one it touched. And it doesn't make a hit of
@@ -206,16 +244,22 @@ bool CancelCombo(uint8_t* base, uint32_t fighter, int frames)
     return true;
 }
 
-void StepCombo(uint8_t* base, uint32_t fighter, int frames)
+End StepCombo(uint8_t* base, uint32_t fighter, int frames)
 {
     const int left = ComboLeft(base, fighter);
-    if (!left) return;
+    if (!left) return End::kNot;
     const uint32_t state = Half(base, fighter + kState), move = Half(base, fighter + kMove);
     const bool hit = (state == kHit && (move < kFirstGuard || move > kLastGuard)) || state == kCaught;
-    if (hit || Half(base, fighter + kMode) != kFighting) return EndCombo(base, fighter);
+    if (hit || Half(base, fighter + kMode) != kFighting) {
+        EndCombo(base, fighter);
+        return hit ? End::kHit : End::kOver;
+    }
     // Nothing runs out while the fight stands still, as this or a Super Art starts.
     if (!base[fighter + kFrozen] && !base[Word(base, fighter + kOther) + kFrozen]) PutHalf(base, fighter + kLeft, uint32_t(left - 1));
-    if (!ComboLeft(base, fighter)) return EndCombo(base, fighter);
+    if (!ComboLeft(base, fighter)) {
+        EndCombo(base, fighter);
+        return End::kTime;
+    }
     PutWord(base, fighter + kFlags, Word(base, fighter + kFlags) & ~kFree);
     const uint32_t gauge = Word(base, fighter + kGauge);
     base[gauge + kStart] = 0;  // the flash at the start asks for a stock, as it does for a Super Art; that one is paid
@@ -239,7 +283,94 @@ void StepCombo(uint8_t* base, uint32_t fighter, int frames)
         PutHalf(base, fighter + kTrail, 2);
         PutHalf(base, fighter + kTrailStyle, kShadows);
     }
+    return End::kNot;
 }
+
+void Threw(uint8_t* base, uint32_t thrower, uint32_t record)
+{
+    // Not what a Super Art throws, nor what comes out of something that he has out already.
+    if (!IsFighter(thrower) || !ComboLeft(base, thrower) || base[thrower + kInSuper] || (base[thrower + kClass] & kSuperArt) || record >= 0xFF) return;
+    // This frame isn't noted yet, so it's in the one before. Of two in one frame, as Shin Akuma throws them, the shadows throw one.
+    // Throwing nothing but fireballs for ten seconds shouldn't be all that it takes.
+    if (base[thrower + kOwnShots] >= kFullPower)
+        if (const uint32_t shot = FireballAt(base, thrower, 0)) base[shot + kThrownAs] = kOneOfMany;
+    uint8_t& threw = base[kFrames + kFramesSize * (Half(base, thrower + kPlayer) & 1u) + kFrameThrew];
+    if (threw) return;
+    threw = uint8_t(record + 1);
+    if (base[thrower + kOwnShots] < 0xFF) ++base[thrower + kOwnShots];
+}
+
+void ThrewAnother(uint8_t* base, uint32_t thrower)
+{
+    if (!IsFighter(thrower) || !ComboLeft(base, thrower) || base[thrower + kInSuper] || (base[thrower + kClass] & kSuperArt)) return;
+    if (base[thrower + kOwnShots] > kFullPower)
+        if (const uint32_t shot = FireballAt(base, thrower, 0)) base[shot + kThrownAs] = kOneOfMany;
+}
+
+uint32_t ShadowThrows(const uint8_t* base, uint32_t fighter, int shadow)
+{
+    // The one before again: see Threw.
+    const uint32_t threw = base[FrameOf(base, fighter, shadow) + kFrameSize + kFrameThrew];
+    if (!threw || !ComboLeft(base, fighter) || !Half(base, fighter + kTrail) || Half(base, fighter + kTrailStyle) != kShadows) return 0;
+    const uint32_t other = Word(base, fighter + kOther);
+    if (base[kRoundOver] || int16_t(Half(base, other + kHealth)) < 0) return 0;
+    // While a Super Art of the other one stops the fight: what's made then isn't stopped, and would fly on into him.
+    if (base[fighter + kFrozen] || base[other + kFrozen]) return 0;
+    return Half(base, kFreeObjects) > kKeepFree && ThrownByShadows(base, fighter) < kMostByShadows ? threw : 0;
+}
+
+ShadowThrow::ShadowThrow(uint8_t* base, uint32_t fighter, int shadow) : base_(base), fighter_(fighter),
+    thrown_(kThrownCount + kThrownCountSize * (Half(base, fighter + kPlayer) & 1u)), own_side_(base[fighter + kFacing])
+{
+    std::memcpy(own_place_, base + fighter + kPlace, sizeof(own_place_));
+    std::memcpy(own_things_, base + fighter + kThings, sizeof(own_things_));
+    std::memcpy(own_thrown_, base + thrown_, sizeof(own_thrown_));  // the game counts what a player throws
+    const uint32_t frame = FrameOf(base, fighter, shadow);
+    PutWord(base, fighter + kPlace, uint32_t(Half(base, frame)) << 16);
+    PutWord(base, fighter + kHeight, uint32_t(Half(base, frame + 2)) << 16);
+    base[fighter + kFacing] = base[frame + kFrameSide];
+}
+
+void ShadowThrow::Made()
+{
+    if (const uint32_t shot = FireballAt(base_, fighter_, 0)) {
+        base_[shot + kThrownAs] = kByShadow | (base_[fighter_ + kShadowShots] >= int(std::size(kBehind)) * kFullPower ? kOneOfMany : 0);
+        PutHalf(base_, shot + kSeeThrough, 4);  // as our shadows; in its own colours, or those that the player chose for it
+        if (base_[fighter_ + kShadowShots] < 0xFF) ++base_[fighter_ + kShadowShots];
+    }
+}
+
+ShadowThrow::~ShadowThrow()
+{
+    std::memcpy(base_ + fighter_ + kPlace, own_place_, sizeof(own_place_));
+    std::memcpy(base_ + fighter_ + kThings, own_things_, sizeof(own_things_));
+    std::memcpy(base_ + thrown_, own_thrown_, sizeof(own_thrown_));
+    base_[fighter_ + kFacing] = own_side_;
+}
+
+void WeakenHit(uint8_t* base, uint32_t object)
+{
+    if (Half(base, object + kKind) == 1 || Half(base, object + kType) != kFireball || !base[object + kThrownAs] || !Half(base, object + kAttack)) return;
+    const bool many = base[object + kThrownAs] & kOneOfMany;
+    if (!(base[object + kThrownAs] & kByShadow)) {
+        base[object + kPower] = uint8_t(std::max(base[object + kPower] >> 1, 1));
+        return;
+    }
+    // What the game does to the hits of its shadows (0x8233F174): a quarter of the power, nothing for stun, a block or the gauge, and the one who's
+    // hit doesn't stand still for it. So three fireballs close together stop him no longer than one.
+    base[object + kPower] = many ? 0 : uint8_t(std::max(base[object + kPower] >> 2, 1));
+    base[object + kStuns] = base[object + kStopsOther] = 0;
+    PutHalf(base, object + kChip, 0);
+    PutHalf(base, object + kGaugeFor, 0);
+}
+
+void StopShots(uint8_t* base, uint32_t fighter, uint32_t frames)
+{
+    for (uint32_t at = kObjects; at < kObjects + kObjectSize * uint32_t(kObjectCount); at += kObjectSize)
+        if (ThrownByShadow(base, at, fighter)) PutHalf(base, at + kStop, frames);
+}
+
+Shots ShotsOf(const uint8_t* base, uint32_t fighter) { return {base[fighter + kOwnShots], base[fighter + kShadowShots]}; }
 
 Press PressCombo(uint8_t* base, uint32_t fighter, int frames)
 {
@@ -276,14 +407,15 @@ SuperInCombo::SuperInCombo(uint8_t* base, uint32_t fighter) : base_(base)
     PutHalf(base, fighter + kTrail, 0);
 }
 
-void SuperInCombo::CameOut()
+bool SuperInCombo::CameOut()
 {
-    if (!fighter_) return;
+    if (!fighter_) return false;
     // The gauge on screen shows the time that's left until the gauge isn't in use any more. The Super Art uses it from now on, so it wouldn't
     // see the end, and it would never get to what the Super Art's flash tells it.
     const uint32_t display = kGaugeDisplay + kDisplaySize * (Half(base_, fighter_ + kPlayer) & 1);
     if (base_[display + kShowsTime] == 1 && base_[display + kShowStep] == kCountsDown) base_[display + kShowStep] = kTimeIsUp;
     fighter_ = 0;
+    return true;
 }
 
 SuperInCombo::~SuperInCombo()

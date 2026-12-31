@@ -15,15 +15,19 @@ REXCVAR_DEFINE_STRING(pad_players, "1211", "Input", "The player of each controll
 REXCVAR_DEFINE_STRING(keyboard_player, "1", "Input", "The player at the keyboard").allowed({"1", "2"});
 REXCVAR_DEFINE_STRING(pad_setup_1, "", "Input", "Player 1's buttons and sticks. Esc, Controls, changes them");
 REXCVAR_DEFINE_STRING(pad_setup_2, "", "Input", "Player 2's buttons and sticks. Esc, Controls, changes them");
+REXCVAR_DEFINE_BOOL(release_input_1, true, "Input", "Player 1: letting go of a button also counts as pressing it for special moves");
+REXCVAR_DEFINE_BOOL(release_input_2, true, "Input", "Player 2: letting go of a button also counts as pressing it for special moves");
 
 namespace sf3tsoereborn::menu {
 namespace {
 
 constexpr int kPlaces = int(rex::input::kMaxGuestUsers);
 constexpr const char* kSetups[kPlayers] = {"pad_setup_1", "pad_setup_2"};
+constexpr const char* kReleases[kPlayers] = {"release_input_1", "release_input_2"};
 
 std::array<std::atomic<int>, kPlaces> g_players{0, 1, 0, 0};
 std::atomic<int> g_keyboard = 0;
+std::array<std::atomic<bool>, kPlayers> g_releases{true, true};
 std::atomic<rex::input::InputSystem*> g_input = nullptr;
 std::atomic<bool> g_first_done = false;
 std::mutex g_mutex, g_first_mutex;
@@ -68,7 +72,7 @@ void SavePlayers()
 
 }  // namespace
 
-std::vector<std::string> PadCvars() { return {"pad_players", "keyboard_player", kSetups[0], kSetups[1]}; }
+std::vector<std::string> PadCvars() { return {"pad_players", "keyboard_player", kSetups[0], kSetups[1], kReleases[0], kReleases[1]}; }
 
 void ConnectPads(rex::input::InputSystem* input)
 {
@@ -87,6 +91,7 @@ void ConnectPads(rex::input::InputSystem* input)
         GiveKeyboard(0);
     }
     for (int i = 0; i < kPlayers; ++i) {
+        g_releases[size_t(i)] = rex::cvar::GetFlagByName(kReleases[i]) != "false";
         const auto setup = PadSetupFrom(rex::cvar::GetFlagByName(kSetups[i]));
         if (!setup) REXLOG_WARN("[pads] {} isn't right; that player's controller is as it comes", kSetups[i]);
         const std::lock_guard lock(g_mutex);
@@ -159,6 +164,15 @@ void ChangeSetup(int player, const PadSetup& setup)
         g_setups[size_t(player)] = setup;
     }
     rex::cvar::SetFlagByName(kSetups[player], ToText(setup), /*persist=*/true);
+}
+
+bool ReleaseInput(int player) { return player < 0 || player >= kPlayers || g_releases[size_t(player)]; }
+
+void SetReleaseInput(int player, bool on)
+{
+    if (player < 0 || player >= kPlayers) return;
+    g_releases[size_t(player)] = on;
+    rex::cvar::SetFlagByName(kReleases[player], on ? "true" : "false", /*persist=*/true);
 }
 
 ReadOnly::ReadOnly(What what) : before_(t_what) { t_what = what; }

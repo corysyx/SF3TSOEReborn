@@ -136,6 +136,8 @@ set(SF3TSOEREBORN_SOURCES
     src/video/crt_filter.cpp
     src/video/filter_row.cpp
     src/video/window_mode.cpp
+    src/moves/button_release.cpp
+    src/moves/button_release_hook.cpp
     src/moves/move_editor.cpp
     src/moves/move_editor_draw.cpp
     src/moves/move_list.cpp

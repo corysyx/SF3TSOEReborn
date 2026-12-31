@@ -119,7 +119,8 @@ int main(int count, char** words)
             CHECK(copy.x >= 0 && copy.y >= 0 && copy.x + copy.wide <= 1024 && copy.y + copy.high <= 512 && copy.from_x >= 0 && copy.from_y >= 0 &&
                   copy.from_x + copy.wide <= 1024 && copy.from_y + copy.high <= 512);
         const std::string text = StageText(stage);
-        CHECK(text.starts_with("name ") && std::ranges::count(text, '\n') == 5);
+        CHECK(text.starts_with("name ") && std::ranges::count(text, '\n') == 6);
+        CHECK(text.find("\nmade ") != std::string::npos);
     }
     CHECK(ids.contains("san-francisco"));
     {
@@ -144,6 +145,9 @@ int main(int count, char** words)
         CHECK(std::ranges::all_of(moving.instead, [&](size_t i) { return i < stage->recipe.things.size(); }));
         CHECK(std::ranges::all_of(moving.instead_boxes, [&](size_t i) { return i < stage->recipe.boxes.size(); }));
         for (const MovingThing& thing : moving.things) {
+            const int start = thing.when & 3;
+            CHECK(thing.when < 64 && start != 3 && !(start == kDecided && thing.when & kUntilDecided) && (!(thing.when & kIbukiLost) || start == kDecided || thing.when & kUntilDecided));
+            CHECK(!(thing.when & (kFromLoser | kFromCamera)) || (start == kDecided && thing.onto == kNear && (thing.when & (kFromLoser | kFromCamera)) != (kFromLoser | kFromCamera)));
             CHECK(thing.onto <= kNear && thing.rounds && thing.rounds <= 7 && thing.again < thing.steps.size() && thing.steps.size() <= 0xFFFF);
             CHECK(std::ranges::all_of(thing.steps, [&](const MovingStep& step) { return step.frames && step.which >= kNothingShown && (thing.boxes.empty() || step.which < int(thing.boxes.size())); }));
             for (const MovingBox& box : thing.boxes)
@@ -151,6 +155,14 @@ int main(int count, char** words)
         }
     }
     CHECK(!ids.contains("san-francisco") && !ids.contains("2i-desert-ruins"));
+
+    // Round 1 is always the one that was picked, and all places are there
+    std::set<std::string_view> begun;
+    for (const RoundPlaces& places : AllRoundPlaces()) {
+        CHECK(begun.insert(places.id).second && places.shown[0] == places.id);
+        for (const auto id : places.shown) CHECK(std::ranges::find(OldStages(), id, &OldStage::id) != OldStages().end());
+    }
+    CHECK(begun.contains("ng-hanging-bridge") && !begun.contains("ng-waterfall") && !begun.contains("ng-london-dusk") && !begun.contains("ng-ninja-village-dusk"));
     {
         // One thing that's here, then there, then gone; and one that's only there in round 2. The made-up disc's things have one square of 16 by 16.
         OldStage stage = *std::ranges::find(OldStages(), "san-francisco", &OldStage::id);
@@ -183,6 +195,37 @@ int main(int count, char** words)
                 const int x = 300 - 8 - 8, y = 300 - 100 - 8;
                 for (const int wanted : {7, 0, x, y, 5, 0, x + 40, y, 6, -1, 0, 0}) CHECK(two() == wanted);
                 CHECK((*plain)[p + 2] == 2);
+            }
+        }
+        // Two that come when the round is decided: one that counts from the loser, and in half its size from its second step on. The still thing goes then.
+        const MovingStep comes[]{{4, 1, -20, 300}, {6, 1, -10, 300, 32}};
+        const MovingThing later[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 0, std::span(steps).first(1), 64, kUntilDecided},
+                                  {kNear, 79, 0, 0, false, false, false, 7, {}, 1, comes, 64, kDecided | kFromLoser}, {kNear, 78, 0, 0, false, false, false, 7, {}, 0, second, 64, kDecided}};
+        const MovingStage decided{stage.id, instead, {}, later};
+        const auto newer = MakeStage(stage, &decided, disc, game);
+        CHECK(newer && with && newer->moving.size() > 16 && newer->moving[4] == 2 && newer->pictures.size() > 1000);
+        if (newer && newer->moving.size() > 16) {
+            const auto& file = newer->moving;
+            const auto plain = sf3tsoereborn::lobby::Inflate(std::span(file).subspan(14, file.size() - 18), size_t(file[8]) | size_t(file[9]) << 8 | size_t(file[10]) << 16);
+            CHECK(plain.has_value());
+            size_t p = 4096 + 4 * 1024 * 512;
+            const auto two = [&] { return p += 2, int(int16_t((*plain)[p - 2] | (*plain)[p - 1] << 8)); };
+            if (plain) {
+                CHECK(two() == 2);  // the whole and the half one
+                for (int i = 0; i < 2; ++i) {
+                    const int wide = two(), high = two();
+                    CHECK(wide == (i ? 8 : 16) && high == wide);
+                    p += size_t(2 * wide * high);
+                }
+                CHECK(two() == 3);
+                CHECK((*plain)[p + 3] == kUntilDecided);
+                p += 8 + 8;
+                CHECK((*plain)[p + 3] == (kDecided | kFromLoser));
+                p += 4;
+                CHECK(two() == 1 && two() == 2);
+                // Its piece is 32 to the right of its own 0, 0 and 100 above it
+                for (const int wanted : {4, 0, -20 + 32 - 8, 300 - 100 - 8, 6, 1, -10 + 12, 300 - 54}) CHECK(two() == wanted);
+                CHECK((*plain)[p + 3] == kDecided);
             }
         }
         MovingStep wrong[]{{4, 99, 300, 300}};

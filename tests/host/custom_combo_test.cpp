@@ -143,6 +143,69 @@ int main()
         CHECK(!base[done + 9] && base[done + 10] && !base[kInput + 2 * (0x0B + 30) + 1] && base[kInput + 2 * (0x0B + 31) + 1] == 7);
         half(kFlags, 0), half(kFlags + 2, 0), half(f + 0x334, 0xFFFF);
 
+        // His shadows throw what he threw, 10 and 20 frames later, from where he was.
+        constexpr uint32_t kFree = 0x8338B660, kNew = 0x8338B680 + 9 * 0x700;
+        const uint32_t frames = 0x8342FF80 + 0x300 * player;
+        const auto note = [&](int x, int side) {  // as the game does after each frame
+            std::copy_backward(base + frames, base + frames + 0x2F0, base + frames + 0x300);
+            half(frames, uint32_t(x)), half(frames + 2, 7), half(frames + 14, 0x55), base[frames + 12] = uint8_t(side);
+        };
+        ResetCombo(base, f), ready(1), half(kFree, 100), half(f + 0x400, 1), half(f + 0x402, 0x10), half(f + 0x26, 0), half(other + 0x26, 0), half(kNew + 8, 0);
+        Threw(base, f, 41);
+        CHECK(base[frames + 14] == 0);  // no combo
+        base[kInput + 0x11] = 1;
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        base[f + 0x44D] = 1, Threw(base, f, 41), base[f + 0x44D] = 0;
+        CHECK(base[frames + 14] == 0);  // a Super Art's
+        Threw(base, f, 41), Threw(base, f, 42);  // two in one frame count as one
+        CHECK(ShotsOf(base, f).own == 1);
+        note(300, 1);
+        for (int i = 1; i <= 25; ++i) {
+            note(300 + i, 0);
+            CHECK(ShadowThrows(base, f, 0) == (i == 10 ? 42u : 0u) && ShadowThrows(base, f, 1) == (i == 20 ? 42u : 0u));
+            if (i != 10) continue;
+            half(kFree, 48);
+            CHECK(!ShadowThrows(base, f, 0));  // hardly any room left
+            half(kFree, 100), base[f + 0x3F8] = 1;
+            CHECK(!ShadowThrows(base, f, 0));  // the other one's Super Art stops the fight
+            base[f + 0x3F8] = 0, base[0x833C3E50] = 1;
+            CHECK(!ShadowThrows(base, f, 0));  // the round is over
+            base[0x833C3E50] = 0;
+            half(f + 0x64, 999), base[f + 0x0A] = 0, half(f + 0x334, 3);
+            {
+                ShadowThrow at(base, f, 0);
+                CHECK(base[f + 0x64] == 1 && base[f + 0x65] == 300 - 256 && base[f + 0x69] == 7 && base[f + 0x0A] == 1);
+                half(f + 0x334, 9), half(f + 0x336, 3), base[kNew] = 1, half(kNew + 6, 4), half(kNew + 8, 13), word(kNew + 0x390, f);
+                at.Made();
+            }
+            CHECK(base[f + 0x64] == 999 / 256 && base[f + 0x0A] == 0 && base[f + 0x335] == 3 && base[f + 0x336] == 0xFF && ShotsOf(base, f).shadows == 1);
+        }
+        half(kObject + 0x44, 0), base[kObject] = 1;
+        StopShots(base, f, 50);
+        CHECK(base[kNew + 0x45] == 50 && base[kObject + 0x45] == 0);  // the game stops his own
+        half(kNew + 0x21C, 5), base[kNew + 0x2C8] = 12, base[kNew + 0x2CA] = 3, base[kNew + 0x2CC] = base[kNew + 0x2CD] = 10;
+        WeakenHit(base, kNew);
+        CHECK(base[kNew + 0x2C8] == 3 && !base[kNew + 0x2CA] && base[kNew + 0x2CC] == 10 && !base[kNew + 0x2CD]);
+        half(f + 0x26, 4), half(f + 0x28, 16), half(other + 0x26, 1), word(kNew + 0x10, other), base[f + 0x46B] = 0;
+        Touched(base, kNew);
+        CHECK(!base[f + 0x46B]);  // only his own lets him go on
+        for (int i = 0; i < 9; ++i) base[frames + 14] = 0, half(f + 0x334, 5), half(kObject + 0x21C, 5), Threw(base, f, 41);
+        base[kObject + 0x2C8] = 12, WeakenHit(base, kObject);
+        CHECK(base[kObject + 0x2C8] == 6 && base[kObject + 0x2CA] == 0);  // one of many
+        base[kObject + 0x6F0] = 0, WeakenHit(base, kObject);
+        CHECK(base[kObject + 0x2C8] == 6);
+        std::fill(base + kNew, base + kNew + 0x700, uint8_t(0)), half(f + 0x334, 0xFFFF), half(kObject + 0x21C, 0), half(f + 0x400, 0), base[kInput + 0x11] = 0;
+        ResetCombo(base, f);
+        ready(2), half(f + 0x26, 0), half(f + 0x28, 0), base[kInput + 0x11] = 1;
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        half(f + 0x26, 1), half(f + 0x28, 9);
+        CHECK(StepCombo(base, f, 240) == End::kHit);
+        ready(2), half(f + 0x26, 0), half(f + 0x28, 0);
+        CHECK(PressCombo(base, f, 1) == Press::kStarted && StepCombo(base, f, 1) == End::kTime && StepCombo(base, f, 1) == End::kNot);
+        ready(2);
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        StepCombo(base, f, 240), base[kInput + 0x11] = 0;
+
         // A Super Art while the combo runs
         const uint32_t display = 0x82F07CA8 + 0x34 * player;
         base[display + 0x24] = 1, base[display + 0x25] = 2;

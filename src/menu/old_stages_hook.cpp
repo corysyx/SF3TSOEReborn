@@ -9,6 +9,8 @@
 // The far picture has five tiles more than the jungle's that it takes the place of. The game's table of which there are is in the part of
 // its memory that can't be written to, so that is opened for as long as the stage loads.
 //
+// Some stages are another place from the second round on (old_stage_moving_here.cpp): then the pictures' file in the game's memory is that place's.
+//
 // And the far picture has a speed of its own. The game's table of speeds is copied into the part of its memory that's kept for a match online, with the
 // place of the far picture that comes of it, so both stay the jungle's. The picture is moved for as long as it's drawn and then put back.
 
@@ -45,10 +47,6 @@ constexpr uint32_t kScroll = 0x834402A0;
 constexpr uint32_t kMovedByItself = 0x83388E79, kNear = 0x83388E60 + 0x90;
 constexpr uint32_t kUp = 0x54, kAcross = 0x58, kOtherAcross = 0x90, kOtherUp = 0x94, kBeganAcross = 0x80, kBeganUp = 0x82;
 
-// The files that the game has in its memory: where, how long, which kind, and whether the place is taken
-constexpr uint32_t kFiles = 0x83389B60, kFile = 12, kPlaces = 64;
-constexpr uint8_t kPictures = 0x12;
-
 // Of an object
 constexpr uint32_t kGroup = 8, kNumber = 9;
 constexpr uint8_t kScenery = 0, kStandingPicture = 5;
@@ -72,14 +70,14 @@ void PutShort(uint8_t* at, int value) { at[0] = uint8_t(value >> 8), at[1] = uin
 // Looked for in what the game has loaded and not in the file, so that the tiles and the speed are always those of the picture that's shown.
 std::optional<sf3tsoereborn::menu::StagePictures> Loaded(uint8_t* base)
 {
-    for (uint32_t i = 1; i < kPlaces; ++i) {
-        const uint8_t* file = At(base, kFiles + kFile * i);
-        if (!file[11] || file[10] != kPictures) continue;
-        const uint32_t start = Read(file), length = Read(file + 4);
-        if (!start) return {};
-        return sf3tsoereborn::menu::LookThrough({At(base, start), length});
-    }
-    return {};
+    const auto file = sf3tsoereborn::menu::PicturesInMemory(base);
+    return file.empty() ? std::nullopt : sf3tsoereborn::menu::LookThrough(file);
+}
+
+void TakeSpeed(const std::optional<sf3tsoereborn::menu::StagePictures>& loaded)
+{
+    g_far.reset();
+    if (loaded && loaded->speed && *loaded->speed != sf3tsoereborn::menu::FarSpeed{}) g_far = loaded->speed;
 }
 
 bool Write(uint8_t* base, uint32_t value)
@@ -108,7 +106,7 @@ REX_HOOK_RAW(sub_8230DC30)
             const std::string shown(name.begin(), name.end());
             if (g_files) REXLOG_INFO("[stages] {} is loaded in place of stage 13", shown);
             else REXLOG_ERROR("[stages] {} can't be used, so it's the game's own stage 13: {}", shown, wrong);
-            if (g_files) sf3tsoereborn::menu::LoadMoving(stage->folder, *g_files);
+            if (g_files) sf3tsoereborn::menu::LoadMoving(stage->folder, *g_files, stage->by_round);
         }
     }
     if (const uint32_t group = uint16_t(ctx.r3.u32); !g_files && group >= kFirstGroup && group < kFirstGroup + kStages) sf3tsoereborn::menu::NothingMoves();
@@ -145,10 +143,11 @@ REX_HOOK_RAW(sub_822CD028)
     g_old = false;
     g_far.reset();
     sf3tsoereborn::menu::PictureGoes(0);
+    sf3tsoereborn::menu::BeforeTiles(base);
     if (*At(base, kStage) == 13 && Read(At(base, kFarTiles)) == kOfTheJungle) {
         if (const auto loaded = Loaded(base); loaded && loaded->tiles == sf3tsoereborn::menu::kAllTiles) {
             g_old = true;
-            if (loaded->speed && *loaded->speed != sf3tsoereborn::menu::FarSpeed{}) g_far = loaded->speed;
+            TakeSpeed(loaded);
         }
     }
     const bool told = g_old && Write(base, kAll);
@@ -178,7 +177,7 @@ REX_EXTERN(__imp__sub_8232CFB0);
 
 REX_HOOK_RAW(sub_8232CFB0)
 {
-    sf3tsoereborn::menu::RoundBegins(base);
+    if (sf3tsoereborn::menu::RoundBegins(base)) TakeSpeed(Loaded(base));
     __imp__sub_8232CFB0(ctx, base);
 }
 
@@ -188,7 +187,7 @@ REX_EXTERN(__imp__sub_822D6090);
 
 REX_HOOK_RAW(sub_822D6090)
 {
-    sf3tsoereborn::menu::StageIsDrawn(base);
+    if (sf3tsoereborn::menu::StageIsDrawn(base)) TakeSpeed(Loaded(base));
     if (!g_far || *At(base, kStage) != 13) return __imp__sub_822D6090(ctx, base);
     const uint8_t moved = *At(base, kMovedByItself);
     const uint8_t* near_one = At(base, kNear);

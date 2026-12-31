@@ -15,10 +15,17 @@ struct HdProgress {
     int done = 0, total = 0;
     std::string text;
     bool removing = false;  // while busy: taking them away, which can't be stopped
+    std::string help = {};  // when it failed: "python" or "upscaler", for a button that opens the page to get it from
 };
 
-// What the script writes: state, done, total and text, a line each. Nothing for anything else.
+// What the script writes: state, done, total, text and help, a line each. The last one may be missing. Nothing for anything else.
 std::optional<HdProgress> ReadProgress(std::string_view file);
+
+// The Python in Play.bat, which Setup.bat has built the game with: the first text in quotes that ends in .exe
+std::string PythonFromPlayBat(std::string_view file);
+
+// The script's log, short enough to send: its start and its end.
+std::string ShortLog(std::string_view log);
 
 // What's there: nothing, pictures from an older version of the script, or all of them. Looks at the disk, so not for each frame.
 enum class HdPictures { kNone, kOld, kReady };
@@ -35,6 +42,11 @@ void RemoveHdPictures(bool again);
 void LeaveOutOldPictures(std::vector<std::filesystem::path>& folders, bool may_start);
 bool OldPicturesLeftOut();
 
+// To send to a friend: what happened last, without the player's name, folders or addresses. scripts/hd_menus.py leaves those out of its log.
+std::string HdReport();
+
+void InstallPython();       // with Windows' own installer, winget, and then StartHdPictures
+void OpenUpscalerPage();    // starts the browser's download
 void OpenPythonPage();  // the engine's LaunchWebBrowser isn't in the ready-made toolkit
 
 }  // namespace sf3tsoereborn::menu

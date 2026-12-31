@@ -16,7 +16,7 @@ Esc, Extras, "Download and make them", or `python scripts/hd_menus.py` with the 
 card, and writes a mod to `mods/hd-menus`, which the engine loads by itself. It can be stopped and goes on where it was. **The pictures are
 Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are ignored by git.
 
-- **Which model:** `realesrgan-x4plus`. The anime one made the painted faces into cartoons and changed their eyes.
+- **Which model:** `realesrgan-x4plus`, and a quicker one on slow PCs, see below. The anime one (`realesrgan-x4plus-anime`) made the painted faces into cartoons and changed their eyes.
 - **Paintings of characters** (`painted()`): upscalers make eyes too white and bright. The colours are moved back to the original's, everywhere a
   little and around the eyes (`EYES`, a place for each character) a lot.
 - **Everything else** (`gentle()`): the AI smears rough concrete and draws lines into soft shades. So its picture is only used where the original
@@ -38,6 +38,28 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
 - **Small portraits** (command list, replays, life bars) are the big ones made small, so they're drawn again from those (`REDRAWN`). Q has no big one.
   Lettered buttons (`KEPT`) stay as they are: the AI made up its own letters.
 - **Life bars** with the player's own colours are another picture, so they stay as they were.
+
+## When it doesn't work on a PC
+
+The menu says what to do, and **Copy report** puts the log on the clipboard, without the player's name, folders or addresses. The log is `logs/hd-menus.log`
+(`data/hd-menus.log` when that can't be written); the one before it is `hd-menus-before.log`.
+
+- **Seen on a friend's laptop** (Store Python, Quadro T1000): the first try on a new PC always ended with "No module named 'xxhash'". Python remembers a
+  folder on its path that wasn't there as empty, so it never saw what pip had just put into it. Now other Pythons do the trying (`works()`), and the folder
+  only goes on the path once it's right. Then the game was closed in the middle, and the upscaler went on without it and held its folder: "Cannot create a
+  file when that file already exists", for good. Now each run has new folders (`unused()`), nothing needs an old one to be gone (`clear_away()`), the
+  script ends with the game (`--game`), and the game first ends what still runs from its own `tools/hd-menus` (`EndLeftOvers`). Why Windows' job
+  object didn't end it isn't known.
+- **Python:** the one in `Play.bat` (Setup used it), `py -3`, `python`, the registry, the usual folders; 64-bit, 3.9 or newer. If one can't have the packages
+  (exit code 3), the next is tried. With none, a button installs it with winget. We don't bring our own.
+- **Packages:** pip, then the same files straight from PyPI (`WHEELS`, with their SHA-256; Python 3.11 to 3.15, 64-bit Windows).
+- **Downloads** (`fetch()`) go on where they were cut. Python and Windows' own curl take turns. The upscaler's zip from the browser's Downloads folder is taken too.
+- **The upscaler** (`Upscaler`): the best model; if it fails, smaller parts, the quick model, each other graphics card, and at last the processor, with the
+  PyPI package `ncnn`, as the upscaler's program itself has no such way (`-g -1` is "invalid gpu device"). Cards under 7 GB start with small parts. A picture
+  that isn't about the original (black, broken: `seems_right()`) is made again in the next way. Five minutes without a sign of life count as stuck.
+- **Slow cards:** all of it is about 210 million dots. If the best model would need over 45 minutes, judged after one, the quick model
+  (`realesr-animevideov3`) does the rest, about 15 times faster. After `hold_to()` its faces look nearly the same. By hand: `--best`, `--quick`, `--gpu 1`,
+  `--again`.
 
 # Button icons
 

@@ -446,7 +446,7 @@ void Whole(Cells& picture)
 struct Showing {
     uint8_t onto = 0;
     bool behind = false;  // seen through the holes of what stands still, and not cut out to fit
-    uint8_t rounds = 0;
+    uint8_t rounds = 0, when = 0;
     uint16_t again = 0;
     struct Step {
         uint32_t frames = 0;
@@ -474,6 +474,9 @@ const MovingStage* MovingOf(std::string_view id)
     const auto it = std::ranges::find(all, id, &MovingStage::id);
     return it == all.end() ? nullptr : &*it;
 }
+
+bool StartsLater(uint8_t when) { return (when & 3) == kDecided; }
+bool Anywhere(uint8_t when) { return when & (kFromLoser | kFromCamera); }  // across, that is
 
 // The first corner of 2nd Impact's sheets is a mark of the disc's own.
 bool IsMark(int game, int sheet, int x, int y) { return game == 2 && !sheet && x < 48 && y < 48; }
@@ -614,7 +617,8 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         if (const int to = 2 * recipe.left - 1 - x; x >= recipe.left && to >= 0) what(to);
         if (const int to = 2 * recipe.right - 1 - x; x < recipe.right && to < kWide) what(to);
     };
-    std::vector<std::map<int, Raster>> drawn(movers.size());  // of each thing that moves, by number
+    std::vector<std::map<int, Raster>> drawn(movers.size());  // of each thing that moves, by number and size
+    const auto look_of = [](const MovingStep& step) { return step.which < 0 ? -1 : step.scale << 16 | step.which; };
     std::vector<bool> goes_past(movers.size()), wanders(movers.size()), uncut(movers.size());
     for (size_t i = 0; i < order.size(); ++i) {
         const Laid& laid = order[i];
@@ -638,7 +642,7 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         for (const MovingStep& step : mover.steps) {
             if (step.which < 0) continue;
             places.insert({step.x, step.y});
-            if (drawn[laid.which].contains(step.which)) continue;
+            if (drawn[laid.which].contains(look_of(step))) continue;
             std::optional<Raster> raster;
             if (!mover.boxes.empty()) {
                 if (size_t(step.which) < mover.boxes.size()) raster = DrawnBox(squares, mover.boxes, size_t(step.which), stage.game);
@@ -646,15 +650,15 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
                 raster = Drawn(disc_pictures, lists[mover.list], {mover.onto, mover.depth, mover.list, uint16_t(step.which), 0, 0, mover.row, mover.mirrored, mover.many_colours, mover.one_row}, disc_game, colours);
             }
             if (!raster) return {};
-            if (mover.scale != 64 && mover.scale) *raster = Scaled(*raster, mover.scale);
-            drawn[laid.which].emplace(step.which, std::move(*raster));
+            if (const int scale = step.scale ? step.scale : mover.scale; scale != 64 && scale) *raster = Scaled(*raster, scale);
+            drawn[laid.which].emplace(look_of(step), std::move(*raster));
         }
         wanders[laid.which] = places.size() > 8;
         // A big cloud that passes behind trees would be another picture at each of its many places. So it stays whole, and the trees come once more on top.
         // It isn't on mirrored edges then, but goes on over them itself.
         size_t biggest = 0;
         for (const auto& [which, raster] : drawn[laid.which]) biggest = std::max(biggest, raster.dots.size());
-        uncut[laid.which] = places.size() * biggest > (8u << 20) || (mover.onto == kFar && places.size() > 64);
+        uncut[laid.which] = places.size() * biggest > (8u << 20) || (mover.onto == kFar && places.size() > 64) || Anywhere(mover.when);
         Cells& picture = out.still[mover.onto];
         // The land behind the windows of a train: nothing is behind it, so it isn't cut out anew for each of its many places.
         goes_past[laid.which] = !mover.boxes.empty() && places.size() > 64 && std::ranges::none_of(picture, [](const Cell& cell) { return There(cell); });
@@ -667,8 +671,8 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
                 if (to < 0 || to >= kPage || !std::ranges::all_of(line, [](Dot dot) { return There(dot); })) continue;
                 for (int x = 0; x < kWide; ++x) picture[At(x, to)].always = true;
             }
-        } else if (const MovingStep& start = mover.steps[0]; start.which >= 0 && mover.rounds & 1) {
-            Each(drawn[laid.which].at(start.which), start.x, start.y, [&](int x, int y, Dot) {
+        } else if (const MovingStep& start = mover.steps[0]; start.which >= 0 && mover.rounds & 1 && !StartsLater(mover.when)) {
+            Each(drawn[laid.which].at(look_of(start)), start.x, start.y, [&](int x, int y, Dot) {
                 picture[At(x, y)].covered = true;
                 edges(mover, x, [&](int to) { picture[At(to, y)].covered = true; });
             });
@@ -715,22 +719,23 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
     // What moves, cut out so that what stands in front of it needn't be drawn again
     Pictures pictures(out.pictures);
     std::vector<int> passed(size_t(kWide + 1) * size_t(kPage + 1));
+    bool all_later = true;  // whether none of those that passed is there before the round is decided
     for (size_t i = 0; i < order.size(); ++i) {
         if (!order[i].moves) continue;
         const size_t which = order[i].which;
         const MovingThing& mover = movers[which];
         const bool as_it_is = goes_past[which] || uncut[which];
-        Showing whole{mover.onto, goes_past[which], mover.rounds, mover.again, {}};
+        Showing whole{mover.onto, goes_past[which], mover.rounds, mover.when, mover.again, {}};
         // The same again on mirrored edges and copied parts: far and near, left and right
         std::array<Showing, 4> others;
-        for (size_t part = 0; part < 4; ++part) others[part] = {uint8_t(part / 2), false, mover.rounds, mover.again, {}};
+        for (size_t part = 0; part < 4; ++part) others[part] = {uint8_t(part / 2), false, mover.rounds, mover.when, mover.again, {}};
         std::map<std::array<int, 3>, std::array<Showing::Step, 5>> known;
         for (const MovingStep& step : mover.steps) {
             std::array<Showing::Step, 5> now;
             if (step.which >= 0) {
-                auto [found, fresh] = known.try_emplace({step.which, step.x, step.y});
+                auto [found, fresh] = known.try_emplace({look_of(step), step.x, step.y});
                 if (fresh) {
-                    const Raster& raster = drawn[which].at(step.which);
+                    const Raster& raster = drawn[which].at(look_of(step));
                     if (as_it_is) {
                         found->second[0] = pictures.Add(raster);
                         found->second[0].left += step.x, found->second[0].top += step.y;
@@ -791,12 +796,14 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         for (Showing& one : others)
             if (shown(one)) out.things.push_back(std::move(one));
         if (goes_past[which] || !uncut[which]) continue;
+        all_later = all_later && StartsLater(mover.when);
         // What stands in front, once for all such things that are right after one another
         for (const MovingStep& step : mover.steps) {
             if (step.which < 0) continue;
-            const Raster& raster = drawn[which].at(step.which);
+            const Raster& raster = drawn[which].at(look_of(step));
             const auto edge = [](int at, int most) { return size_t(std::clamp(at, 0, most)); };
-            const size_t left = edge(step.x + raster.left, kWide), right = edge(step.x + raster.left + raster.wide, kWide);
+            const bool anywhere = Anywhere(mover.when);
+            const size_t left = anywhere ? 0 : edge(step.x + raster.left, kWide), right = anywhere ? kWide : edge(step.x + raster.left + raster.wide, kWide);
             const size_t top = edge(step.y + raster.top, kPage), bottom = edge(step.y + raster.top + raster.high, kPage);
             constexpr size_t kLine = kWide + 1;
             ++passed[top * kLine + left], --passed[top * kLine + right], --passed[bottom * kLine + left], ++passed[bottom * kLine + right];
@@ -814,7 +821,8 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
                 if (cell.from != kNowhere && front[cell.from / kDots][cell.from % kDots] > i) cover.dots[At(x, y)] = cell.dot;
             }
         std::ranges::fill(passed, 0);
-        Showing trees{mover.onto, false, 7, 0, {pictures.Add(cover)}};
+        Showing trees{mover.onto, false, 7, uint8_t(all_later ? kDecided : 0), 0, {pictures.Add(cover)}};
+        all_later = true;
         trees.steps[0].frames = 60;
         if (trees.steps[0].picture >= 0) out.things.push_back(std::move(trees));
     }
@@ -1195,7 +1203,7 @@ std::array<Picture, 2> AtFirst(const Together& all)
         for (const Cell& cell : all.still[which]) out[which].push_back(cell.dot);
     for (const Showing& thing : all.things) {
         const Showing::Step& step = thing.steps[0];
-        if (!(thing.rounds & 1) || step.picture < 0) continue;
+        if (!(thing.rounds & 1) || step.picture < 0 || StartsLater(thing.when)) continue;
         Each(all.pictures[size_t(step.picture)], step.left, step.top, [&](int x, int y, Dot dot) {
             if (!thing.behind || !There(all.still[thing.onto][At(x, y)])) out[thing.onto][At(x, y)] = dot;
         });
@@ -1207,6 +1215,8 @@ void Little(StageBytes& out, uint32_t value, int bytes = 2)
 {
     for (int i = 0; i < bytes; ++i) out.push_back(uint8_t(value >> (8 * i)));
 }
+
+constexpr uint64_t kRoundLasts = 30 * 60, kPlaces = 24;  // about: in 1/60 s, and how many squares across somebody can stand on
 
 // How often each colour is on each square, over all the time that it takes until everything starts again
 std::vector<Counts> CountAll(const Together& all, const std::function<bool(int layer, int column, int row)>& matters)
@@ -1228,6 +1238,23 @@ std::vector<Counts> CountAll(const Together& all, const std::function<bool(int l
         for (const Showing::Step& step : thing.steps) {
             whole += step.frames;
             if (step.picture >= 0) times[{step.picture, step.left, step.top}] += step.frames;
+        }
+        // It's there for some seconds of a round, and not until it's decided
+        if (StartsLater(thing.when)) whole = std::max<uint64_t>(whole, kRoundLasts);
+        if (Anywhere(thing.when)) {
+            // Each square of its lines can get any of it
+            std::array<std::map<Dot, uint64_t>, 32> lines;
+            for (const auto& [place, frames] : times) {
+                const Raster& raster = all.pictures[size_t(place[0])];
+                for (int y = std::max(0, -place[2]); y < raster.high && place[2] + y < kPage; ++y)
+                    for (int x = 0; x < raster.wide; ++x)
+                        if (const Dot dot = raster.dots[size_t(y) * size_t(raster.wide) + size_t(x)]; There(dot)) lines[size_t((place[2] + y) / kSquare)][dot] += frames;
+            }
+            for (size_t row = 0; row < 32; ++row)
+                for (size_t column = 0; column < 64; ++column)
+                    if (const size_t at = size_t(thing.onto) * 2048 + row * 64 + column; counted[at])
+                        for (const auto& [dot, count] : lines[row]) counts[at][dot] += uint32_t(std::max<uint64_t>(1, 64 * count / whole / kPlaces));
+            continue;
         }
         if (thing.behind) {
             // It gets to everywhere on its lines, so every square on them gets all of it, by how much of a hole it has
@@ -1377,12 +1404,14 @@ std::optional<StageFiles> Finish(const Together& all, const OldStage& stage)
             else steps.push_back(step);
         }
         if (steps.size() > 0xFFFF) return {};
-        plain.insert(plain.end(), {thing.onto, uint8_t(thing.behind), thing.rounds, 0});
+        plain.insert(plain.end(), {thing.onto, uint8_t(thing.behind), thing.rounds, thing.when});
         Little(plain, uint32_t(again)), Little(plain, uint32_t(steps.size()));
         for (const Showing::Step& step : steps) Little(plain, step.frames), Little(plain, uint32_t(step.picture)), Little(plain, uint32_t(step.picture < 0 ? 0 : step.left)), Little(plain, uint32_t(step.picture < 0 ? 0 : step.top));
     }
     for (const char c : std::string_view("oMOV")) files.moving.push_back(uint8_t(c));
-    Little(files.moving, 1, 4), Little(files.moving, uint32_t(plain.size()), 4);
+    // The first version knows no `when`: what doesn't need it is as it always was
+    const bool newer = std::ranges::any_of(all.things, [](const Showing& thing) { return thing.when; });
+    Little(files.moving, newer ? 2 : 1, 4), Little(files.moving, uint32_t(plain.size()), 4);
     const StageBytes packed = Pack(plain);
     files.moving.insert(files.moving.end(), packed.begin(), packed.end());
     return files;
@@ -1422,7 +1451,7 @@ std::string StageText(const OldStage& stage)
     for (size_t i = 0; i < stage.lines.size(); ++i) out += "line" + std::to_string(i + 1) + " " + std::string(stage.lines[i]) + "\n";
     std::array<char, 32> speeds{};
     std::snprintf(speeds.data(), speeds.size(), "far %08X %08X\n", unsigned(stage.far_x), unsigned(stage.far_y));
-    return out + speeds.data();
+    return out + speeds.data() + "made " + std::to_string(kMadeNow) + "\n";
 }
 
 fs::path StageFolder(const fs::path& data, std::string_view id) { return data / "stages" / fs::path(id); }

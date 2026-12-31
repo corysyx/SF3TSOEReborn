@@ -237,12 +237,13 @@ constexpr Thing kFirstBeerFairClosedThings[] = {
 constexpr ColourRows kFirstBeerFairClosedColours[] = {
     {0x1b9f88, 64, 36, 0x55f523512fc96acdull}, {0x1d2188, 100, 11, 0xccb492e76dfeae8full},
 };
+// The disc's picture has a plain lilac patch right of the stairs' foot, and what covers it leaves one line of it: 560, 421 to 431.
 constexpr Copy kFirstBeerFairClosedCopies[] = {
     {1, 558, 417, 5, 17, 553, 417, 0}, {1, 60, 60, 37, 340, 0, 0, kClear}, {1, 60, 430, 37, 40, 97, 430, kMirrored | kOver},
     {1, 60, 376, 24, 24, 140, 374, kOver}, {1, 84, 376, 13, 24, 140, 374, kMirrored | kOver}, {1, 60, 352, 24, 24, 140, 374, kMirrored | kOver},
     {1, 84, 352, 13, 24, 140, 374, kOver}, {1, 60, 328, 24, 24, 140, 374, kOver}, {1, 84, 328, 13, 24, 140, 374, kMirrored | kOver},
     {1, 60, 304, 24, 24, 140, 374, kMirrored | kOver}, {1, 84, 304, 13, 24, 140, 374, kOver}, {1, 60, 262, 37, 54, 224, 262, kOver},
-    {1, 116, 369, 12, 28, 140, 370, 0},
+    {1, 116, 369, 12, 28, 140, 370, 0}, {1, 560, 421, 1, 11, 559, 421, kOver},
 };
 
 // Ninja Village by Day
@@ -799,6 +800,21 @@ constexpr OldStage kStages[] = {
      {"B0F.PK", 0, kSecondFujiRetreatBoxes, {}, {}, kSecondFujiRetreatCopies, 0, 0, 128, 896, false}},
 };
 
+// From New Generation's own program: a table (0x8C18A804, 3 numbers of 16 bits for each stage) by how many rounds are over, 2 at most. Who won
+// doesn't matter. A look that no fighter's stage starts with isn't here: picked by itself, it stays. 2nd Impact changes the place only for Elena, and that
+// file isn't on the disc; what comes and goes at its fair and in its shrine is in old_stages_moving_2i.cpp.
+constexpr RoundPlaces kRoundPlaces[] = {
+    {"ng-ryu-village", {"ng-ryu-village", "ng-hot-spring", "ng-hot-spring"}},
+    {"ng-hot-spring", {"ng-hot-spring", "ng-ryu-village", "ng-ryu-village"}},
+    {"ng-hong-kong-street", {"ng-hong-kong-street", "ng-antique-shop", "ng-antique-shop"}},
+    {"ng-antique-shop", {"ng-antique-shop", "ng-hong-kong-street", "ng-hong-kong-street"}},
+    {"ng-london-night", {"ng-london-night", "ng-london-dusk", "ng-london-dusk"}},
+    {"ng-beer-fair", {"ng-beer-fair", "ng-beer-fair-closed", "ng-beer-fair-closed"}},
+    {"ng-beer-fair-closed", {"ng-beer-fair-closed", "ng-beer-fair-closed", "ng-beer-fair-closed"}},  // without the table that's there in round 2
+    {"ng-ninja-village-day", {"ng-ninja-village-day", "ng-ninja-village-dusk", "ng-ninja-village-night"}},
+    {"ng-hanging-bridge", {"ng-hanging-bridge", "ng-waterfall", "ng-waterfall"}},
+};
+
 consteval bool NumbersAreRight()
 {
     uint64_t seen = 0;
@@ -813,5 +829,6 @@ static_assert(NumbersAreRight(), "each stage has a number of its own, 0 to 62");
 }  // namespace
 
 std::span<const OldStage> OldStages() { return kStages; }
+std::span<const RoundPlaces> AllRoundPlaces() { return kRoundPlaces; }
 
 }  // namespace sf3tsoereborn::menu

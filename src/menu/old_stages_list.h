@@ -79,4 +79,11 @@ struct OldStage {
 
 std::span<const OldStage> OldStages();
 
+// The old games change some places between rounds. Each place is a whole folder of its own, made like a stage's; one that's only for this isn't in OldStages().
+struct RoundPlaces {
+    std::string_view id;                    // the stage that's picked
+    std::array<std::string_view, 3> shown;  // the folders in round 1 (always `id` itself), round 2, and from round 3 on. Three times itself: it's as in its first round in all.
+};
+std::span<const RoundPlaces> AllRoundPlaces();
+
 }  // namespace sf3tsoereborn::menu

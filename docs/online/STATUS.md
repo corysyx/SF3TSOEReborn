@@ -504,6 +504,10 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-31 (Track A): old stages **seen in the real game** (the player's recording): the STAGE SELECT page with all names, and New Generation's burning ruins, right colours and no holes. Mended: the large T of EGYPT
   and MEDITERRANEAN SEA, which is put together from three letters, fell apart, as the game draws the pieces the other way round than we thought; it doesn't matter any more. HERMIT'S GROTTO and
   TRANS-SIBERIAN RAILWAY have their signs. `kOnlineVersion` stays 29. Being made: what moves on the stages.
+- 2026-12-31 (Track A): **Custom Combo: the two shadows throw every fireball too. Needs `kOnlineVersion` 30: both PCs need the new version.** The user saw "no effect on projectiles" in the real game: with
+  his switches cancels are on all match long, and the fireball fixes of the last version only show up close. Now each fireball in a combo is three, 10 and 20 frames apart, for everybody who throws one. The shadows'
+  are see-through and weak, and a combo of nothing but fireballs gets weaker from the 9th on. The log has `[combo]` lines. How: [dip-switches.md](dip-switches.md). Checked in the emulator only, now with
+  the game's own shadows, health, stun and combo counter in the fights. **Not yet seen in the real game**: how the shadows' fireballs look, above all.
 - 2026-12-31 (Track A): **the old stages move.** 31 of 33 (the pier and the desert ruins stand still on the disc too). `kOnlineVersion` stays 29: nothing that's kept for a match online is touched, so two
   players may even see different things. The stages have to be **made again** in Extras, which says so; until then they stand still as before. `moving.bin` beside a stage's two files has all pictures of
   what moves; `src/menu/old_stage_moving_here.cpp` writes the changed squares over the game's own tiles, between two shown pictures. What moves is in `src/menu/old_stages_moving_{ng,2i}.cpp`,
@@ -511,3 +515,14 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Checked here by two who hadn't made it: the game's own loader and texture maker in the emulator against a picture put together separately, on all 31; the 420 saved places on eight, with frames taken
   back and rounds; the engine's own notice of written memory; every stage looked at. **Not yet in the real game.** If nothing moves there, the log says why after `[stages]`: `moves`, `stands still` or
   `nothing moves`. Not there: Elena's place in rounds 2 and 3 of 2nd Impact (not on the disc), rounds in another place, what goes on after a K.O., things at a speed between the two pictures.
+- 2026-12-31 (Track A): **"Button release input" in Esc, Controls, for each player. Needs `kOnlineVersion` 30: both PCs need the new version.** OFF: a move only comes out by pressing a button, not by letting go of one. It
+  goes to the other PC with the buttons of every frame, so a change is good from the next match on, ranked ones too. How, and what was checked: [controllers.md](../controllers.md). **Not yet in the real game**, nor online.
+- 2026-12-31 (Track A): **HD pictures on a friend's laptop** (his logs: Store Python, Quadro T1000 with 4 GB). Two faults of ours. On a new PC the first try always ended with "No module named
+  'xxhash'". And when the game was closed in the middle, the upscaler went on and held its folder, so each later try ended with "Cannot create a file when that file already exists", also after "Remove
+  them". Both are rebuilt here and fixed, and his PC gets out of it by itself. New: downloads go on where they were cut, other ways when the graphics card can't do it, a quick model for slow cards,
+  the time left, "Copy report", and a button that installs Python. How: [hd-menus.md](../hd-menus.md). Those who have the pictures keep them. `kOnlineVersion` isn't touched by it.
+  **Not yet run on Windows:** finding Python, winget, ending a leftover upscaler, and how fast the T1000 is.
+- 2026-12-31 (Track A): **old stages change place between rounds, and things happen at a K.O.** `kOnlineVersion` isn't touched by it, but 30 is needed for the two entries above. Ryu's and Ken's, Yun's and
+  Yang's trade places, Dudley's gets dark later, Ibuki's goes from day to dusk to night, Elena's bridge leads to the waterfall, and the beer fair closes. At a K.O.: Ibuki's companions, a vulture, a bear.
+  The stages have to be **made again** in Extras once more, which says so (`made` in `stage.txt`). Checked by somebody who hadn't made it: 33 stages made, 8 chains, 18 mixes of old and new folders, all
+  in the emulator. **Not yet in the real game.** The moving stages of the last version were: the user's log has 20 things in 1843 pictures, at most 0.24 ms each.

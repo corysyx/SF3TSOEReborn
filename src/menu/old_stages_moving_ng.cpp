@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "menu/old_stages_moving.h"
+#include "menu/old_stages_vulture.h"
 
 namespace sf3tsoereborn::menu {
 namespace {
@@ -26,7 +27,8 @@ struct Written {
     uint16_t again;     // the row that it goes on with after the last one
     std::span<const MovingBox> boxes;
     std::span<const Row> rows;
-    uint8_t scale = 64;
+    uint8_t scale = 64, rounds = 7, when = 0;
+    std::span<const MovingStep> steps = {};  // instead of rows; it stays at the last one
 };
 struct WrittenStage {
     std::string_view id;
@@ -444,6 +446,10 @@ constexpr Row kFirstHotSpring12[] = {
     {6, 132}, {31, 131}, {78, 128, 17, 6, 24}, {1, 144}, {126, 128}, {9, 129}, {36, 130, 15, 6}, {29, 135}, {54, 136, 9, 6}, {96, 137, 8, 6},
     {1, 144}, {56, 128}, {30, 129, 5, 6}, {55, 133}, {19, 128, 17, 7, 107}, {28, 128}, {9, 129}, {36, 130, 13, 6}, {29, 135}, {42, 136, 7, 6},
 };
+// The bear bows and roars from when the round is decided.
+constexpr Row kFirstHotSpring13[] = {
+    {44, 128}, {9, 129}, {36, 130, 6, 6}, {35, 136}, {30, 137, 5, 6}, {7, 142},
+};
 constexpr Written kFirstHotSpringThings[] = {
     {kNear, 83, 1, 64, false, false, false, 385, 432, 1, {}, kFirstHotSpring1},
     {kNear, 83, 1, 64, false, false, false, 119, 432, 1, {}, kFirstHotSpring2},
@@ -456,7 +462,8 @@ constexpr Written kFirstHotSpringThings[] = {
     {kNear, 76, 1, 90, false, false, false, 401, 455, 1, {}, kFirstHotSpring9},
     {kNear, 75, 1, 90, false, false, false, 849, 432, 1, {}, kFirstHotSpring10},
     {kNear, 74, 1, 90, false, false, false, 786, 447, 1, {}, kFirstHotSpring11},
-    {kNear, 73, 1, 90, false, false, false, 561, 464, 1, {}, kFirstHotSpring12},
+    {kNear, 73, 1, 90, false, false, false, 561, 464, 1, {}, kFirstHotSpring12, 64, 7, kUntilDecided},
+    {kNear, 73, 1, 90, false, false, false, 561, 464, 0, {}, kFirstHotSpring13, 64, 7, kDecided},
 };
 constexpr uint16_t kFirstHotSpringInstead[] = {
     1, 2, 4, 5, 7, 8, 9, 12, 13, 15, 16, 17,
@@ -928,11 +935,15 @@ constexpr Row kFirstBeerFairClosed1[] = {
     {1, 236}, {40, 237, 4, 10}, {10, 239}, {10, 238}, {10, 237}, {10, 236}, {10, 235}, {10, 234}, {10, 233}, {10, 232}, {10, 231},
     {30, 229, 2, 10, 10}, {60, 231, 6, 10},
 };
+// The table is still there in round 2, and gone in round 3.
+constexpr Row kFirstBeerFairClosedTable[] = {{60, 202}}, kFirstBeerFairClosedMug[] = {{60, 203}};
 constexpr Written kFirstBeerFairClosedThings[] = {
     {kNear, 86, 0, 64, false, false, false, 609, 431, 1, {}, kFirstBeerFair1},
+    {kNear, 85, 0, 64, false, false, false, 513, 442, 0, {}, kFirstBeerFairClosedMug, 64, 2},
     {kNear, 83, 0, 64, false, false, false, 607, 407, 1, {}, kFirstBeerFair2},
     {kNear, 83, 0, 64, false, false, false, 513, 288, 1, {}, kFirstBeerFairClosed1},
     {kNear, 80, 0, 64, false, false, false, 714, 439, 1, {}, kFirstBeerFair3},
+    {kNear, 73, 0, 64, false, false, false, 449, 456, 0, {}, kFirstBeerFairClosedTable, 64, 2},
 };
 constexpr uint16_t kFirstBeerFairClosedInstead[] = {
     1, 2, 3, 5,
@@ -991,6 +1002,61 @@ constexpr Row kFirstNinjaVillageDay7[] = {
 constexpr Row kFirstNinjaVillageDay8[] = {
     {1, 49}, {10, 50}, {30, 48, 2, 10, 10}, {40, 49, 2, 10, 10}, {60, 48, 2, 10},
 };
+// When Ibuki has lost, her companions jump up into the trees and come down to her.
+constexpr Row kFirstNinjaVillageDay9[] = {
+    {10, 0, 1, 1, 0, 513, 461}, {10, 1, 5, 2, 0, 513, 461}, {1, 5, 1, 1, 0, 513, 461}, {60, kGone},
+};
+constexpr Row kFirstNinjaVillageDay10[] = {
+    {12, 13, 4, 4, 0, 321, 460}, {2, 15, 1, 1, 0, 321, 460, 13, -17}, {8, 16, 1, 1, 0, 334, 443, 52, -71}, {1, 16, 1, 1, 0, 386, 372},
+    {1, 16, 1, 1, 0, 392, 362}, {4, 16, 1, 1, 0, 399, 353, 26, -38}, {2, 16, 1, 1, 0, 425, 315, 13, -20}, {4, 16, 1, 1, 0, 438, 295, 26, -39},
+    {2, 16, 1, 1, 0, 464, 256, 13, -21}, {1, 16, 1, 1, 0, 477, 235}, {60, kGone},
+};
+constexpr Row kFirstNinjaVillageDay11[] = {
+    {4, 54, 1, 1, 0, 481, 461}, {4, 55, 1, 1, 0, 481, 461, 0, -33}, {6, 55, 1, 1, 0, 481, 428, 0, -53}, {1, 55, 1, 1, 0, 481, 375},
+    {8, 55, 1, 1, 0, 481, 365, 0, -79}, {1, 55, 1, 1, 0, 481, 286}, {6, 55, 1, 1, 0, 481, 275, 0, -65}, {1, 55, 1, 1, 0, 481, 210},
+    {5, 55, 1, 1, 0, 481, 198, 0, -59}, {1, 55, 1, 1, 0, 481, 139}, {60, kGone},
+};
+constexpr Row kFirstNinjaVillageDay12[] = {
+    {37, kGone}, {3, 240, 1, 1, 0, 128, 129, 0, 13}, {2, 240, 1, 1, 0, 128, 142, 0, 8}, {1, 241, 11, 3, 0, 128, 150},
+    {13, 241, 11, 3, 1, 128, 155, 0, 52}, {4, 241, 11, 3, 14, 128, 207, 0, 15}, {2, 241, 11, 3, 18, 128, 222, 0, 7}, {1, 241, 11, 3, 20, 128, 229},
+    {1, 247, 5, 4, 3, 128, 232}, {4, 247, 5, 4, 4, 128, 236, 0, 14}, {3, 247, 5, 4, 8, 128, 250, 0, 10}, {5, 247, 5, 4, 11, 128, 260, 0, 16},
+    {1, 247, 5, 4, 16, 128, 276}, {3, 247, 5, 4, 17, 128, 280, 0, 9}, {3, 251, 1, 1, 0, 128, 289, 0, 8}, {1, 251, 1, 1, 0, 128, 297},
+    {2, 251, 1, 1, 0, 128, 301, 0, 6}, {3, 251, 1, 1, 0, 128, 307, 0, 8}, {2, 251, 1, 1, 0, 128, 315, 0, 5}, {1, 251, 1, 1, 0, 128, 320},
+    {1, 251, 1, 1, 0, 128, 321}, {4, 251, 1, 1, 0, 128, 324, 0, 10}, {2, 251, 1, 1, 0, 128, 334, 0, 4}, {1, 251, 1, 1, 0, 128, 338},
+    {1, 251, 1, 1, 0, 128, 339}, {7, 251, 1, 1, 0, 128, 342, 0, 15}, {6, 251, 1, 1, 0, 128, 357, 0, 12}, {1, 251, 1, 1, 0, 128, 369},
+    {1, 251, 1, 1, 0, 128, 370}, {1, 251, 1, 1, 0, 128, 373}, {3, 251, 1, 1, 0, 128, 375, 0, 5}, {2, 251, 1, 1, 0, 128, 380, 0, 3},
+    {1, 251, 1, 1, 0, 128, 383}, {2, 251, 1, 1, 0, 128, 384}, {2, 251, 1, 1, 0, 128, 386, 0, 3}, {13, 251, 1, 1, 0, 128, 389, 0, 14},
+    {9, 251, 1, 1, 0, 128, 403, 0, 7}, {4, 251, 1, 1, 0, 128, 410, 0, 2}, {6, 251, 1, 1, 0, 128, 412}, {5, 251, 1, 1, 0, 128, 413},
+    {16, 251, 1, 1, 0, 128, 412, 0, 2}, {16, 251, 1, 1, 0, 128, 414, 0, -2},
+};
+constexpr Row kFirstNinjaVillageDay13[] = {
+    {114, kGone}, {2, 108, 1, 1, 0, 80, 129, 0, 3}, {2, 108, 1, 1, 0, 80, 132, 0, 7}, {3, 108, 1, 1, 0, 80, 139, 0, 16},
+    {3, 108, 1, 1, 0, 80, 155, 0, 23}, {3, 108, 1, 1, 0, 80, 178, 0, 30}, {3, 108, 1, 1, 0, 80, 208, 0, 37}, {3, 108, 1, 1, 0, 80, 245, 0, 44},
+    {2, 108, 1, 1, 0, 80, 289, 0, 33}, {3, 108, 1, 1, 0, 80, 322, 0, 55}, {2, 108, 1, 1, 0, 80, 377, 0, 41}, {2, 108, 1, 1, 0, 80, 418, 0, 44},
+    {40, 109, 5, 8, 0, 80, 462}, {16, 115, 1, 1, 0, 80, 462}, {8, 116, 1, 1, 0, 80, 462}, {8, 117, 1, 1, 0, 80, 462}, {60, 118, 1, 1, 0, 80, 462},
+};
+constexpr Row kFirstNinjaVillageDay14[] = {
+    {70, kGone}, {3, 127, 1, 1, 0, 143, 226}, {1, 127, 1, 1, 0, 142, 227}, {4, 127, 1, 1, 0, 142, 229, -5, 7}, {4, 127, 1, 1, 0, 137, 236, -7, 13},
+    {3, 127, 1, 1, 0, 130, 249, -8, 13}, {1, 127, 1, 1, 0, 122, 262}, {1, 127, 1, 1, 0, 120, 266}, {1, 127, 1, 1, 0, 117, 272},
+    {3, 127, 1, 1, 0, 113, 277, -10, 18}, {4, 127, 1, 1, 0, 103, 295, -17, 28}, {3, 127, 1, 1, 0, 86, 323, -14, 25},
+    {3, 127, 1, 1, 0, 72, 348, -16, 27}, {1, 127, 1, 1, 0, 56, 375}, {1, 127, 1, 1, 0, 51, 385}, {1, 127, 1, 1, 0, 45, 394},
+    {3, 127, 1, 1, 0, 39, 405, -19, 32}, {1, 127, 1, 1, 0, 20, 437}, {2, 127, 1, 1, 0, 13, 449, -13, 23}, {2, 127, 1, 1, 0, 0, 472},
+    {11, 128, 6, 4, 1, 0, 472}, {3, 130, 1, 1, 0, 0, 472}, {6, 131, 1, 1, 0, 0, 472}, {4, 132, 1, 1, 0, 0, 472}, {4, 133, 1, 1, 0, 0, 472},
+    {60, 134, 1, 1, 0, 0, 472},
+};
+constexpr Row kFirstNinjaVillageDay15[] = {
+    {54, kGone}, {2, 188, 1, 1, 0, -33, 128, 0, 5}, {2, 188, 1, 1, 0, -33, 133, -1, 9}, {1, 188, 1, 1, 0, -34, 142}, {1, 188, 1, 1, 0, -35, 149},
+    {3, 188, 1, 1, 0, -35, 156, -3, 29}, {2, 188, 1, 1, 0, -38, 185, -3, 25}, {2, 188, 1, 1, 0, -41, 210, -3, 29},
+    {2, 188, 1, 1, 0, -44, 239, -3, 33}, {2, 188, 1, 1, 0, -47, 272, -4, 37}, {2, 188, 1, 1, 0, -51, 309, -4, 42},
+    {2, 188, 1, 1, 0, -55, 351, -4, 46}, {1, 188, 1, 1, 0, -59, 397}, {1, 188, 1, 1, 0, -62, 422}, {1, 188, 1, 1, 0, -64, 447},
+    {2, 192, 1, 1, 0, -67, 474}, {7, 157, 47, 1, 36, -67, 474}, {2, 157, 47, 4, 169, -67, 474}, {3, 157, 47, 4, 171, -67, 473, 0, -10},
+    {2, 157, 47, 4, 174, -67, 463, 0, -11}, {2, 157, 47, 4, 176, -67, 452, 0, -14}, {3, 157, 47, 4, 178, -67, 438, 0, -28},
+    {3, 157, 47, 4, 181, -67, 410, 0, -35}, {1, 157, 47, 4, 184, -67, 375}, {1, 157, 47, 4, 185, -67, 361}, {10, 157, 1, 1, 0, -67, 348},
+    {2, 158, 13, 4, 0, -67, 349, 0, 5}, {2, 158, 13, 4, 2, -67, 354, 0, 8}, {1, 158, 13, 4, 4, -67, 362}, {1, 158, 13, 4, 5, -67, 368},
+    {3, 158, 13, 4, 6, -67, 373, 0, 23}, {2, 158, 13, 4, 9, -67, 396, 0, 18}, {3, 158, 13, 4, 11, -67, 414, 0, 34}, {1, 158, 13, 4, 14, -67, 448},
+    {36, 162, 9, 4, 0, -67, 460}, {60, 171, 1, 1, 0, -67, 460},
+};
+constexpr Row kFirstNinjaVillageDayStands[] = {{60, 13}}, kFirstNinjaVillageDayHangs[] = {{60, 172}};
 constexpr Written kFirstNinjaVillageDayThings[] = {
     {kFar, 94, 0, 0, false, false, false, 128, 80, 1, kFirstNinjaVillageDayBox1, kFirstNinjaVillageDay1},
     {kFar, 94, 0, 0, false, false, false, 320, 240, 1, kFirstNinjaVillageDayBox2, kFirstNinjaVillageDay1},
@@ -1001,12 +1067,21 @@ constexpr Written kFirstNinjaVillageDayThings[] = {
     {kNear, 84, 0, 0, false, false, false, 736, 400, 1, kFirstNinjaVillageDayBox7, kFirstNinjaVillageDay3},
     {kNear, 84, 0, 0, false, false, false, 96, 352, 1, kFirstNinjaVillageDayBox8, kFirstNinjaVillageDay4},
     {kNear, 82, 1, 64, false, false, false, 641, 336, 1, {}, kFirstNinjaVillageDay5},
-    {kNear, 71, 0, 81, false, false, false, 513, 461, 1, {}, kFirstNinjaVillageDay6},
-    {kNear, 70, 0, 81, false, false, false, 481, 461, 1, {}, kFirstNinjaVillageDay7},
+    {kNear, 71, 0, 81, false, false, false, 513, 461, 1, {}, kFirstNinjaVillageDay6, 64, 7, kUntilDecided | kIbukiLost},
+    {kNear, 70, 0, 81, false, false, false, 481, 461, 1, {}, kFirstNinjaVillageDay7, 64, 7, kUntilDecided | kIbukiLost},
+    {kNear, 70, 0, 81, false, false, false, 497, 190, 0, {}, kFirstNinjaVillageDayHangs, 64, 7, kUntilDecided | kIbukiLost},
+    {kNear, 70, 0, 81, false, false, false, 321, 460, 0, {}, kFirstNinjaVillageDayStands, 64, 7, kUntilDecided | kIbukiLost},
+    {kNear, 70, 0, 81, false, false, false, 0, 0, 40, {}, kFirstNinjaVillageDay12, 64, 7, kDecided | kIbukiLost | kFromLoser},
+    {kNear, 69, 0, 81, false, false, false, 0, 0, 3, {}, kFirstNinjaVillageDay9, 64, 7, kDecided | kIbukiLost},
+    {kNear, 69, 0, 81, false, false, false, 0, 0, 16, {}, kFirstNinjaVillageDay13, 64, 7, kDecided | kIbukiLost | kFromLoser},
+    {kNear, 68, 0, 81, false, false, false, 0, 0, 10, {}, kFirstNinjaVillageDay10, 64, 7, kDecided | kIbukiLost},
+    {kNear, 68, 0, 81, false, false, false, 0, 0, 10, {}, kFirstNinjaVillageDay11, 64, 7, kDecided | kIbukiLost},
+    {kNear, 68, 0, 81, false, false, false, 0, 0, 25, {}, kFirstNinjaVillageDay14, 64, 7, kDecided | kIbukiLost | kFromLoser},
+    {kNear, 68, 0, 81, false, false, false, 0, 0, 35, {}, kFirstNinjaVillageDay15, 64, 7, kDecided | kIbukiLost | kFromLoser},
     {kNear, 18, 1, 64, false, false, false, 738, 496, 1, {}, kFirstNinjaVillageDay8},
 };
 constexpr uint16_t kFirstNinjaVillageDayInstead[] = {
-    1, 3, 5, 7,
+    1, 3, 4, 5, 6, 7,
 };
 constexpr uint8_t kFirstNinjaVillageDayInsteadBoxes[] = {
     9, 10, 11, 12, 13, 14,
@@ -1249,8 +1324,10 @@ constexpr Written kFirstHangingBridgeThings[] = {
     {kFar, 81, 0, 87, false, false, false, 0, 0, 1, {}, kFirstHangingBridge2, 13},
     {kFar, 79, 0, 64, false, false, false, 657, 512, 1, {}, kFirstHangingBridge3},
     {kNear, 79, 0, 87, false, false, false, 657, 464, 2, {}, kFirstHangingBridge4},
+    {kNear, 79, 0, 87, false, false, false, 0, 0, 0, {}, {}, 64, 7, kDecided | kFromCamera, kVultureComes},
     {kNear, 67, 0, 87, false, false, false, 657, 464, 5, {}, kFirstHangingBridge5},
     {kNear, 10, 0, 87, false, false, false, 0, 0, 65, {}, kFirstHangingBridge6},
+    {kNear, 10, 0, 87, false, false, false, 0, 0, 0, {}, {}, 64, 7, kDecided | kFromCamera, kVultureGoesPast},
 };
 constexpr uint16_t kFirstHangingBridgeInstead[] = {
     0, 1, 2, 12, 17,
@@ -1488,11 +1565,10 @@ constexpr WrittenStage kStages[] = {
     {"ng-burning-ruins", kFirstBurningRuinsInstead, kFirstBurningRuinsInsteadBoxes, kFirstBurningRuinsThings},
 };
 
-constexpr uint8_t kAllRounds = 7;
-
 std::vector<MovingStep> Steps(const Written& thing, uint16_t& again)
 {
-    std::vector<MovingStep> steps;
+    std::vector<MovingStep> steps(thing.steps.begin(), thing.steps.end());
+    if (!steps.empty()) again = uint16_t(steps.size() - 1);
     for (size_t i = 0; i < thing.rows.size(); ++i) {
         const Row& row = thing.rows[i];
         if (i == thing.again) again = uint16_t(steps.size());
@@ -1521,7 +1597,8 @@ Made Make()
         for (const Written& thing : stage.things) {
             uint16_t again = 0;
             made.steps.push_back(Steps(thing, again));  // a vector that's moved keeps its place in memory
-            things.push_back({thing.onto, thing.depth, thing.list, thing.row, thing.mirrored, thing.many_colours, thing.one_row, kAllRounds, thing.boxes, again, made.steps.back(), thing.scale});
+            things.push_back({thing.onto, thing.depth, thing.list, thing.row, thing.mirrored, thing.many_colours, thing.one_row, thing.rounds, thing.boxes, again, made.steps.back(), thing.scale,
+                              thing.when});
         }
         made.things.push_back(std::move(things));
         made.stages.push_back({stage.id, stage.instead, stage.instead_boxes, made.things.back()});

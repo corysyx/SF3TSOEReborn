@@ -41,11 +41,27 @@ the game's files: the list of those, with their sizes, is made once as the progr
   `TriggerPhysicalMemoryCallbacks` tells the engine which pages change; textures, their number and their size stay, so nothing is added to the engine's memory of pictures.
 - **Putting together** happens in a thread of its own, for the next picture: only the squares of 16 by 16 where a thing went away or came, and only those that look different are written.
 - **Time** is real time, 60 ticks a second, from the match's start. It stops when the fight does (`0x834363D0`, top bit), and frames that are played again online don't count.
-- **Rounds**: `0x83436208` counts from 0. It goes up before the screen is dark, so the change waits for `0x8232CFB0`, which puts the pictures back: the screen has been dark for four frames then and stays so for five.
+- **Rounds**: `0x83436208` counts from 0. It goes up before the screen is dark, so the change waits for `0x8232CFB0`, which puts the pictures back: the screen has been dark for about
+  five frames then and stays so for five. A double K.O. counts for two, as both win a round: after one in round 1 comes the third.
+- **The end of a round**: `0x83436004` is 2 while they fight, 3 for one frame as it's decided, 4 to a draw as time is over, 5 when both are down, 6 when one has won (`0x83435DB2`: who).
+  It's believed after 8 shown pictures, since online a K.O. can be taken back. Where the loser stands (`+0x64` of the fighter) and what the camera shows (`0x834402A4` + 192)
+  is taken in the frame that decides it.
 - **The end**: before the game lets go of a tile (`0x823712E8`) or makes new ones, writing stops, under a lock. Before each write the tiles are looked up again, and before the first one
   their dots have to be those of `stage13.ppg`.
 - **Not with `texture_dump_enabled`**: the engine would save each new picture of a tile.
 - `moving.bin` needs the rows of colours that `stage13.ppg` has, and in `still` also what was put onto the far picture for the near one's two missing tiles (`SaveCorner`), or it goes where something passes.
+
+**Another place from round 2 on** (`AllRoundPlaces()` in `src/menu/old_stages_list.h`; `src/menu/old_stage_moving_here.cpp`): each place is a whole folder like a stage's. The others are read
+and put together while the match goes on, by threads of their own. As `0x8232CFB0` runs, in the dark, everything is put in place that loading that folder would have made. If the folder
+isn't there, is broken or isn't read yet, the round stays where the last one was, and the log says why. The game's loader has no part in it, and nothing of it is kept for a match online.
+
+- **The file of pictures** stays in the game's memory for the whole match (list of files `0x83389B60`, 12 bytes each, kind `0x12`; 300,116 bytes), and each time that a tile is drawn, `0x822E5FF8`
+  reads its boxes and rows of colours from there. So the other place's file goes over it, and into both pictures' lists of where each tile's piece is (`+0x14`; the file is `+0x18`).
+- **Colours**: the 64 rows are 300 to 363 of the game's list at `0x833771A0` (128 bytes each). `0x8230A300` puts them there and then on the graphics card: a texture for each row, 256 by 1, of which 64 are
+  filled, 32 bits each. Their numbers are in the list that `0x83376E98` points to, and `0x83333460 + 0x4C * number` is what the game made. The game's thread writes the list, the one that draws the textures.
+- **Tiles**: all 62 at once, by the thread that draws, as the next picture has been shown. **The far picture's speed** comes from the 16 bytes behind the new file.
+- **The first round** of a rematch or of the next match has its own place: the game reads the files anew. If it ever begins a match without that, the first place is put back.
+- The same folder three times in the list: the stage was picked by itself, and what belongs to its first round is there in all of them.
 
 **On the STAGE SELECT page** (`src/menu/stage_choice.*`, `stage_plate*`): to the right of the game's own stages and RANDOM come 2nd Impact's, then New Generation's. The page keeps
 the stage in the byte `0x8343650A` (20: RANDOM). An old stage is `0x40` + its number there (`OldStage::number`, for good), so the page's state is saved and played again online like the
@@ -59,6 +75,7 @@ songs of the packs with those on the disc, whose program lists them by fighter: 
 ## What moves while playing
 
 Each stage's folder also has `moving.bin` (format: `src/menu/old_stage_moving_file.h`): the two pictures without what moves, all pictures of what moves, and when each is where.
+Since version 2 a thing can also start with each round or at its end, go at its end, and stand where the loser or the camera is then.
 San Francisco Pier and Ruins at Sunset have none, as nothing moves there. `stage13.ppg` shows how the stage starts, so without `moving.bin` it's the still stage.
 
 - **The lists** (`src/menu/old_stages_moving_2i.cpp`, `old_stages_moving_ng.cpp`; numbers only): for each thing its pieces or parts of the sheets, from the back to the front, with its steps in
@@ -66,13 +83,14 @@ San Francisco Pier and Ruins at Sunset have none, as nothing moves there. `stage
   the child with the doll at the fair and the two behind the table in São Paulo have a stretch of 30 to 40 s, cut where it's the same as at its start.
 - **Pictures that take turns** aren't things on the disc. In 2nd Impact's program, kind 14 of the things has scripts at `0x8C17D8DC` (20 bytes each; each step a time and a number) and writes the
   number to `0x8C71866C` + 4 * channel; `0x8C0F8D94` draws the stage's sheets by it, from lists of ten 32-bit numbers (layer, x, how wide, y, how high, sheet, x and y there, two more). That's
-  Ibuki's and Akuma's waterfalls, Akuma's fire, Ibuki's lanterns and Elena's river. Hugo's sails open as each round starts (`0x8C6B0B20` counts 11/60 s each; ours do it once for a match). The disc draws four of
+  Ibuki's and Akuma's waterfalls, Akuma's fire, Ibuki's lanterns and Elena's river. Hugo's sails open as each round starts (`0x8C6B0B20` counts 11/60 s each). The disc draws four of
   those 13 pictures from the same place, most likely by mistake: ours are each from their own. The land behind Necro's train is the third picture, 5 dots to the right in each 1/60 s.
 - **The maker** cuts each picture down to what isn't covered by something that stands still in front, so it can go on top. Mirrored edges and copied parts go along with what they're from; only things that
   wander aren't seen in copied parts. What would take too many cut pictures (clouds) stays whole, and what stands in front comes once more on top. The land behind the train is `behind`: only seen through holes.
 - **Colours**: a square's row suits all that's ever on it, by how long it's there. The nearest colour is the one with the least 3 r² + 5 g² + 2 b².
 - **By rounds**: at Hugo's fair the big mug and a crate are only there in round 1, one sleeps on the pier from round 2 on, and a table comes in round 3. Gill's shooting stars are in round 1 only. Elena's second
-  place is the missing `B09`, so hers is the bridge in all rounds. Her vulture flies away after 4 s, for good.
+  place is the missing `B09`, so hers is the bridge in all rounds. Her vulture flies away after 4 s, in each round.
+- **As a round is decided** (`when` in `old_stages_moving.h`): below, under "Rounds and K.O. in the disc's programs".
 - **Ours, not the disc's**: Oro's parrot flies on to the edges of our wider picture, at its last speed. The flag in São Paulo doesn't move in the disc's program, although it was noted from the video.
 - `tests/host/old_stage_look.cpp` puts a made stage together from its files and gives pictures or a film. `check` says whether `stage13.ppg` is the same as `moving.bin` at its start.
 
@@ -124,7 +142,7 @@ Seen in the "Fists Will Fly, at This Location" videos of the stages without figh
   of the picture and it goes black. Round 2 is another place: the winner lands among trees, a waterfall and an elephant. New Generation has it by day with two wrestlers on a beam,
   people and a rider on the elephant; 2nd Impact by night with a fire and the elephant asleep. In 2nd Impact those pictures are `B09`, which isn't on the disc.
 - **Yun and Yang, New Generation.** The game changes between the street with the tram and the antique shop after round 1. Yun starts in the street, Yang in the shop.
-- **Ibuki, New Generation.** After the K.O. the man in white, the big man and the child jump away, and others drop down from the trees.
+- **Ibuki, New Generation.** After the K.O. the man in white, the big man and the child jump away, and others drop down from the trees: only in round 1, and only when she has lost.
 - The videos' maker says that these also differ and aren't shown: New Generation's Winter Street (more kinds), Onsen Town in round 2, Ninja Village in rounds 2 and 3.
 - 2nd Impact's others (rooftop, pier, London, resort, retreat, tram, shop, train, São Paulo, Egypt, shrine) stay the same for the whole video. They show single rounds, so that
   isn't proof. Hugo's and Oro's aren't in the playlist; by the disc's tables Hugo's differs in each round and Gill's in round 2.
@@ -148,3 +166,19 @@ with the videos; none is in the game yet.
 - The program (`SFNG/SF3_1ST.BIN`, loaded at `0x8C010000`) first copies its data from `0x8C4C58A0` to `0x8C4D7CC0`; before that the table of things looks empty.
 - For 2nd Impact's missing `B09`: New Generation's waterfall in 2nd Impact's colours comes out mostly right (trees, cliffs, ground), but the sky is wrong, and the elephant and the
   far trees were drawn anew for 2nd Impact.
+
+### Rounds and K.O. in the disc's programs
+
+Read from both programs and from runs with their switches set by hand. Addresses are New Generation's, then 2nd Impact's.
+
+- **Which place.** The next round's start adds 1 to a number that begins at 0, up to 2 (`0x8C03AE1E`, `0x8C0BE348`), and a table has the place for each stage and number (`0x8C18A804`,
+  `0x8C1D591C`). Who won isn't looked at, a draw counts like any round, and all of the place's things are made anew each time. In `AllRoundPlaces()`: Ryu's village, then twice the hot spring;
+  Ken the other way round; Yun's street, then twice the shop; Yang the other way round; Dudley's night, then twice dusk; Ibuki's day, dusk, night; Elena's bridge, then twice the
+  waterfall. Yun's and Yang's places are the same pictures, colours and things. The beer fair is one picture with other things: closed from round 2 on, and the table with the mugs goes in round 3.
+- **2nd Impact** changes the place only for Elena (`B09`, not on the disc), and things for Hugo and Gill.
+- **Is the round decided?** One question (`0x8C085B08`, `0x8C0D7E70`) that only four kinds of things ask: the bear in the hot spring (18), who bows and roars from then on; Elena's vulture (53), the
+  same in both games; a man in New Generation's Winter Street (61) who is only there in a look that isn't ours; and Ibuki's companions (82), who also ask whether the loser is fighter 7.
+  The winner's side is `0x8C54528B`, the loser's `0x8C54528C`. Setting all of it by hand on every stage changed only one thing more: in Ryu's village up to 30 petals fall at once from then on, and not 16.
+- **Not done**: the last part of the vulture's flight is in front of the fighters on the disc, ours is always behind them. Then the bridge gives way and everybody falls, and at the start of round 2 the boards at the
+  waterfall fall into place: that can't be shown with fighters who stand there. The child of Ibuki's companions falls in a slightly different curve for each place on the disc; ours is the one for
+  the middle. The man in white isn't mirrored when she looks the other way. The petals stay as many as they are. People who are startled by a hit close by (`0x8C085A1E`, `0x8C085BA0`) go on as if nothing were.

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <mutex>
 #include <vector>
 
@@ -18,6 +19,21 @@ namespace {
 std::atomic<size_t> g_here = 0, g_still = 0;
 std::mutex g_lock;
 std::filesystem::path g_data;  // under the lock
+
+const RoundPlaces* PlacesOf(std::string_view id)
+{
+    const auto all = AllRoundPlaces();
+    const auto places = std::ranges::find(all, id, &RoundPlaces::id);
+    return places == all.end() ? nullptr : &*places;
+}
+
+int MadeBy(const std::filesystem::path& folder)
+{
+    std::ifstream in(folder / "stage.txt");
+    for (std::string word; in >> word;)
+        if (int number = 0; word == "made" && in >> number) return number;
+    return 1;
+}
 
 }  // namespace
 
@@ -38,14 +54,18 @@ void LookForOldStages(const std::filesystem::path& data)
             bad += " " + std::string(stage.id) + " (" + (files ? "an older one" : wrong) + ")";
             continue;
         }
-        // Made before the stages could move
-        if (std::ranges::find(MovingStages(), stage.id, &MovingStage::id) != MovingStages().end() && !std::filesystem::exists(folder / "moving.bin", error)) ++still;
+        // Made by a version that didn't have all of it yet
+        const RoundPlaces* places = PlacesOf(stage.id);
+        const auto missing = [&](std::string_view id) { return !std::filesystem::exists(StageFolder(data, id) / "Stage" / "stage13.ppg", error); };
+        if (MadeBy(folder) < kMadeNow || (std::ranges::find(MovingStages(), stage.id, &MovingStage::id) != MovingStages().end() && !std::filesystem::exists(folder / "moving.bin", error)) ||
+            (places && std::ranges::any_of(places->shown, missing)))
+            ++still;
         choices.push_back({std::string(stage.id), {std::string(stage.lines[0]), std::string(stage.lines[1]), std::string(stage.lines[2])}});
     }
     REXLOG_INFO("[stages] {} of {} old stages can be picked{}{}", choices.size(), OldStages().size(), bad.empty() ? "" : "; to be made again:", bad);
     g_here = choices.size();
     g_still = still;
-    if (still) REXLOG_INFO("[stages] {} stand still until they're made again", still);
+    if (still) REXLOG_INFO("[stages] {} are from an older version and lack something until they're made again", still);
     {
         const std::lock_guard hold(g_lock);
         g_data = std::filesystem::absolute(data);
@@ -65,7 +85,10 @@ std::optional<StageOfMatch> OldStageOfMatch()
     const auto stage = std::ranges::find(all, std::string_view(*id), &OldStage::id);
     if (stage == all.end()) return {};
     const std::lock_guard hold(g_lock);
-    return StageOfMatch{stage->game, stage->fighter, StageFolder(g_data, stage->id)};
+    StageOfMatch match{stage->game, stage->fighter, StageFolder(g_data, stage->id), {}};
+    if (const RoundPlaces* places = PlacesOf(stage->id))
+        for (const std::string_view id : places->shown) match.by_round.push_back(StageFolder(g_data, id));
+    return match;
 }
 
 // Which is whose was found by comparing each with the songs on a Double Impact disc, whose program has a list of the fighters' songs. The two

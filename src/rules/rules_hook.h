@@ -27,4 +27,7 @@ bool ExtrasOnline();
 // One of the game's own texts about the switches, in the player's language; empty when there is none.
 std::u16string SwitchText(const uint8_t* base, uint32_t number);
 
+// For the log: the custom combo that this fighter was in went over into a Super Art.
+void SayEndedBySuper(const uint8_t* base, uint32_t fighter);
+
 }  // namespace sf3tsoereborn::rules

@@ -76,7 +76,7 @@ constexpr Switch kSwitches[] = {
     {kBlockGauge, "S.A. Gauge on Block", 0, 4, "OFF|LOW|MEDIUM|HIGH|FULL",
      "How much blocking a hit adds to your Super Arts Gauge. FULL gives a whole Super Art for each hit."},
     {kCustomCombo, "Custom Combo", 0, 3, "OFF|SHORT|MEDIUM|LONG",
-     "MP + MK, even out of a move that hits, uses one Super Art: for 4, 6 or 10 seconds moves cancel into each other and shadows hit. Being hit or a Super Art ends it."},
+     "MP + MK, even out of a move that hits, uses one Super Art: for 4, 6 or 10 seconds moves cancel into each other, and shadows hit and throw too. Being hit or a Super Art ends it."},
     {kNewMoves, "New Moves", 1, 1, "OFF|ON", "Sean has a Hadoken of his own, with an EX one. Ryu and Ken can throw theirs in the air."},
 };
 static_assert(std::size(kSwitches) == kGameSwitches + 12);

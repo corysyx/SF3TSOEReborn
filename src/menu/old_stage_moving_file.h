@@ -2,12 +2,20 @@
 // The game shows the still stage without this file. While playing, the parts of the two pictures that change are put together anew from this and
 // written over the game's own tiles; nothing of it is in what's kept for a match online.
 //
-//   "oMOV", u32 version (1), u32 length of the rest unpacked, then the rest as one zlib stream:
+//   "oMOV", u32 version (1 or 2), u32 length of the rest unpacked, then the rest as one zlib stream:
 //   u8 rows[2][32 * 64]       for each square of 16 by 16 (far, near; from the left upper one, line by line): its row of 64 colours in bg130.bin
 //   u16 still[2][512 * 1024]  the two pictures without what moves, 1555 as in bg130.bin (0: nothing there)
 //   u16 count, then of each picture of something: u16 wide, u16 high, u16 dots[wide * high]  (0: nothing there; already mirrored, colours final)
 //   u16 count, then of each thing, from the back to the front: u8 onto (0 far, 1 near), u8 behind (1: only seen through the holes of `still`),
-//     u8 rounds (bits), u8 0, u16 again, u16 steps, and of each step: u16 frames, i16 picture (-1: none), i16 left, i16 top on the 1024 by 512 picture
+//     u8 rounds (bits: first, second, all later ones), u8 when, u16 again, u16 steps, and of each step: u16 frames, i16 picture (-1: none), i16 left, i16 top
+//     on the 1024 by 512 picture
+//
+// `when` is 0 in version 1. Its bits:
+//   0x03  the steps start: 0 with the match, 1 with each round, 2 as a round is decided (K.O., both at once, or time over), and it isn't there before
+//   0x04  it's gone from when the round is decided until the next one; not together with a start of 2
+//   0x08  `left` counts from where the loser stood then (from the middle between the two when nobody won)
+//   0x10  it comes, or goes, only when Ibuki lost; with a start of 2 or with 0x04
+//   0x20  `left` counts from the middle of what could be seen then. 0x08 or 0x20, not both, only with a start of 2 and on the near picture.
 //
 // The rows of a square are chosen so that every colour that's ever on it is in its row, or one that's as near as can be. They have to be those of
 // the squares in stage13.ppg, and `still` has to have all that's on that picture and doesn't move, also what the game's tiles make necessary.
@@ -29,16 +37,29 @@ inline constexpr int kLayers = 2, kLayerWide = 1024, kLayerHigh = 512, kSquareSi
 inline constexpr int kTileSide = 128, kTilesOfLayer = 32;  // 8 by 4
 inline constexpr size_t kMostOfMoving = 64 << 20;          // unpacked; what's bigger isn't one of ours
 
+// A time in a match, in ticks of 1/60 s
+struct StageMoment {
+    uint32_t tick = 0;                // since the match began
+    int round = 0;                    // from 0 on
+    uint32_t in_round = 0;            // since the round began
+    std::optional<uint32_t> decided = std::nullopt;  // since it was decided, if it is
+    int loser = kLayerWide / 2;       // where the loser stood then, on the near picture
+    int camera = kLayerWide / 2;      // and the middle of what could be seen of it
+    bool ibuki_lost = false;
+};
+
 // Puts the pictures together. The numbers of colours are what the game's tiles have: a byte a dot, a place in the square's row, 0 for "nothing there".
 class MovingPictures {
 public:
     // The stage's three files as they are: moving.bin, stage13.ppg and bg130.bin. Nothing when they're broken or don't belong together, and `wrong` says why.
+    // Without a moving.bin (empty) it's the still stage.
     static std::optional<MovingPictures> Read(std::span<const uint8_t> moving, std::span<const uint8_t> pictures, std::span<const uint8_t> colours,
                                               std::string& wrong);
 
-    // To a tick (1/60 s) since the match began, and a round from 0 on. Only what's different is put together anew. Changed() are then the squares that look
-    // different from before; the first time, from stage13.ppg. A square is 2048 * layer + 64 * line + column.
-    void Go(uint32_t tick, int round);
+    // Only what's different is put together anew. Changed() are then the squares that look different from before; the first time, from stage13.ppg.
+    // A square is 2048 * layer + 64 * line + column.
+    void Go(const StageMoment& moment);
+    void Go(uint32_t tick, int round) { Go(StageMoment{.tick = tick, .round = round, .in_round = tick}); }
     std::span<const uint16_t> Changed() const { return changed_; }
     void Again();  // back to stage13.ppg, as if just read
 
@@ -59,16 +80,21 @@ private:
         uint32_t until;  // the tick after its last
         int16_t picture, left, top;
     };
+    enum Start : uint8_t { kWithMatch, kWithRound, kDecided };
     struct Thing {
         uint8_t onto;
         bool behind;
         uint8_t rounds;
+        Start start;
+        bool ends, by_loser, by_camera, for_ibuki;
         uint16_t again;
         std::vector<Step> steps;
-        int now = -1;  // the step that's shown
+        int now = -1;   // the step that's shown
+        int apart = 0;  // and how far to the right
     };
     struct Box { int left, top, right, bottom; };
 
+    bool ReadMoving(std::span<const uint8_t> moving, std::string& wrong);
     Box Around(const Thing& thing, int step) const;  // cut off at the picture's edges
     template <class What> void EachSquare(const Thing& thing, int step, What&& what) const;
     bool PutTogether(uint16_t square);  // whether it looks different now

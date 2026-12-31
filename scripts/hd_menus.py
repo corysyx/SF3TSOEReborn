@@ -5,13 +5,19 @@ The result is a mod in mods/hd-menus that the game loads by itself: Esc, Extras 
 changed, and the pictures must never be shared or committed: they're made from the game's own. See docs/hd-menus.md.
 """
 import argparse
+import errno
+import getpass
 import hashlib
 import io
 import os
+import platform
+import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
+import sysconfig
 import time
 import traceback
 import urllib.request
@@ -22,6 +28,42 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools" / "hd-menus"
 MOD = ROOT / "mods" / "hd-menus"
 PACKAGES = ["numpy", "pillow", "xxhash"]
+# For when pip can't be used or can't reach the internet: the same files from PyPI, for 64-bit Windows, with the SHA-256 that PyPI gives for them.
+# ncnn is the upscaler's engine on the processor, for when no graphics card can do it.
+WHEELS = {
+    (3, 11): {
+        "numpy": ("2.4.6", "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147"),
+        "pillow": ("13.0.0", "d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3"),
+        "xxhash": ("4.1.0", "306a5538aa1152a3c411ebcce31a824721159495f391290ddcfa5b3f07c051a5"),
+        "ncnn": ("1.0.20261020", "2b7af908b1a30e2b15f90a9b35762aaf4a822bd6885d52263b7ac3414ff697b4"),
+    },
+    (3, 12): {
+        "numpy": ("2.6.0", "ab5d5c7f89194f1d0dc7c3595ec2394e47e3ff2633d954393bf2a2de84e209e4"),
+        "pillow": ("13.0.0", "ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b"),
+        "xxhash": ("4.1.0", "0e687251ab499b3e6efaa0ed18e65a577d805ee59d7ac5347716489f6972b7ac"),
+        "ncnn": ("1.0.20261020", "ea2b804ace61e77e6aedbbb165bf9856ac7aff6c383712dcd53b2914b639d392"),
+    },
+    (3, 13): {
+        "numpy": ("2.6.0", "7fb5108428ca11eee17d8323ffaa75a9e3b27dcf5a24d59195eaecbbc7a7a6a3"),
+        "pillow": ("13.0.0", "9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42"),
+        "xxhash": ("4.1.0", "3cb7f59ea87872554c5484afc43a7c1e6c5295f4b53e76a4bfffcf72b4a67877"),
+        "ncnn": ("1.0.20261020", "6d7a6572d289d508f03f0fa490a2c6702f6d4efac56ead2d1c454a6d1e3e68c9"),
+    },
+    (3, 14): {
+        "numpy": ("2.6.0", "5b527e3b2b601d6c9cd38ff18bdc06c8a78f22d79f2c691044d0e21302c57774"),
+        "pillow": ("13.0.0", "f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a"),
+        "xxhash": ("4.1.0", "095611209c1c5c92146a771da197cc72a71b3479cfd763aaa5ec719a29568d89"),
+        "ncnn": ("1.0.20261020", "33820e5c5f5c7023ddc547c33c17884eca73f2915e7d8b34899d98016abe5474"),
+    },
+    (3, 15): {
+        "numpy": ("2.6.0", "002ad0765dbfce4f8e3320583656825fd1c20e436d4988ee4d23a9cdf6d61a7f"),
+        "pillow": ("13.0.0", "d4737f50d23ddd11d6685faacbb9252887dde0bc7997127757247983d74399d6"),
+        "xxhash": ("4.1.0", "9dad8d4150c07f84633c542078e9eb8a1525d22cafab3e514b5d48afc0a1f80c"),
+        "ncnn": ("1.0.20261020", "88b831ae1208a70cfbbc2003933619c65cd8ccca5dc6bd31872fe525ac29a975"),
+    },
+}
+
+WHEEL_URL = "https://files.pythonhosted.org/packages/cp{py}/{first}/{name}/{file}"
 
 UPSCALER = {
     "win32": ("realesrgan-ncnn-vulkan-20220424-windows.zip", "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d"),
@@ -30,7 +72,12 @@ UPSCALER = {
 URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 # The one for photos. The one for drawn art (realesrgan-x4plus-anime) makes these painted faces into cartoons and changes the eyes.
 MODEL = "realesrgan-x4plus"
+# About 15 times faster and nearly as good, once hold_to() has been over it: for cards that would need hours, and for the processor.
+QUICK_MODEL = "realesr-animevideov3"
 AI_SCALE = 4
+LONG = 45 * 60  # seconds that the best way may need for all of it
+MEASURE = 60  # seconds of it before that's judged
+STUCK = 5 * 60  # seconds without a sign of life from the upscaler
 
 # Between the eyes of each character, in the game's own picture, and for the larger ones how much larger the face is. An upscaler makes eyes too white and too bright, and that's what one
 # looks at first, so there the result is held closest to the original.
@@ -119,7 +166,7 @@ PEOPLE = {"commandList_I8D", "replaybrowser_I5C", "Thumbnail_atlas", "Thumbnail_
 KEPT = {"controlConfig_I14", "controlConfig_I16", "controlConfig_I18", "controlConfig_I1A", "controlConfig_I25", "controlConfig_I29", "ingame_IA1"}
 TINY = 64  # Up to this size, seams show too: these take the AI's whole picture as well.
 VERSION = 3  # 2: some small ones are made another way, and those from before are made again: outdated(). 3: all_different()
-ROOM = 5_000_000_000  # bytes for all of it
+OTHER_PYTHON = 3  # how it ends when this Python can't be used: the game then tries the next one it has found
 
 # What there is: (name, zip in assets/zip, start of the names in it, way, times larger)
 #   painted    large paintings of characters: the AI's picture, with the eyes held close to the original (EYES)
@@ -145,75 +192,386 @@ SMALLEST = 17  # The console keeps smaller pictures in another way, and nothing'
 
 
 PROGRESS = None  # a file for the game's own menu, which starts this with --progress: src/menu/hd_pictures.cpp
+LOG = ROOT / "logs" / "hd-menus.log"
 
 
-def tell(state, done=0, total=0, text=""):
-    """state: busy, done or failed. A whole new file each time, so that it's never read half."""
+def clean(text):
+    """Without what tells who the player is: this goes into the report that they can send to a friend."""
+    text = re.sub(r"://[^/@\s]+@", "://", text)  # a proxy's name and password
+    for name, value in (("(home)", str(Path.home())), ("(home)", os.environ.get("USERPROFILE", ""))):
+        if len(value) > 3:
+            text = re.sub(re.escape(value).replace(r"\\", r"\\+"), name, text, flags=re.IGNORECASE)
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    for name, value in (("(user)", user), ("(pc)", platform.node())):
+        if len(value) > 2:
+            text = re.sub(r"(?<!\w)" + re.escape(value) + r"(?!\w)", name, text, flags=re.IGNORECASE)
+    return re.sub(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])", "(address)", text)
+
+
+def note(text):
+    """Into the log, at once, so that it's there however this ends."""
+    try:
+        with LOG.open("a", encoding="utf-8", errors="replace") as log:
+            log.write(time.strftime("%H:%M:%S ") + clean(str(text)).rstrip() + "\n")
+    except OSError:
+        pass
+
+
+def start_log():
+    global LOG
+    for LOG in (LOG, ROOT / "data" / LOG.name):  # the game looks in both for its report
+        try:
+            LOG.parent.mkdir(exist_ok=True)
+            if LOG.exists():
+                LOG.replace(LOG.with_name("hd-menus-before.log"))
+            LOG.touch()
+            break
+        except OSError:
+            continue
+    note(time.strftime("%Y-%m-%d, HD pictures, version ") + str(VERSION))
+    note(f"{platform.platform()} {platform.machine()}, {os.cpu_count()} processor threads")
+    kind = "Store" if "WindowsApps" in sys.executable or "WindowsApps" in sys.base_prefix else "ordinary"
+    note(f"Python {platform.python_version()}, {64 if sys.maxsize > 2**32 else 32} bits, {kind}: {sys.executable}")
+    note(f"Folder: {ROOT}" + (" (OneDrive)" if "onedrive" in str(ROOT).lower() else ""))
+    if sys.platform == "win32":
+        note("vulkan-1.dll is " + ("there" if has_vulkan() else "missing"))
+
+
+def tell(state, done=0, total=0, text="", help=""):
+    """state: busy, done or failed; help: which button may help. A whole new file each time, so that it's never read half."""
     if PROGRESS:
         fresh = PROGRESS.with_suffix(".part")
-        fresh.write_text(f"{state}\n{done}\n{total}\n{text}\n", encoding="utf-8")
         for _ in range(20):
             try:
+                fresh.write_text(f"{state}\n{done}\n{total}\n{text}\n{help}\n", encoding="utf-8")
                 fresh.replace(PROGRESS)
                 return
-            except PermissionError:  # it's being read just now
+            except OSError:  # it's being read just now, or looked at by an antivirus
                 time.sleep(0.05)
 
 
-def stop(text):
+def stop(text, help="", code=1):
     print("\n" + text)
-    tell("failed", text=text)
-    sys.exit(1)
+    note("STOPPED: " + text)
+    tell("failed", text=text, help=help)
+    sys.exit(code)
 
 
-def write_log(text):
-    log = ROOT / "logs" / "hd-menus.log"
-    log.parent.mkdir(exist_ok=True)
-    log.write_text(text, encoding="utf-8")
+def clear_away(folder):
+    """As far as it goes: a program that still runs or an antivirus can hold files in it. So nothing here may need a folder to be gone."""
+    if not folder.exists():
+        return
+    for path in [folder, *folder.rglob("*")]:
+        try:
+            path.chmod(0o755 if path.is_dir() else 0o644)  # files that were made read-only can't be removed on Windows
+        except OSError:
+            pass
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def unused(folder):
+    """A name next to it that nothing has yet."""
+    return folder.with_name(f"{folder.name}-{os.getpid()}-{time.time_ns() // 1000}")
+
+
+def find_tools():
+    """The folder for the tools, or another one when Windows doesn't let us write there, as on a PC where a removed one was still in use."""
+    global TOOLS
+    for TOOLS in (TOOLS, ROOT / "data" / "hd-tools"):
+        try:
+            trial = unused(TOOLS / "trial")
+            trial.mkdir(parents=True)
+            trial.rmdir()
+            return
+        except OSError as error:
+            note(f"{TOOLS.name} can't be used: {error}")
+    raise PermissionError("no folder for the tools")
+
+
+def swap(fresh, path):
+    """A finished file in place of the old one. Antivirus, OneDrive and the game may hold it for a moment."""
+    for left in range(20, -1, -1):
+        try:
+            return fresh.replace(path)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.25)
+
+
+# ---- Downloads ----
+
+class NotFetched(Exception):
+    pass
+
+
+class Changed(NotFetched):
+    """It arrived, but it's something else."""
+
+
+def curl_program():
+    """Part of Windows since 2018. It asks Windows itself which certificates to trust, which gets root certificates that a new PC doesn't have yet."""
+    if sys.platform != "win32":
+        return shutil.which("curl")
+    program = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
+    return str(program) if program.exists() else None
+
+
+def by_python(url, part, show):
+    have = part.stat().st_size if part.exists() else 0
+    request = urllib.request.Request(url, headers={"User-Agent": "hd-menus", **({"Range": f"bytes={have}-"} if have else {})})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        goes_on = answer.status == 206 and answer.headers.get("Content-Range", "").startswith(f"bytes {have}-")
+        have = have if goes_on else 0
+        size = answer.headers.get("Content-Length")
+        whole = have + int(size) if size else 0
+        with part.open("ab" if goes_on else "wb") as file:
+            while data := answer.read(1 << 16):
+                file.write(data)
+                have += len(data)
+                show(have)
+        if have < whole:
+            raise OSError(f"the connection was cut after {have} of {whole} bytes")
+
+
+def by_curl(url, part, show):
+    command = [curl_program(), "--location", "--fail", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1000",
+               "--speed-time", "45", "--continue-at", "-", "--output", str(part)]
+    proxy = urllib.request.getproxies().get("https")
+    if proxy:
+        command += ["--proxy", proxy]
+    process = subprocess.Popen([*command, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                               errors="replace")
+    try:
+        while process.poll() is None:
+            time.sleep(0.3)
+            if part.exists():
+                show(part.stat().st_size)
+        problem = process.stderr.read()
+    finally:
+        process.kill()
+        process.stderr.close()
+    if process.returncode:
+        if process.returncode == 33:  # the other side can't go on in the middle
+            part.unlink(missing_ok=True)
+        raise OSError(f"curl ended with {process.returncode}: {problem.strip()}")
+
+
+def digest(path):
+    found = hashlib.sha256()
+    with path.open("rb") as file:
+        while data := file.read(1 << 20):
+            found.update(data)
+    return found.hexdigest()
+
+
+def fetch(url, path, wanted, name):
+    """Goes on where it was cut, also the next time. Python's own way and curl take turns, as one often works where the other doesn't."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    last = [0.0]
+
+    def show(have):
+        if time.monotonic() - last[0] > 0.5:
+            last[0] = time.monotonic()
+            tell("busy", text=f"Downloading {name}: {have / 1e6:.0f} MB so far")
+
+    ways = [by_python, by_curl] if curl_program() else [by_python]
+    fails, wrong, turn = 0, 0, 0
+    while fails < 6 and turn < 40:
+        way = ways[turn % len(ways)]
+        turn += 1
+        before = part.stat().st_size if part.exists() else 0
+        problem = ""
+        try:
+            way(url, part, show)
+        except Exception as error:
+            if getattr(error, "errno", None) == errno.ENOSPC or getattr(error, "winerror", None) == 112:
+                raise
+            problem = f"{type(error).__name__}: {error}"
+        size = part.stat().st_size if part.exists() else 0
+        if size and digest(part) == wanted:
+            note(f"downloaded {path.name}, {size} bytes")
+            swap(part, path)
+            return path
+        note(f"{path.name}, {way.__name__}: {problem or 'another file came'}; {size} bytes so far")
+        if not problem or re.search(r"\b416\b", problem):  # whole, but not the right one: from the start again
+            part.unlink(missing_ok=True)
+            wrong += 1
+            if wrong == 3:
+                raise Changed(f"{path.name} isn't the file it should be")
+        fails = 0 if size > before + 500_000 and problem else fails + 1
+        if fails:
+            time.sleep(min(2 ** fails, 15))
+    raise NotFetched(f"{path.name}: {problem}")
+
+
+OTHER_NET = ("Something on this internet connection changes downloads: a sign-in page, an antivirus, or a school or work network. "
+             "Try another one, such as your phone's hotspot.")
+
+
+# ---- What's needed: three Python packages, and the upscaler ----
+
+def python_folders(end=""):
+    """Those with packages for this Python. A second one is there when the first was broken and couldn't be removed."""
+    first = TOOLS / f"python{sys.version_info.major}{sys.version_info.minor}{end}"
+    return [first, *(first.with_name(f"{first.name}-{number}") for number in range(2, 20))]
+
+
+def works(folder, code):
+    """In a Python of its own, as a package that fails half way can't be tried again in the same one."""
+    try:
+        done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, str(folder)], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", timeout=300)
+    except subprocess.TimeoutExpired:
+        note("trying the packages took too long")
+        return False
+    if done.returncode:
+        note("packages: " + (done.stderr.strip().splitlines() or [f"ended with {done.returncode}"])[-1])
+    return done.returncode == 0
+
+
+def pinned():
+    """The table's packages for this Python, or none."""
+    if sysconfig.get_platform() != "win-amd64" or sysconfig.get_config_var("Py_GIL_DISABLED"):
+        return {}
+    return WHEELS.get(sys.version_info[:2], {})
+
+
+def by_pip(names, folder):
+    done = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:", "--no-input",
+                           "--no-deps", "--retries", "2", "--timeout", "30", "--target", str(folder), *names],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+    if done.returncode:
+        note("pip:\n" + "\n".join(done.stderr.strip().splitlines()[-12:]))
+        if not pinned() and re.search("Retrying|ConnectionError|SSLError|timed out", done.stderr):
+            raise NotFetched("pip can't reach the internet")
+    return done.returncode == 0
+
+
+def by_hand(names, folder):
+    """A wheel is a zip file with the package in it."""
+    py = f"{sys.version_info.major}{sys.version_info.minor}"
+    for each in names:
+        name = each.partition("==")[0]
+        version, wanted = pinned()[name]
+        file = f"{name}-{version}-cp{py}-cp{py}-win_amd64.whl"
+        path = fetch(WHEEL_URL.format(py=py, first=name[0], name=name, file=file), TOOLS / "downloads" / file, wanted, "Python packages")
+        with zipfile.ZipFile(path) as archive:
+            archive.extractall(folder)
+    return True
+
+
+def install(names, folders, code):
+    """Puts the packages in a folder of their own, so nothing of the player's Python changes. Nothing comes back if this Python can't have them."""
+    for folder in folders:
+        if folder.exists() and works(folder, code):
+            return folder
+    fresh = unused(folders[0])
+    for way in [by_pip, by_hand] if pinned() else [by_pip]:
+        note(f"getting {', '.join(names)}: {way.__name__}")
+        if way(names, fresh) and works(fresh, code):
+            clear_away(folders[0])
+            place = next(folder for folder in folders if not folder.exists())
+            try:
+                swap(fresh, place)
+            except PermissionError:  # antivirus still looks through it; reading it is no trouble
+                note(f"{fresh.name} can't be renamed, so it's copied")
+                try:
+                    shutil.copytree(fresh, place)
+                except OSError as error:
+                    note(f"nor copied: {error}")
+                    clear_away(place)
+                    return fresh
+            clear_away(TOOLS / "downloads")
+            return place
+        clear_away(fresh)
+        fresh = unused(folders[0])
+    return None
 
 
 def get_packages():
-    folder = TOOLS / f"python{sys.version_info.major}{sys.version_info.minor}"
-    sys.path.insert(0, str(folder))
-    try:
-        import numpy, PIL, xxhash  # noqa: F401, E401
+    # All of it is tried in another Python first. In this one, a folder that isn't there yet would be remembered as having nothing, and the
+    # packages that pip puts there a moment later would never be found: "No module named 'xxhash'", each time that this ran on a new PC.
+    folders, code = python_folders(), "import numpy, xxhash; from PIL import Image; numpy.zeros(4).sum()"
+    folder = next((folder for folder in folders if folder.exists() and works(folder, code)), None)
+    if not folder and works(folders[0], code):  # they're part of the player's Python
         return
-    except ImportError:
-        pass
-    print("Getting three Python packages (once)...")
-    tell("busy", text="Downloading three Python packages")
-    done = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:",
-                           "--target", str(folder), *PACKAGES], stderr=subprocess.PIPE, text=True, errors="replace")
-    if done.returncode:
-        write_log(done.stderr or "")
-        stop("The Python packages couldn't be installed. Check the internet connection and try again, or send Claude logs\\hd-menus.log.")
+    if not folder:
+        print("Getting three Python packages (once)...")
+        tell("busy", text="Downloading three Python packages")
+        try:
+            folder = install(PACKAGES, folders, code)
+        except Changed:
+            stop(OTHER_NET)
+        except NotFetched:
+            stop("The Python packages couldn't be downloaded. Check the internet connection and try again: it goes on where it was.")
+        if not folder:
+            stop(f"Python {platform.python_version()} on this PC can't have what's needed. Install Python 3.13 (64-bit) from python.org, "
+                 "then try again.", "python", OTHER_PYTHON)
+    sys.path.insert(0, str(folder))
+
+
+def get_ncnn():
+    """For the processor. Nothing when it can't be had. What it names as needed too is only for its examples."""
+    try:
+        return install(["ncnn==" + WHEELS[3, 13]["ncnn"][0]], python_folders("-ncnn"), "import ncnn")
+    except (NotFetched, OSError) as error:
+        note(error)
+        return None
+
+
+def upscaler_files(folder):
+    models = [folder / "models" / f"{name}.{end}" for name in (MODEL, f"{QUICK_MODEL}-x{AI_SCALE}") for end in ("param", "bin")]
+    return folder / ("realesrgan-ncnn-vulkan.exe" if sys.platform == "win32" else "realesrgan-ncnn-vulkan"), models
 
 
 def get_upscaler():
     if sys.platform not in UPSCALER:
         stop("This works on Windows and Linux only.")
     name, wanted = UPSCALER[sys.platform]
-    folder = TOOLS / "realesrgan"
-    program = folder / ("realesrgan-ncnn-vulkan.exe" if sys.platform == "win32" else "realesrgan-ncnn-vulkan")
-    if (folder / "complete").exists():
-        return program
+    for folder in TOOLS.glob("realesrgan*"):
+        program, models = upscaler_files(folder)
+        if (folder / "complete").exists() and program.exists() and all(path.exists() for path in models):
+            return program
     print("Getting the AI upscaler, Real-ESRGAN (about 45 MB, once)...")
     tell("busy", text="Downloading the AI upscaler (45 MB)")
-    try:
-        with urllib.request.urlopen(URL + name, timeout=60) as answer:
-            data = answer.read()
-    except OSError as error:
-        stop(f"The download didn't work: {error}")
-    if hashlib.sha256(data).hexdigest() != wanted:
-        stop("The download isn't the file it should be, so it wasn't used. Tell Claude.")
-    shutil.rmtree(folder, ignore_errors=True)
+    # One that the player downloaded with the browser is as good.
+    path = next((path for place in (TOOLS, Path.home() / "Downloads") for path in (place / name,) if path.exists() and digest(path) == wanted), None)
+    if path:
+        note(f"the upscaler was there: {path}")
+    else:
+        try:
+            path = fetch(URL + name, TOOLS / name, wanted, "the AI upscaler (45 MB)")
+        except Changed:
+            stop(OTHER_NET)
+        except NotFetched as error:
+            note(error)
+            stop("The AI upscaler couldn't be downloaded. Try again: it goes on where it was. Or press Download with browser, "
+                 "leave the file in your Downloads folder, and then try again.", "upscaler")
+    for folder in TOOLS.glob("realesrgan*"):
+        if folder.is_dir():
+            clear_away(folder)
+    folder = TOOLS / "realesrgan"
+    if folder.exists():  # an upscaler that still runs from there
+        folder = unused(folder)
+        note("the old upscaler's folder is in use, so there's a second one")
+    program, _ = upscaler_files(folder)
     folder.mkdir(parents=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    with zipfile.ZipFile(path) as archive:
         for entry in archive.namelist():
             if entry.startswith("models/") or entry.startswith("vcomp") or entry == program.name:
                 archive.extract(entry, folder)
-    program.chmod(0o755)
-    (folder / "complete").touch()
+    if path.parent == TOOLS:
+        path.unlink(missing_ok=True)
+    if program.exists():
+        program.chmod(0o755)
+        (folder / "complete").touch()
+    else:  # the models alone are enough for the processor
+        note("the upscaler's program was taken away at once: an antivirus")
     return program
 
 
@@ -452,23 +810,225 @@ def write_dds(path, rgba):
     assert len(head) == 128
     fresh = path.with_suffix(".part")
     fresh.write_bytes(head + rgba.tobytes())
-    fresh.replace(path)
+    swap(fresh, path)
 
 
-def upscale(program, folder, gpu):
-    out = folder.with_name("out")
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir()
-    command = [str(program), "-i", str(folder), "-o", str(out), "-n", MODEL, "-s", str(AI_SCALE), "-f", "png",
-               "-m", str(program.parent / "models")]
-    if gpu is not None:
-        command += ["-g", str(gpu)]
-    done = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
-    wanted = {path.name for path in folder.iterdir()}
-    if done.returncode or {path.name for path in out.iterdir()} != wanted:
-        write_log(done.stderr or "")
-        stop("The AI upscaler stopped with a mistake. Update the graphics driver and try again, or send Claude logs\\hd-menus.log.")
-    return out
+# ---- The upscaler: from the best way to one that always works ----
+
+def has_vulkan():
+    return (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "vulkan-1.dll").exists()
+
+
+def seems_right(small, large):
+    """Some graphics cards give black or broken pictures and no error. Made small again, it has to be about the original."""
+    import numpy as np
+    from PIL import Image
+    try:
+        with Image.open(large) as picture:
+            if picture.size != (small.shape[1] * AI_SCALE, small.shape[0] * AI_SCALE):
+                return False
+            after = np.asarray(picture.convert("RGB").reduce(8 * AI_SCALE), np.float32)
+    except Exception as error:  # cut off in the middle
+        note(f"{large.name}: {error}")
+        return False
+    before = np.asarray(Image.fromarray(small).reduce(8), np.float32)
+    wrong = np.abs(before - after).max(2)
+    return wrong.mean() < 25 and (wrong > 90).mean() < 0.05
+
+
+class Upscaler:
+    def __init__(self, program, gpu, memory, best, quick):
+        self.program, self.models, self.best = program, program.parent / "models", best
+        self.left = 0  # dots still to do, for how long it will take
+        self.spent, self.did = 0.0, 0  # by the best way
+        self.cards_seen, self.ncnn = False, None
+        # (graphics card, model, size of the parts it's cut into). None: the upscaler picks the card, 0: it picks the size. The parts are what needs
+        # memory, and a part that takes over two seconds makes Windows think that the card hangs.
+        # A small card has the running game in it too, which leaves perhaps half, so there they're small from the start.
+        parts = [64] if 0 < memory < 3000 else [100, 64] if 0 < memory < 7000 else [0, 64]
+        self.ways = [] if quick else [(gpu, MODEL, size) for size in parts]
+        self.ways += [(gpu, QUICK_MODEL, size) for size in (*parts, 32)]
+        if not program.exists() or sys.platform == "win32" and not has_vulkan():
+            note("no graphics card can be used: " + ("no Vulkan" if program.exists() else "the program is gone"))
+            self.ways = []
+        self.ways.append("processor")
+        self.dead = set()
+        self.at = self.ways[0]
+
+    @staticmethod
+    def words(way):
+        if way == "processor":
+            return "the processor"
+        return f"{'the upscaler picks the card' if way[0] is None else f'card {way[0]}'}, {way[1]}, parts {way[2] or 'auto'}"
+
+    def alive(self, after=None):
+        rest = self.ways[self.ways.index(after) + 1:] if after else self.ways
+        return next((way for way in rest if way not in self.dead), None)
+
+    def see_cards(self, text):
+        """The upscaler lists them as it starts: [0 NVIDIA Quadro T1000]  queueC=... The others are tried before the processor."""
+        cards = dict(re.findall(r"^\[(\d+) (.+?)\]  queueC", text, re.MULTILINE))
+        if not cards or self.cards_seen:
+            return
+        self.cards_seen = True
+        note("graphics cards: " + ", ".join(f"{number} {name}" for number, name in cards.items()))
+        if len(cards) > 1:
+            place = self.ways.index("processor")
+            self.ways[place:place] = [(int(number), QUICK_MODEL, size) for number in cards for size in (64, 32)]
+
+    def command(self, way, folder, out):
+        if way == "processor":
+            places = map(str, (folder, out, self.models, self.ncnn, sys.path[0]))
+            return [sys.executable, str(Path(__file__).resolve()), "--processor", *places]
+        gpu, model, size = way
+        command = [str(self.program), "-i", str(folder), "-o", str(out), "-n", model, "-s", str(AI_SCALE), "-f", "png", "-m", str(self.models)]
+        if gpu is not None:
+            command += ["-g", str(gpu)]
+        if size:
+            command += ["-t", str(size), "-j", "1:1:1"]  # and one picture at a time
+        return command
+
+    def run(self, way, folder, out, dots, show):
+        """Returns what went wrong, or nothing."""
+        words = folder.with_name("words.txt")
+        # Small programs that sit between Vulkan and the card: in laptops with two cards they may show only one, and OBS records.
+        surroundings = {**os.environ, "DISABLE_LAYER_NV_OPTIMUS_1": "1", "DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1": "1",
+                        "DISABLE_VULKAN_OBS_CAPTURE": "1"}
+        begun = life = time.monotonic()
+        was, problem = (0, 0), ""
+        with words.open("wb") as file:
+            try:
+                process = subprocess.Popen(self.command(way, folder, out), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=file,
+                                           env=surroundings)
+            except OSError as error:
+                return f"couldn't start: {error}"
+            try:
+                while process.poll() is None:
+                    time.sleep(0.25)
+                    now, done = time.monotonic(), [path.name for path in out.iterdir()]
+                    if (len(done), words.stat().st_size) != was:
+                        was, life = (len(done), words.stat().st_size), now
+                        show(len(done))
+                    if not wanted_still():
+                        note("the game ended, or the player stopped it")
+                        sys.exit(1)
+                    if now - life > STUCK:
+                        problem = "stuck"
+                        break
+                    if way[1] == MODEL and not self.best:
+                        spent, did = self.spent + now - begun, self.did + sum(dots[name] for name in done)
+                        if spent > MEASURE and self.left * spent > LONG * did:
+                            problem = "slow"
+                            break
+            finally:
+                process.kill()
+                process.wait()
+        if way[1] == MODEL:
+            self.spent += time.monotonic() - begun
+            self.did += sum(dots[path.name] for path in out.iterdir())
+        text = words.read_text(encoding="utf-8", errors="replace")
+        self.see_cards(text)
+        if problem:
+            return problem
+        lines = [line for line in text.splitlines() if line.strip() and not re.match(r"[\d.,]+%|\[\d+ ", line)]
+        if process.returncode or lines:
+            return f"ended with {process.returncode & 0xFFFFFFFF:#x}. " + " / ".join(lines[-6:])
+        return ""
+
+    def upscale(self, folder, sources, show):
+        """All pictures of the folder, 4 times larger. Those that a way can't do go to the next one."""
+        out = folder.with_name("out")
+        out.mkdir()
+        todo = dict(sources)
+        dots = {name: small.shape[0] * small.shape[1] for name, small in sources.items()}
+        way, good_way, whole = self.at, None, len(todo)
+        for number in range(1000):
+            if way == "processor":
+                if self.ncnn is None:
+                    tell("busy", text="Downloading what the processor needs")
+                    self.ncnn = get_ncnn()
+                if not self.ncnn:
+                    break
+            tried = folder.with_name(f"try{number}")
+            tried.mkdir()
+            finished = whole - len(todo)
+            problem = self.run(way, folder, tried, dots, lambda n: show(finished + n))
+            good = [name for name, small in todo.items() if (tried / name).exists() and seems_right(small, tried / name)]
+            broken = sum((tried / name).exists() for name in todo) - len(good)
+            for name in good:
+                swap(tried / name, out / name)
+                (folder / name).unlink()
+                del todo[name]
+            shutil.rmtree(tried, ignore_errors=True)
+            if good and (good_way is None or way != "processor"):
+                good_way = way
+            if not todo:
+                break
+            note(f"{self.words(way)}: {len(good)} good, {broken} broken, {len(todo)} still to do. {problem}")
+            if way == "processor" and broken and not problem:
+                todo.clear()  # no way can do those, so the game's own show: make()
+                break
+            if problem == "slow":
+                print("  This graphics card would need hours, so the quick way is used.", flush=True)
+                self.dead |= {each for each in self.ways if each[1] == MODEL}
+            elif problem == "stuck" or "invalid gpu" in problem or problem.startswith("couldn't start"):
+                self.dead |= {each for each in self.ways if each != "processor" and each[0] == way[0]} | {way}
+                if not way[0] and problem.startswith("couldn't start"):  # it's the program, not the card
+                    self.dead |= {each for each in self.ways if each != "processor"}
+            elif not good and (problem or broken == whole):
+                self.dead.add(way)
+            way = self.alive(way)
+            if way is None:
+                break
+        if todo:
+            reason = "An antivirus took away the AI upscaler, realesrgan-ncnn-vulkan.exe" if not self.program.exists() \
+                else "The graphics card couldn't make the pictures"
+            stop(f"{reason}, and the slower way without it didn't work either. Update the graphics driver, close other games and try again. "
+                 "If it stops here again, press Copy report and send it.")
+        good_way = good_way or way
+        if good_way in self.dead:
+            good_way = self.alive()
+        if good_way != self.at:
+            note(f"from here on: {self.words(good_way)}")
+        self.at = good_way
+        return out
+
+
+def processor(folder, out, models, *packages):
+    """What the upscaler's program does, on the processor. It has no such way itself."""
+    sys.path[:0] = map(str, packages)
+    import ncnn
+    import numpy as np
+    from PIL import Image
+    net = ncnn.Net()
+    net.opt.num_threads = max(1, (os.cpu_count() or 2) // 2)  # half of them are only halves
+    model = models / f"{QUICK_MODEL}-x{AI_SCALE}"
+    if net.load_param(f"{model}.param") or net.load_model(f"{model}.bin"):
+        sys.exit("the model can't be read")
+    part, more = 200, 10  # a little more around each part, so that no seams show
+    for path in sorted(folder.iterdir()):
+        with Image.open(path) as picture:
+            rgb = np.asarray(picture.convert("RGB"), np.float32).transpose(2, 0, 1) / 255
+        _, height, width = rgb.shape
+        rgb = np.pad(rgb, ((0, 0), (more, more), (more, more)), mode="edge")
+        large = np.empty((height * AI_SCALE, width * AI_SCALE, 3), np.uint8)
+        for y in range(0, height, part):
+            for x in range(0, width, part):
+                high, wide = min(part, height - y), min(part, width - x)
+                step = net.create_extractor()
+                piece = np.ascontiguousarray(rgb[:, y:y + high + 2 * more, x:x + wide + 2 * more])  # ncnn only looks at it, so it has to stay
+                step.input("data", ncnn.Mat(piece))
+                failed, result = step.extract("output")
+                if failed:
+                    sys.exit(f"it ended with {failed}")
+                edge = more * AI_SCALE
+                result = np.array(result)[:, edge:edge + high * AI_SCALE, edge:edge + wide * AI_SCALE]
+                large[y * AI_SCALE:(y + high) * AI_SCALE, x * AI_SCALE:(x + wide) * AI_SCALE] = \
+                    np.clip(result * 255 + 0.5, 0, 255).astype(np.uint8).transpose(1, 2, 0)
+                print(f"{100 * (y * width + x) / (width * height):.0f}%", file=sys.stderr, flush=True)  # a sign of life
+        fresh = out.with_name("fresh.png")
+        Image.fromarray(large).save(fresh, compress_level=1)
+        fresh.replace(out / path.name)
 
 
 def all_different(textures):
@@ -551,13 +1111,19 @@ def big_portraits():
     return found
 
 
-def make(jobs, program, args, textures, portraits):
+def make(jobs, upscaler, textures, portraits, show):
+    """Returns how many couldn't be made."""
     import numpy as np
     from PIL import Image
-    work = TOOLS / "work"
-    shutil.rmtree(work, ignore_errors=True)
+    clear_away(TOOLS / "work")
+    work = unused(TOOLS / "work" / "now")  # a new one each time: an old one may be held by something
     (work / "in").mkdir(parents=True)
-    pictures = []
+    pictures, sources = [], {}
+
+    def give(name, picture):
+        Image.fromarray(picture).save(work / "in" / name)
+        sources[name] = picture
+
     for number, (_, title, way, scale, marks, data) in enumerate(jobs):
         rgba = np.asarray(Image.open(io.BytesIO(data)).convert("RGBA"))
         colour = fill_clear_parts(rgba)
@@ -567,25 +1133,48 @@ def make(jobs, program, args, textures, portraits):
                 notes.writelines(f"{mark} {title}\n" for mark in marks)
             pictures.append(None)
             continue
-        Image.fromarray(colour).save(work / "in" / f"{number}-colour.png")
+        give(f"{number}-colour.png", colour)
         shaped = rgba[..., 3].min() != rgba[..., 3].max()
         if shaped:
-            Image.fromarray(np.repeat(rgba[..., 3:], 3, 2)).save(work / "in" / f"{number}-alpha.png")
+            give(f"{number}-alpha.png", np.repeat(rgba[..., 3:], 3, 2))
         pictures.append((rgba, colour, shaped))
     if not any(pictures):
-        return
-    out = upscale(program, work / "in", args.gpu)
+        return 0
+    files = len(sources)
+    out = upscaler.upscale(work / "in", sources, lambda done: show(0.7 * done / files))  # the rest is for what comes after it
+    missed = 0
     for number, ((_, title, way, scale, marks, _), picture) in enumerate(zip(jobs, pictures)):
         if picture is None:
             continue
         rgba, colour, shaped = picture
-        size = (rgba.shape[1] * scale, rgba.shape[0] * scale)
-        read = lambda n, m: np.asarray(Image.open(out / f"{number}-{n}.png").convert(m).resize(size, Image.Resampling.LANCZOS))  # noqa: E731, B023
-        alpha = read("alpha", "L")[..., None] if shaped else np.full((size[1], size[0], 1), rgba[0, 0, 3], np.uint8)
-        result = finish(title, way, rgba, colour, read("colour", "RGB"), alpha, portraits)
+        if not all((out / f"{number}-{kind}.png").exists() for kind in (("colour", "alpha") if shaped else ("colour",))):
+            missed += 1
+            continue
+
+        def result(scale):
+            size = (rgba.shape[1] * scale, rgba.shape[0] * scale)
+
+            def read(kind, mode):
+                return np.asarray(Image.open(out / f"{number}-{kind}.png").convert(mode).resize(size, Image.Resampling.LANCZOS))
+
+            alpha = read("alpha", "L")[..., None] if shaped else np.full((size[1], size[0], 1), rgba[0, 0, 3], np.uint8)
+            return finish(title, way, rgba, colour, read("colour", "RGB"), alpha, portraits)
+
+        try:
+            try:
+                made = result(scale)
+            except MemoryError:
+                note(f"{title}: not enough memory for {scale} times, so 2 times")
+                made = result(2)
+        except MemoryError:  # the game's own shows, and the next start of this tries again
+            note(f"{title}: not enough memory")
+            missed += 1
+            continue
         for mark in marks:
-            write_dds(textures / f"{mark}.dds", result)
+            write_dds(textures / f"{mark}.dds", made)
+        show(0.7 + 0.3 * (number + 1) / len(jobs))
     shutil.rmtree(work, ignore_errors=True)
+    return missed
 
 
 def batches(jobs):
@@ -602,16 +1191,124 @@ def batches(jobs):
         yield batch
 
 
+GAME = None  # the game that started this: its number, and on Windows a handle to wait for its end
+
+
+def wanted_still():
+    """Windows should end this with the game, but on a friend's PC an upscaler went on after it and held its folder."""
+    if PROGRESS and (MOD / "stopped.txt").exists():  # menu/hd_pictures.cpp writes it, and takes it away before it starts this
+        return False
+    if not GAME:
+        return True
+    if sys.platform == "win32":
+        import ctypes
+        return ctypes.windll.kernel32.WaitForSingleObject(GAME[1], 0) != 0
+    try:
+        os.kill(GAME[0], 0)
+    except OSError:
+        return False
+    return True
+
+
+def is_python(number):
+    if sys.platform != "win32":
+        try:
+            return "python" in Path(f"/proc/{number}/comm").read_text()
+        except OSError:
+            return False
+    import ctypes
+    from ctypes import wintypes
+    windows = ctypes.WinDLL("kernel32")
+    windows.OpenProcess.restype = wintypes.HANDLE
+    windows.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    windows.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    windows.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = windows.OpenProcess(0x1000, False, number)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    known = windows.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size))
+    windows.CloseHandle(handle)
+    return bool(known) and Path(name.value).name.lower().startswith("python")
+
+
+def one_at_a_time():
+    """Two of these would write the same files. The lock goes by itself, however this ends. One that a game left behind is ended."""
+    lock, who = (TOOLS / "lock").open("a"), TOOLS / "running.txt"
+    for turn in range(40):
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            pass
+        else:
+            try:
+                who.write_text(f"{'game' if PROGRESS else 'window'} {os.getpid()}\n", encoding="utf-8")
+            except OSError as error:
+                note(f"running.txt can't be written: {error}")
+            return lock
+        if turn == 0 and PROGRESS:  # the game itself lets only one of its copies get here
+            try:
+                kind, number = who.read_text(encoding="utf-8").split()
+                if kind == "game" and is_python(int(number)):  # the number could be an old one that another program has by now
+                    note("one from an earlier game still runs, and is ended")
+                    os.kill(int(number), signal.SIGTERM)
+            except (OSError, ValueError):
+                pass
+        time.sleep(0.25)
+    stop("They're being made already, in another window.")
+
+
+def quiet_windows():
+    """No sleep while this runs, and no message boxes from what it starts: they'd wait behind the game for ever."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
+        ctypes.windll.kernel32.SetErrorMode(0x8003)
+
+
+def dots_of(job):
+    height, width = struct.unpack_from("<II", job[5], 12)
+    return height * width
+
+
 def main():
     parser = argparse.ArgumentParser(description="Makes sharper menu pictures from your own game files.")
     parser.add_argument("--again", action="store_true", help="make them all again")
     parser.add_argument("--only", nargs="*", help="only these, by name")
     parser.add_argument("--gpu", type=int, help="number of the graphics card, if it takes the wrong one")
+    parser.add_argument("--best", action="store_true", help="the slow, best way, also when it takes hours")
+    parser.add_argument("--quick", action="store_true", help="the quick way from the start")
+    parser.add_argument("--processor", nargs="+", type=Path, help=argparse.SUPPRESS)  # this script starts itself with it
+    parser.add_argument("--memory", type=int, default=0, help="of the graphics card, in MB")
+    parser.add_argument("--game", type=int, help="number of the program to end with")
     parser.add_argument("--progress", type=Path, help="a file to write to how far it is")
     args = parser.parse_args()
-    global PROGRESS
+    if args.processor:
+        return processor(*args.processor)
+    global PROGRESS, GAME
     PROGRESS = args.progress
     tell("busy", text="Starting")
+    start_log()
+    if args.game:
+        GAME = (args.game, 0)
+        if sys.platform == "win32":
+            import ctypes
+            GAME = (args.game, ctypes.windll.kernel32.OpenProcess(0x100000, False, args.game))
+            if not GAME[1]:
+                GAME = None
+    find_tools()
+    lock = one_at_a_time()  # noqa: F841, held until the end
+    if sys.version_info < (3, 9) or sys.maxsize < 2**32:
+        stop("The Python on this PC is too old, or the 32-bit one. Install Python 3.13 (64-bit) from python.org, then try again.", "python",
+             OTHER_PYTHON)
+    quiet_windows()
+    if not (ROOT / "assets" / "zip" / SETS[0][1]).exists():  # before anything is downloaded
+        stop("The game's files aren't in the assets folder yet. Run Setup.bat first.")
     get_packages()
     program = get_upscaler()
     dumps = read_dumps()
@@ -634,18 +1331,44 @@ def main():
                 (textures / f"{mark}.dds").unlink(missing_ok=True)
         if not args.only:
             stamp.write_text("2\n", encoding="utf-8")
+    note(f"{len(jobs)} pictures, made by version {before or 'none'}")
     todo = [job for job in jobs if args.again or not all(mark in left or (textures / f"{mark}.dds").exists() for mark in job[4])]
     print(f"{len(jobs)} pictures, {len(todo)} still to make." + (" You can close this and go on later." if todo else ""), flush=True)
-    if len(todo) > 100 and shutil.disk_usage(MOD).free < ROOM:
-        stop("There isn't enough room on this disk. The pictures need about 5 GB.")
+    need = sum(dots_of(job) * job[3] ** 2 * 4 * len(job[4]) for job in todo) + 500_000_000
+    free = shutil.disk_usage(MOD).free
+    note(f"graphics memory: {args.memory or 'not known'} MB")
+    note(f"{len(todo)} to make, {free / 1e9:.1f} GB free, {need / 1e9:.1f} GB needed")
+    if todo and free < need:
+        no_room(need)
     tell("busy", 0, len(todo), "Making the pictures")
     portraits = big_portraits() if any(job[1] in REDRAWN for job in todo) else {}
-    done, begun = 0, time.monotonic()
+    done, missed, begun, did = 0, 0, time.monotonic(), 0
+    upscaler = Upscaler(program, args.gpu, args.memory, args.best, args.quick)
+    whole = sum(map(dots_of, todo))
+    last = [0.0, 0.0]  # when the menu was told, and how much was done
     for batch in batches(todo):
-        make(batch, program, args, textures, portraits)
+        size = sum(map(dots_of, batch))
+        upscaler.left = 2 * (whole - did)  # colours, and how solid each dot is
+
+        def show(part, done=done, did=did, size=size, batch=batch):
+            now, much = time.monotonic(), did + part * size
+            if now - last[0] < 1 or much < last[1]:
+                return
+            last[:] = now, much
+            minutes = (now - begun) / much * (whole - much) / 60 if much else 0
+            text = f", about {minutes / 60:.0f} hours left" if minutes > 90 else f", about {max(1, minutes):.0f} minutes left"
+            text = text if now - begun > 60 and much > 0 else ""
+            tell("busy", done + int(part * len(batch)), len(todo), f"Making the pictures: {batch[0][0]}{text}")
+
+        missed += make(batch, upscaler, textures, portraits, show)
         done += len(batch)
-        tell("busy", done, len(todo), f"Making the pictures: {batch[0][0]}")
+        did += size
+        last[0] = 0
+        show(0, done, did)
         print(f"  {done} of {len(todo)}  ({batch[0][0]}, {(time.monotonic() - begun) / 60:.0f} minutes so far)", flush=True)
+        note(f"{done} of {len(todo)}, {batch[0][0]}")
+    if missed * 2 > len(todo):
+        stop("Most pictures came out wrong. Update the graphics driver and try again. If it stops here again, press Copy report and send it.")
     all_different(textures)
     if not args.only:
         stamp.write_text(f"{VERSION}\n", encoding="utf-8")
@@ -654,13 +1377,31 @@ def main():
     if not listing.exists():
         listing.write_text('[[mods]]\nid = "hd-menus"\nenabled = true\n', encoding="utf-8")
     print("\nStart the game to see them. For full sharpness: Esc, Display, Drawing size, 4K. Then start the game again.")
+    note(f"DONE in {(time.monotonic() - begun) / 60:.0f} minutes" + (f"; {missed} left out" if missed else ""))
     tell("done", len(jobs), len(jobs))
 
 
+def no_room(need=0):
+    size = f"{need / 1e9:.0f} GB" if need else "about 5 GB"
+    stop(f"There isn't enough room on the drive that the game is on. Make {size} free, then try again.")
+
+
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # a letter that the window can't show mustn't end it
+        if stream:
+            stream.reconfigure(errors="replace")
     try:
         main()
     except Exception as error:  # nobody sees the window when the game runs this
-        write_log(traceback.format_exc())
-        tell("failed", text=f"It stopped with a mistake: {error}. More is in logs\\hd-menus.log.".replace("\n", " "))
+        note(traceback.format_exc())
+        if getattr(error, "errno", None) == errno.ENOSPC or getattr(error, "winerror", None) == 112:
+            no_room()
+        if isinstance(error, PermissionError):
+            stop("Windows didn't let it write in the game's folder. If the folder is in Program Files or OneDrive, move it out of there. "
+                 "If Windows Security said that it blocked Python, allow it, then try again.")
+        if isinstance(error, zipfile.BadZipFile):
+            stop("One of the game's files in assets\\zip is damaged. Copy the folder assets from your unpacked game again.")
+        if isinstance(error, MemoryError):
+            stop("There isn't enough memory. Close other programs and try again: it goes on where it was.")
+        tell("failed", text=clean(f"It stopped with a mistake: {error}. Press Copy report and send it.").replace("\n", " "))
         raise

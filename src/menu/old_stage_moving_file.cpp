@@ -14,6 +14,7 @@ constexpr size_t kRowsOfColours = 64, kColoursOfRow = 64;
 constexpr size_t kDotsOfLayer = size_t(kLayerWide) * kLayerHigh;
 constexpr int kBiggest = 2048;  // a side of a picture
 constexpr uint8_t kNoTile = 0xFF;
+constexpr uint32_t kStart = 3, kEnds = 4, kByLoser = 8, kForIbuki = 16, kByCamera = 32;  // of a thing's `when`
 
 // Reads on from `at`, and stays at the end once there's too little left
 struct Reader {
@@ -117,42 +118,47 @@ size_t CornerOf(uint16_t square)
 
 }  // namespace
 
-std::optional<MovingPictures> MovingPictures::Read(std::span<const uint8_t> moving, std::span<const uint8_t> pictures, std::span<const uint8_t> colours,
-                                                   std::string& wrong)
+bool MovingPictures::ReadMoving(std::span<const uint8_t> moving, std::string& wrong)
 {
-    const auto no = [&](const char* why) { wrong = why; return std::nullopt; };
+    const auto no = [&](const char* why) { wrong = why; return false; };
     Reader head{moving};
     if (!head.Is("oMOV")) return no("it isn't one of ours");
-    if (head.Little(4) != 1) return no("it's from another version");
+    const uint32_t version = head.Little(4);
+    if (version != 1 && version != 2) return no("it's from another version");
     const size_t size = head.Little(4);
     if (!head.ok || size > kMostOfMoving) return no("it's too big");
     const auto packed = moving.subspan(head.at);
     const auto plain = Unpack(packed, size);
     if (!plain || !SumIsRight(packed, *plain)) return no("it's damaged");
 
-    MovingPictures all;
     Reader in{*plain};
     const auto rows = in.Take(size_t(kLayers) * kSquaresOfLayer);
-    all.rows_.assign(rows.begin(), rows.end());
-    if (!in.ok || !in.Dots(all.still_, kLayers * kDotsOfLayer)) return no("it ends too soon");
-    if (std::ranges::any_of(all.rows_, [](uint8_t row) { return row >= kRowsOfColours; })) return no("a row of colours that there isn't");
+    rows_.assign(rows.begin(), rows.end());
+    if (!in.ok || !in.Dots(still_, kLayers * kDotsOfLayer)) return no("it ends too soon");
+    if (std::ranges::any_of(rows_, [](uint8_t row) { return row >= kRowsOfColours; })) return no("a row of colours that there isn't");
 
     const size_t count = in.Little(2);
     for (size_t i = 0; i < count; ++i) {
         const int wide = int(in.Little(2)), high = int(in.Little(2));
         if (!in.ok || wide > kBiggest || high > kBiggest) return no("a picture that's too big");
-        all.pictures_.push_back({wide, high, all.dots_.size()});
-        if (!in.Dots(all.dots_, size_t(wide) * size_t(high))) return no("it ends too soon");
+        pictures_.push_back({wide, high, dots_.size()});
+        if (!in.Dots(dots_, size_t(wide) * size_t(high))) return no("it ends too soon");
     }
     const size_t things = in.Little(2);
     for (size_t i = 0; i < things; ++i) {
         Thing thing{};
         thing.onto = uint8_t(in.Little(1)), thing.behind = in.Little(1) != 0, thing.rounds = uint8_t(in.Little(1));
-        in.Take(1);
+        const uint32_t when = in.Little(1), start = when & kStart;
+        thing.start = Start(start), thing.ends = (when & kEnds) != 0;
+        thing.by_loser = (when & kByLoser) != 0, thing.by_camera = (when & kByCamera) != 0, thing.for_ibuki = (when & kForIbuki) != 0;
         thing.again = uint16_t(in.Little(2));
         const size_t steps = in.Little(2);
         if (!in.ok) return no("it ends too soon");
         if (thing.onto >= kLayers || (steps && thing.again >= steps)) return no("a thing that can't be");
+        if ((version == 1 && when) || when & ~(kStart | kEnds | kByLoser | kForIbuki | kByCamera) || start > kDecided || (thing.ends && start == kDecided) ||
+            (thing.for_ibuki && !thing.ends && start != kDecided) || (thing.by_loser && thing.by_camera) ||
+            ((thing.by_loser || thing.by_camera) && (start != kDecided || thing.onto != kLayers - 1)))
+            return no("a thing at a time that can't be");
         uint32_t until = 0;
         for (size_t k = 0; k < steps; ++k) {
             until += in.Little(2);
@@ -161,9 +167,18 @@ std::optional<MovingPictures> MovingPictures::Read(std::span<const uint8_t> movi
             if (picture < -1 || picture >= int(count)) return no("a picture that there isn't");
             thing.steps.push_back({until, int16_t(picture), int16_t(left), int16_t(top)});
         }
-        all.things_.push_back(std::move(thing));
+        things_.push_back(std::move(thing));
     }
-    if (in.at != plain->size()) return no("there's more in it than there should be");
+    return in.at == plain->size() || no("there's more in it than there should be");
+}
+
+std::optional<MovingPictures> MovingPictures::Read(std::span<const uint8_t> moving, std::span<const uint8_t> pictures, std::span<const uint8_t> colours,
+                                                   std::string& wrong)
+{
+    const auto no = [&](const char* why) { wrong = why; return std::nullopt; };
+    MovingPictures all;
+    if (moving.empty()) all.rows_.assign(kLayers * kSquaresOfLayer, 0);
+    else if (!all.ReadMoving(moving, wrong)) return {};
 
     if (colours.size() != 2 * kRowsOfColours * kColoursOfRow) return no("the colours aren't there");
     Reader own{colours};
@@ -177,13 +192,20 @@ std::optional<MovingPictures> MovingPictures::Read(std::span<const uint8_t> movi
     for (size_t square = 0; square < of_tiles.size(); ++square)
         if (of_tiles[square] == kNoTile) all.rows_[square] = kNoTile;
     bool fits = true;
-    for (const Thing& thing : all.things_)
-        for (int step = 0; step < int(thing.steps.size()); ++step)
-            all.EachSquare(thing, step, [&](uint16_t square) {
-                if (!all.marked_[square]) all.touched_.push_back(square);
-                all.marked_[square] = 1;
-                fits = fits && of_tiles[square] == all.rows_[square];
-            });
+    for (Thing& thing : all.things_) {
+        const auto everywhere = [&] {
+            for (int step = 0; step < int(thing.steps.size()); ++step)
+                all.EachSquare(thing, step, [&](uint16_t square) {
+                    if (!all.marked_[square]) all.touched_.push_back(square);
+                    all.marked_[square] = 1;
+                    fits = fits && of_tiles[square] == all.rows_[square];
+                });
+        };
+        // They can be anywhere
+        for (; (thing.by_loser || thing.by_camera) && thing.apart < kLayerWide; thing.apart += kSquareSide) everywhere();
+        everywhere();
+        thing.apart = 0;
+    }
     if (!fits) return no("the stage's tiles are from another making");
     // Each colour's place in its row, the first if it's there twice. Those that are in none are looked for when they're needed.
     for (const uint16_t square : all.touched_) {
@@ -200,7 +222,7 @@ std::optional<MovingPictures> MovingPictures::Read(std::span<const uint8_t> movi
 void MovingPictures::Again()
 {
     shown_ = own_;
-    for (Thing& thing : things_) thing.now = -1;
+    for (Thing& thing : things_) thing.now = -1, thing.apart = 0;
     changed_.clear();
     begun_ = false;
 }
@@ -211,7 +233,8 @@ MovingPictures::Box MovingPictures::Around(const Thing& thing, int step) const
     const Step& own = thing.steps[size_t(step)];
     if (own.picture < 0) return {};
     const Picture& picture = pictures_[size_t(own.picture)];
-    return {std::max(0, int(own.left)), std::max(0, int(own.top)), std::min(kLayerWide, own.left + picture.wide), std::min(kLayerHigh, own.top + picture.high)};
+    const int left = own.left + thing.apart;
+    return {std::max(0, left), std::max(0, int(own.top)), std::min(kLayerWide, left + picture.wide), std::min(kLayerHigh, own.top + picture.high)};
 }
 
 // Those that the game has no tile for are left out
@@ -238,9 +261,15 @@ int MovingPictures::StepOf(size_t which, uint32_t tick) const
     return int(it - thing.steps.begin());
 }
 
-void MovingPictures::Go(uint32_t tick, int round)
+void MovingPictures::Go(const StageMoment& moment)
 {
-    const int bit = std::clamp(round, 0, 2);
+    const int bit = std::clamp(moment.round, 0, 2);
+    const auto step_now = [&](size_t i) {
+        const Thing& thing = things_[i];
+        const bool decided = moment.decided && (!thing.for_ibuki || moment.ibuki_lost);
+        if (!(thing.rounds >> bit & 1) || (decided ? thing.ends : thing.start == kDecided)) return -1;
+        return StepOf(i, thing.start == kDecided ? *moment.decided : thing.start == kWithRound ? moment.in_round : moment.tick);
+    };
     to_do_.clear();
     changed_.clear();
     const auto mark = [&](uint16_t square) {
@@ -251,15 +280,14 @@ void MovingPictures::Go(uint32_t tick, int round)
     if (!begun_) std::ranges::for_each(touched_, mark);  // what the tiles show isn't known to be any of the steps
     for (size_t i = 0; i < things_.size(); ++i) {
         Thing& thing = things_[i];
-        const int next = thing.rounds >> bit & 1 ? StepOf(i, tick) : -1;
-        if (next == thing.now) continue;
-        const bool same = next >= 0 && thing.now >= 0 && std::ranges::equal(std::array{thing.steps[size_t(next)].picture, thing.steps[size_t(next)].left, thing.steps[size_t(next)].top},
+        const int next = step_now(i), from = thing.by_loser ? moment.loser : thing.by_camera ? moment.camera : 0;
+        const int apart = next < 0 ? 0 : std::clamp(from, 0, kLayerWide - 1);
+        if (next == thing.now && apart == thing.apart) continue;
+        const bool same = apart == thing.apart && next >= 0 && thing.now >= 0 && std::ranges::equal(std::array{thing.steps[size_t(next)].picture, thing.steps[size_t(next)].left, thing.steps[size_t(next)].top},
                                                                           std::array{thing.steps[size_t(thing.now)].picture, thing.steps[size_t(thing.now)].left, thing.steps[size_t(thing.now)].top});
-        if (begun_ && !same) {
-            EachSquare(thing, thing.now, mark);
-            EachSquare(thing, next, mark);
-        }
-        thing.now = next;
+        if (begun_ && !same) EachSquare(thing, thing.now, mark);
+        thing.now = next, thing.apart = apart;
+        if (begun_ && !same) EachSquare(thing, next, mark);
     }
     begun_ = true;
     for (const uint16_t square : to_do_) {
@@ -297,7 +325,7 @@ bool MovingPictures::PutTogether(uint16_t square)
             const Step& step = thing.steps[size_t(thing.now)];
             const Picture& picture = pictures_[size_t(step.picture)];
             for (int y = y1; y < y2; ++y) {
-                const uint16_t* from = &dots_[picture.dots + size_t(y - step.top) * size_t(picture.wide) + size_t(x1 - step.left)];
+                const uint16_t* from = &dots_[picture.dots + size_t(y - step.top) * size_t(picture.wide) + size_t(x1 - step.left - thing.apart)];
                 uint16_t* to = &dots[size_t((y - top) * kSquareSide + x1 - left)];
                 for (int x = x1; x < x2; ++x, ++from, ++to)
                     if (*from) *to = *from;

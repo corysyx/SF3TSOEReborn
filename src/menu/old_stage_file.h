@@ -25,6 +25,7 @@ std::array<uint8_t, kFarMark> FarMark(FarSpeed speed);
 
 struct StagePictures {
     int tiles = 0;
+    std::vector<uint32_t> starts;   // where each tile's piece is
     std::optional<FarSpeed> speed;  // when the 16 bytes are there
 };
 // Nothing when the pieces don't end with "pEND" inside `file`: the game would read on into memory and crash.

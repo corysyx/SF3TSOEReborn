@@ -21,6 +21,7 @@
 #include "moves/plates.h"
 #include "moves/versions.h"
 #include "rules/custom_combo.h"
+#include "rules/rules_hook.h"
 
 namespace {
 std::atomic<bool> g_on = false;
@@ -219,6 +220,7 @@ REX_HOOK_RAW(sub_822FBF78)
     if (const int hit = int16_t(Half(base, object + kHit)); fireball && fireball->hit && hit) PutHalf(base, object + kHit, uint32_t(hit < 0 ? -fireball->hit : fireball->hit));
     __imp__sub_822FBF78(ctx, base);
     if (fireball && Half(base, object + kHit)) PutHalf(base, object + kHurts, fireball->hurts);
+    sf3tsoereborn::rules::WeakenHit(base, object);
     // Ken's hits, without his fire.
     if (IsFighter(object) && ((g_on && sf3tsoereborn::moves::InUppercut(base, object)) || sf3tsoereborn::moves::DoesNotBurn(base, object))) PutHalf(base, object + kHurts, sf3tsoereborn::moves::kPlain);
 }
@@ -243,8 +245,10 @@ REX_HOOK_RAW(sub_823B3020)
     const uint32_t thrower = ctx.r3.u32, record = ctx.r4.u32 & 0xFF;
     PPCContext second = ctx;
     __imp__sub_823B3020(ctx, base);
+    if (int32_t(ctx.r3.u32) >= 0) sf3tsoereborn::rules::Threw(base, thrower, record);  // in a custom combo his shadows do as well
     if (int32_t(ctx.r3.u32) < 0 || !IsFighter(thrower) || !sf3tsoereborn::moves::IsAirFireball(int(Half(base, thrower + kNumber)), record) || !PlanFor(thrower).two_fireballs) return;
     __imp__sub_823B3020(second, base);
+    if (int32_t(second.r3.u32) >= 0) sf3tsoereborn::rules::ThrewAnother(base, thrower);
 }
 
 // One frame of an attack of Ryu's (0x82462F08) or Ken's (0x82467A50), by its number. The air Hadoken is Akuma's, with his paths.
@@ -547,7 +551,7 @@ REX_HOOK_RAW(sub_82358658)
     if (!IsFighter(fighter)) return AskForSuper(ctx, base);
     sf3tsoereborn::rules::SuperInCombo combo(base, fighter);  // with a stock left it can end a custom combo
     AskForSuper(ctx, base);
-    if (int16_t(ctx.r3.u32)) combo.CameOut();
+    if (int16_t(ctx.r3.u32) && combo.CameOut()) sf3tsoereborn::rules::SayEndedBySuper(base, fighter);
 }
 
 #endif

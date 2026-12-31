@@ -6,13 +6,17 @@
 
 #include "demo/demo.h"
 #include "lobby/lobby_rules.h"
+#include "moves/button_release_hook.h"
 #include "moves/new_moves_hook.h"
 #include "rules/custom_combo.h"
 #include "rules/full_gauge.h"
 #include "rules/gauge_numbers.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -129,6 +133,7 @@ void SetFight(uint8_t* base, const std::optional<sf3tsoereborn::rules::RuleBytes
     using namespace sf3tsoereborn::rules;
     g_block_gauge = extras ? BlockGauge((*extras)[kBlockGauge]) : 0;
     g_combo_frames = extras ? ComboFrames((*extras)[kCustomCombo]) : 0;
+    sf3tsoereborn::moves::KeepReleaseInput(base);
     sf3tsoereborn::moves::UseNewMoves(base, extras && (*extras)[kNewMoves] != 0);
 }
 
@@ -424,6 +429,9 @@ REX_EXTERN(__imp__sub_822CC590);
 REX_EXTERN(__imp__sub_822F95E0);
 REX_EXTERN(__imp__sub_82357B78);
 REX_EXTERN(__imp__sub_82358110);
+REX_EXTERN(__imp__sub_822C0E38);
+REX_EXTERN(__imp__sub_822CC430);
+REX_EXTERN(__imp__sub_823B3020);  // (who throws it, its record): makes a fireball
 REX_EXTERN(sub_8239E3D8);  // (fighter): a frame of one who's free
 REX_EXTERN(sub_82391D08);  // (frames): the background goes dark
 REX_EXTERN(sub_823A5300);  // (fighter, place in the table at 0x820CFD58): a Super Art's flash
@@ -462,6 +470,41 @@ bool IsFighter(uint32_t at)
     return at == kFighters || at == kFighters + kFighterSize;
 }
 
+// For the log only. Online, frames are played again, so what was said a moment ago isn't said once more.
+void Say(uint32_t fighter, const std::string& text)
+{
+    constexpr auto kAgain = std::chrono::milliseconds(500);
+    constexpr size_t kKept = 4;
+    struct Said { std::string text; std::chrono::steady_clock::time_point when; };
+    static std::mutex mutex;
+    static std::array<Said, kKept> said;
+    static size_t next = 0;
+    const std::string line = "player " + std::string(fighter == sf3tsoereborn::rules::kFighters ? "1" : "2") + ": " + text;
+    const auto now = std::chrono::steady_clock::now();
+    const std::lock_guard lock(mutex);
+    for (const Said& each : said)
+        if (each.text == line && now - each.when < kAgain) return;
+    said[next++ % kKept] = {line, now};
+    REXLOG_INFO("[combo] {}", line);
+}
+
+void SayStart(const uint8_t* base, uint32_t fighter, std::string_view from)
+{
+    using namespace sf3tsoereborn::rules;
+    constexpr uint32_t kNumber = 0x39C, kPlace = 0x64;
+    const auto half = [base](uint32_t at) { return int(int16_t(base[at] << 8 | base[at + 1])); };
+    const uint32_t other = fighter == kFighters ? kFighters + kFighterSize : kFighters;
+    Say(fighter, "a custom combo of fighter " + std::to_string(half(fighter + kNumber)) + " starts " + std::string(from) + ", for " +
+                     std::to_string(ComboLeft(base, fighter)) + " frames, " + std::to_string(std::abs(half(fighter + kPlace) - half(other + kPlace))) + " away");
+}
+
+void SayEnd(const uint8_t* base, uint32_t fighter, std::string_view how)
+{
+    const auto shots = sf3tsoereborn::rules::ShotsOf(base, fighter);
+    Say(fighter, "it ended: " + std::string(how) + "; fireballs: " + std::to_string(shots.own) + " of his own, " + std::to_string(shots.shadows) +
+                     " of his shadows");
+}
+
 // True: both mediums were for a combo, and the game looks no further.
 bool PressedCombo(PPCContext& ctx, uint8_t* base)
 {
@@ -469,24 +512,34 @@ bool PressedCombo(PPCContext& ctx, uint8_t* base)
     const int frames = g_combo_frames.load();
     const Press press = frames ? sf3tsoereborn::rules::PressCombo(base, ctx.r3.u32, frames) : Press::kNothing;
     if (press == Press::kNothing) return false;
-    if (press == Press::kStarted) StopFight(ctx, base, ctx.r3.u32);
+    if (press == Press::kStarted) {
+        SayStart(base, ctx.r3.u32, sf3tsoereborn::rules::InAir(base, ctx.r3.u32) ? "in the air" : "standing free");
+        StopFight(ctx, base, ctx.r3.u32);
+    }
     ctx.r3.u64 = 1;
     return true;
 }
 
 }  // namespace
 
+void sf3tsoereborn::rules::SayEndedBySuper(const uint8_t* base, uint32_t fighter) { SayEnd(base, fighter, "a Super Art"); }
+
 REX_HOOK_RAW(sub_823416F8)
 {
+    using sf3tsoereborn::rules::End;
     const int frames = g_combo_frames.load();
     const uint32_t fighter = ctx.r3.u32;
+    const bool special = base[fighter + 0x28] || base[fighter + 0x29] >= 0x10;  // the move that he's in
     if (frames && sf3tsoereborn::rules::CancelCombo(base, fighter, frames)) {
+        SayStart(base, fighter, special ? "out of a special move" : "out of a normal");
         PPCContext call = ctx;  // as in StopFight
         call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
         sub_8239E3D8(call, base);  // he stands before the fight stops, as his picture goes on meanwhile
         StopFight(ctx, base, fighter);
     }
-    if (frames) sf3tsoereborn::rules::StepCombo(base, fighter, frames);
+    if (frames)
+        if (const End end = sf3tsoereborn::rules::StepCombo(base, fighter, frames); end != End::kNot)
+            SayEnd(base, fighter, end == End::kTime ? "the time was up" : end == End::kHit ? "he was hit or thrown" : "the round was over");
     __imp__sub_823416F8(ctx, base);
 }
 
@@ -494,6 +547,28 @@ REX_HOOK_RAW(sub_823410B0)
 {
     if (g_combo_frames) sf3tsoereborn::rules::ResetCombo(base, ctx.r3.u32);
     __imp__sub_823410B0(ctx, base);
+}
+
+// Notes where both fighters are, and what they look like, for all kinds of shadows. It runs after both have done their frame and before anything
+// that they threw does its own, so a shadow's fireball that's made here sets off just as the fighter's did.
+REX_HOOK_RAW(sub_822C0E38)
+{
+    using namespace sf3tsoereborn::rules;
+    const PPCContext before = ctx;
+    __imp__sub_822C0E38(ctx, base);
+    if (!g_combo_frames) return;
+    for (const uint32_t fighter : {kFighters, kFighters + kFighterSize})
+        for (int shadow = 0; shadow < 2; ++shadow) {
+            const uint32_t record = ShadowThrows(base, fighter, shadow);
+            if (!record) continue;
+            ShadowThrow at(base, fighter, shadow);
+            PPCContext call = before;  // as in StopFight
+            call.r1.u64 = (before.r1.u32 - 0x200) & ~0xFu;
+            call.r3.u64 = fighter;
+            call.r4.u64 = record - 1;
+            __imp__sub_823B3020(call, base);
+            if (int32_t(call.r3.u32) >= 0) at.Made();
+        }
 }
 
 REX_HOOK_RAW(sub_823598B8)
@@ -518,6 +593,14 @@ REX_HOOK_RAW(sub_822CC590)
         ctx.r3.u64 = sf3tsoereborn::rules::StillOut(base, fighter, command);
 }
 
+// (fighter, frames, whether not all of them): the things that he has out stand still
+REX_HOOK_RAW(sub_822CC430)
+{
+    const uint32_t fighter = ctx.r3.u32, frames = ctx.r4.u32 & 0xFFFF;
+    __imp__sub_822CC430(ctx, base);
+    if (g_combo_frames && IsFighter(fighter)) sf3tsoereborn::rules::StopShots(base, fighter, frames);
+}
+
 // (object, command): one of the commands moves are written in, "with this Super Art running go on in another way". Oro's punches become the
 // grabs of Kishin-Riki by it, and Yun's normals those of Genei Jin. A custom combo is neither, though the gauge is in use.
 REX_HOOK_RAW(sub_822F95E0)
@@ -533,18 +616,20 @@ REX_HOOK_RAW(sub_822F95E0)
 // Whether a Super Art that needs a full gauge comes out now: Akuma's, and those of Gill. All others are asked for in new_moves_hook.cpp.
 REX_HOOK_RAW(sub_82357B78)
 {
-    if (!g_combo_frames || !IsFighter(ctx.r3.u32)) return __imp__sub_82357B78(ctx, base);
-    sf3tsoereborn::rules::SuperInCombo combo(base, ctx.r3.u32);
+    const uint32_t fighter = ctx.r3.u32;
+    if (!g_combo_frames || !IsFighter(fighter)) return __imp__sub_82357B78(ctx, base);
+    sf3tsoereborn::rules::SuperInCombo combo(base, fighter);
     __imp__sub_82357B78(ctx, base);
-    if (ctx.r3.u32) combo.CameOut();
+    if (ctx.r3.u32 && combo.CameOut()) sf3tsoereborn::rules::SayEndedBySuper(base, fighter);
 }
 
 REX_HOOK_RAW(sub_82358110)
 {
-    if (!g_combo_frames || !IsFighter(ctx.r3.u32)) return __imp__sub_82358110(ctx, base);
-    sf3tsoereborn::rules::SuperInCombo combo(base, ctx.r3.u32);
+    const uint32_t fighter = ctx.r3.u32;
+    if (!g_combo_frames || !IsFighter(fighter)) return __imp__sub_82358110(ctx, base);
+    sf3tsoereborn::rules::SuperInCombo combo(base, fighter);
     __imp__sub_82358110(ctx, base);
-    if (ctx.r3.u32) combo.CameOut();
+    if (ctx.r3.u32 && combo.CameOut()) sf3tsoereborn::rules::SayEndedBySuper(base, fighter);
 }
 
 // Nobody has an overhead in the air, so there it goes where the game asks for a taunt, just before throws and attacks.

@@ -51,6 +51,7 @@ std::optional<StagePictures> LookThrough(std::span<const uint8_t> file)
         if (file.size() - at < 8) return {};
         const uint64_t size = (uint64_t(Big(file, at + 4)) + 3) / 4 * 4;
         if (size < 16 || size > file.size() - at) return {};
+        found.starts.push_back(uint32_t(at));
         at += size_t(size);
     }
     if (!Is(file, at, kEnd)) return {};

@@ -39,6 +39,10 @@ void SeeFirstPress(uint16_t held);
 PadSetup SetupOf(int player);
 void ChangeSetup(int player, const PadSetup& setup);
 
+// Whether letting go of a button counts as pressing it for this player's moves, as in the arcade (moves/button_release.h). Any thread.
+bool ReleaseInput(int player);
+void SetReleaseInput(int player, bool on);
+
 // While one of these is there, what this thread reads comes only from controllers, or only from the keyboard.
 class ReadOnly {
 public:

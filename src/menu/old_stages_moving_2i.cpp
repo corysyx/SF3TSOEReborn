@@ -2,6 +2,7 @@
 // stage and round: nearly everything there goes round and round, so its first turn is all that it takes. The parts of the sheets that take turns are from
 // the lists that the program draws the pictures by. docs/old-stages.md says how they were read.
 #include "menu/old_stages_moving.h"
+#include "menu/old_stages_vulture.h"
 
 #include <array>
 
@@ -593,10 +594,10 @@ constexpr auto kBeerFair12 = Here(225, 500, {
     {60, 199},
 });
 constexpr MovingThing kBeerFairThings[] = {
-    {1, 84, 0, 0, false, false, false, 7, kBeerFair17Boxes, 14, kBeerFair17},
-    {1, 84, 0, 0, false, false, false, 7, kBeerFair18Boxes, 14, kBeerFair18},
-    {1, 84, 0, 0, false, false, false, 7, kBeerFair19Boxes, 14, kBeerFair19},
-    {1, 84, 0, 0, false, false, false, 7, kBeerFair20Boxes, 14, kBeerFair20},
+    {1, 84, 0, 0, false, false, false, 7, kBeerFair17Boxes, 14, kBeerFair17, 64, kEachRound},
+    {1, 84, 0, 0, false, false, false, 7, kBeerFair18Boxes, 14, kBeerFair18, 64, kEachRound},
+    {1, 84, 0, 0, false, false, false, 7, kBeerFair19Boxes, 14, kBeerFair19, 64, kEachRound},
+    {1, 84, 0, 0, false, false, false, 7, kBeerFair20Boxes, 14, kBeerFair20, 64, kEachRound},
     {1, 83, 0, 64, false, false, false, 7, {}, 0, kBeerFair5},
     {1, 83, 0, 64, false, false, false, 7, {}, 0, kBeerFair8},
     {1, 83, 0, 64, false, false, false, 6, {}, 0, kBeerFair14},
@@ -701,9 +702,11 @@ constexpr MovingThing kBridgeAtNightThings[] = {
     {0, 80, 0, 64, false, false, false, 7, {}, 0, kBridgeAtNight6},
     {0, 80, 0, 64, false, false, false, 7, {}, 0, kBridgeAtNight7},
     {0, 80, 0, 64, false, false, false, 7, {}, 0, kBridgeAtNight8},
-    {1, 79, 0, 87, false, false, false, 7, {}, 21, kBridgeAtNight2},
-    {1, 67, 0, 87, false, false, false, 7, {}, 14, kBridgeAtNight1},
-    {1, 10, 0, 87, false, false, false, 7, {}, 158, kBridgeAtNight9},
+    {1, 79, 0, 87, false, false, false, 7, {}, 21, kBridgeAtNight2, 64, kEachRound},
+    {1, 79, 0, 87, false, false, false, 7, {}, std::size(kVultureComes) - 1, kVultureComes, 64, kDecided | kFromCamera},
+    {1, 67, 0, 87, false, false, false, 7, {}, 14, kBridgeAtNight1, 64, kEachRound},
+    {1, 10, 0, 87, false, false, false, 7, {}, 158, kBridgeAtNight9, 64, kEachRound},
+    {1, 10, 0, 87, false, false, false, 7, {}, std::size(kVultureGoesPast) - 1, kVultureGoesPast, 64, kDecided | kFromCamera},
 };
 constexpr uint16_t kBridgeAtNightInstead[] = {0, 1, 2, 3, 4, 5, 16, 21};
 constexpr uint8_t kBridgeAtNightInsteadBoxes[] = {2, 3};

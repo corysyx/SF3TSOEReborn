@@ -4,8 +4,9 @@
 //   old_stage_look check <stage's folder>
 //       what's in the files, and whether stage13.ppg is the same as moving.bin at its start, dot by dot
 //   old_stage_look film <stage's folder> <round, from 1> <first tick> <frames> <ticks a frame> [camera x, 268 to 760] [camera up, 0 to 227]
-//       the game's view of 384 by 224, rgb24, one frame after another, to the standard output
-//   old_stage_look whole <stage's folder> <round> <tick> <far, near or both>
+//                        [tick when the round is decided, -1: never] [where the loser stands, 512] [1: it's Ibuki]
+//       the game's view of 384 by 224, rgb24, one frame after another, to the standard output. Ticks are counted from the round's start.
+//   old_stage_look whole <stage's folder> <round> <tick> <far, near or both> [decided] [loser] [Ibuki]
 //       1024 by 512, rgb24 (both: the far picture where it is with the camera in the middle; pink: nothing there)
 #include <algorithm>
 #include <cstdint>
@@ -46,7 +47,7 @@ struct Step {
     int frames, picture, left, top;
 };
 struct Thing {
-    int onto = 0, behind = 0, rounds = 0;
+    int onto = 0, behind = 0, rounds = 0, when = 0;  // `when`: old_stage_moving_file.h
     size_t again = 0;
     std::vector<Step> steps;
 };
@@ -88,7 +89,7 @@ std::optional<Stage> Load(const std::filesystem::path& folder)
     }
     if (moving.empty()) return out;
     const auto four = [&](size_t i) { return uint32_t(moving[i]) | uint32_t(moving[i + 1]) << 8 | uint32_t(moving[i + 2]) << 16 | uint32_t(moving[i + 3]) << 24; };
-    if (moving.size() < 18 || std::memcmp(moving.data(), "oMOV", 4) || four(4) != 1) return {};
+    if (moving.size() < 18 || std::memcmp(moving.data(), "oMOV", 4) || four(4) < 1 || four(4) > 2) return {};
     out.plain = four(8);
     const auto plain = sf3tsoereborn::lobby::Inflate(std::span(moving).subspan(14, moving.size() - 18), four(8));
     if (!plain || plain->size() != four(8)) return {};
@@ -105,7 +106,7 @@ std::optional<Stage> Load(const std::filesystem::path& folder)
     }
     for (int left = two(); left > 0; --left) {
         Thing one;
-        one.onto = plain->at(p), one.behind = plain->at(p + 1), one.rounds = plain->at(p + 2), p += 4;
+        one.onto = plain->at(p), one.behind = plain->at(p + 1), one.rounds = plain->at(p + 2), one.when = plain->at(p + 3), p += 4;
         one.again = two();
         for (int steps = two(); steps > 0; --steps) {
             const int frames = two(), picture = int16_t(two()), x = int16_t(two()), y = int16_t(two());
@@ -133,7 +134,11 @@ const Step& At(const Thing& thing, uint64_t tick)
 struct Shown {
     std::vector<uint8_t> dots[2], rows[2];
 };
-Shown Compose(const Stage& stage, int round, uint64_t tick)
+struct End {
+    int tick = -1, loser = 512, camera = 512;
+    bool ibuki = false;
+};
+Shown Compose(const Stage& stage, int round, uint64_t tick, const End& end)
 {
     Shown out;
     if (stage.things.empty()) {
@@ -143,8 +148,12 @@ Shown Compose(const Stage& stage, int round, uint64_t tick)
     std::vector<uint16_t> picture[2] = {stage.still[0], stage.still[1]};
     for (const Thing& thing : stage.things) {
         if (!(thing.rounds >> (std::min(round, 3) - 1) & 1)) continue;
-        const Step& step = At(thing, tick);
+        const bool over = end.tick >= 0 && tick >= uint64_t(end.tick), his = !(thing.when & 16) || end.ibuki, later = (thing.when & 3) == 2;
+        if (later ? !over || !his : thing.when & 4 && over && his) continue;
+        const int apart = thing.when & 8 ? end.loser : thing.when & 32 ? end.camera : 0;
+        Step step = At(thing, later ? tick - uint64_t(end.tick) : tick);
         if (step.picture < 0) continue;
+        step.left += apart;
         const Dots& one = stage.pictures[size_t(step.picture)];
         for (int y = std::max(0, -step.top); y < one.high && step.top + y < kHigh; ++y)
             for (int x = std::max(0, -step.left); x < one.wide && step.left + x < kWide; ++x) {
@@ -203,7 +212,7 @@ int main(int count, char** words)
 #endif
     if (what == "check") {
         size_t off = 0, rows = 0, dots = 0, steps = 0;
-        const Shown shown = Compose(*stage, 1, 0);
+        const Shown shown = Compose(*stage, 1, 0, {});
         for (int which = 0; which < 2; ++which) {
             for (int i = 0; i < kWide * kHigh; ++i)
                 if (!(which && i / kWide < kTile && i % kWide < 2 * kTile)) off += shown.dots[which][size_t(i)] != stage->tiles[which][size_t(i)];
@@ -216,7 +225,7 @@ int main(int count, char** words)
     }
     std::vector<uint8_t> frame;
     if (what == "whole") {
-        const Shown shown = Compose(*stage, number(3, 1), uint64_t(number(4, 0)));
+        const Shown shown = Compose(*stage, number(3, 1), uint64_t(number(4, 0)), {number(6, -1), number(7, 512), 512, number(8, 0) != 0});
         const std::string_view which = count > 5 ? words[5] : "both";
         for (int y = 0; y < kHigh; ++y)
             for (int x = 0; x < kWide; ++x) {
@@ -231,7 +240,7 @@ int main(int count, char** words)
     const int camera = number(7, 512), up = number(8, 0);
     const int far_left = 512 + int((camera - 512) * stage->far_x) - 192, far_top = kHigh - 224 - int(up * stage->far_y);
     for (int i = 0; i < number(5, 240); ++i) {
-        const Shown shown = Compose(*stage, number(3, 1), uint64_t(number(4, 0) + i * number(6, 2)));
+        const Shown shown = Compose(*stage, number(3, 1), uint64_t(number(4, 0) + i * number(6, 2)), {number(9, -1), number(10, 512), camera, number(11, 0) != 0});
         frame.clear();
         for (int y = 0; y < 224; ++y)
             for (int x = 0; x < 384; ++x) {

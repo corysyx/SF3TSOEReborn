@@ -685,7 +685,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::TextWrapped("The stages of New Generation and 2nd Impact, for the STAGE SELECT page of a match.");
     }
     if (here && here < all) ImGui::TextWrapped("%zu are missing. Press Make them again to get them all.", all - here);
-    if (here && menu::OldStagesStill()) ImGui::TextWrapped("The stages can move now, but yours were made before that. Press Make them again and pick the same folder.");
+    if (here && menu::OldStagesStill()) ImGui::TextWrapped("There's more to the stages now (they move, and some change between rounds), but yours were made before that. Press Make them again and pick the same folder.");
     ImGui::BeginDisabled(busy);
     if (ImGui::Button(here ? "Make them again..." : "Make them from my disc...")) menu::MakeStagesFromPickedFolder();
     ImGui::EndDisabled();
@@ -748,7 +748,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       hd_removed_ |= progress.removing;
       if (progress.removing) return;
       if (ImGui::Button("Stop")) menu::StopHdPictures();
-      Note("You can close this menu and play on; the game may be slower meanwhile. If you stop it, the button here goes on from there.");
+      ImGui::SameLine();
+      DrawHdReport();
+      Note("You can close this menu and play on; the game may be slower meanwhile. On a laptop, plug it in. If you stop it or close the game, it goes on from there next time.");
       return;
     }
     if (progress.state == HdProgress::kDone) {
@@ -762,24 +764,50 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       ImGui::SameLine();
     }
     if (progress.state == HdProgress::kNoPython) {
-      ImGui::TextWrapped("This needs Python, which is free. Install it from python.org with \"Add python.exe to PATH\" ticked, then try again.");
+      ImGui::TextWrapped("This needs Python, which is free. The button installs it for you, with Windows' own installer, and accepts its licence. "
+                         "Or get it from python.org, the 64-bit one, and then try again.");
+      if (ImGui::Button("Install Python")) menu::InstallPython();
+      ImGui::SameLine();
       if (ImGui::Button("Open python.org")) menu::OpenPythonPage();
       ImGui::SameLine();
+      DrawHdReport();
     }
-    if (progress.state == HdProgress::kFailed) ImGui::TextWrapped("%s", progress.text.c_str());
+    if (progress.state == HdProgress::kFailed) {
+      ImGui::TextWrapped("%s", progress.text.c_str());
+      if (progress.help == "python") {
+        if (ImGui::Button("Open python.org")) menu::OpenPythonPage();
+        ImGui::SameLine();
+      }
+      if (progress.help == "upscaler") {
+        if (ImGui::Button("Download with browser")) menu::OpenUpscalerPage();
+        ImGui::SameLine();
+      }
+      DrawHdReport();
+    }
     if (found == menu::HdPictures::kReady && progress.state == HdProgress::kNothing) {
       ImGui::TextDisabled("Ready, and up to date.");
       DrawHdRemove();
       return;
     }
     if (found == menu::HdPictures::kOld)
-      ImGui::TextWrapped(menu::OldPicturesLeftOut() ? "Your pictures need an update, because arrows and buttons can show in each other's place. Until then the game shows its own ones."
-                                                    : "Your pictures need an update, because arrows and buttons can show in each other's place.");
-    if (ImGui::Button(found == menu::HdPictures::kOld ? "Update" : "Download and make them")) menu::StartHdPictures();
+      ImGui::TextWrapped(menu::OldPicturesLeftOut() ? "Your pictures aren't finished, or are from an older version. Until they're done the game shows its own ones."
+                                                    : "Your pictures aren't finished, or are from an older version.");
+    if (ImGui::Button(found == menu::HdPictures::kOld ? "Go on" : "Download and make them")) menu::StartHdPictures();
     if (found == menu::HdPictures::kNone)
-      Note("Downloads a free AI tool (45 MB) and makes the pictures from your own game files with your graphics card. It needs about 5 GB, "
-           "and can take a while on a slower card.");
+      Note("Downloads a free AI tool (45 MB) and makes the pictures from your own game files with your graphics card. It needs about 5 GB. "
+           "A fast card takes minutes, a laptop perhaps an hour or more.");
     else DrawHdRemove();
+  }
+
+  // For a friend who can help. Nothing in it says who the player is.
+  void DrawHdReport() {
+    if (ImGui::Button("Copy report")) {
+      ImGui::SetClipboardText(menu::HdReport().c_str());
+      hd_copied_ = ImGui::GetTime();
+    }
+    if (ImGui::GetTime() - hd_copied_ > 6) return;
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Copied. Paste it in a message.");
   }
 
   // Both ask first, as making them again takes a while.
@@ -1151,6 +1179,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       if (PickPlayer("##set_up", player_)) picking_button_ = -1, calibration_.reset(), stick_pushed_ = false;
       menu::PadSetup setup = menu::SetupOf(player_);
       if (ImGui::Checkbox("Vibration", &setup.vibration)) Change(setup);
+      bool releases = menu::ReleaseInput(player_);
+      if (ImGui::Checkbox("Button release input", &releases)) menu::SetReleaseInput(player_, releases), SavePads();
+      Note("ON: letting go of a button also counts as pressing it for special moves, as in the arcade. OFF: only presses count. Online a change counts from the next match on.");
       if (!there) Note(player_ ? "Player 2 has no controller. Plug a second one in, or give Player 2 one above." : "Player 1 has no controller.");
       if (ImGui::TreeNodeEx("Buttons", kOpen)) {
         DrawButtons(there);
@@ -1747,6 +1778,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   int open_at_ = -1;                // the page to begin with; -1 = the first
   std::vector<std::string> dlc_;    // the installed ones
   int hd_asks_ = 0;           // 1: to make the HD pictures again, 2: to remove them
+  double hd_copied_ = -100;   // when the report was copied
   bool hd_removed_ = false;   // since the menu opened
   std::vector<int> music_;          // the music packs that were there as the game started
   int dlc_round_ = -1;              // of DlcProgress(), when these were looked up

@@ -2,6 +2,7 @@
 // refused. With <folder of a stage>: how long that one takes, and that it's right too. With a file name after it, a tick and a round: writes its two pictures there.
 #include "menu/old_stage_moving_file.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -38,13 +39,14 @@ Bytes Pack(const Bytes& plain)
 }
 
 struct Step { int frames, picture, left, top; };
-struct Thing { int onto, behind, rounds, again; std::vector<Step> steps; };
+struct Thing { int onto, behind, rounds, again; std::vector<Step> steps; int when = 0; };
 struct Shape { int wide, high; std::vector<uint16_t> dots; };
 struct Made {
     std::vector<uint8_t> rows = std::vector<uint8_t>(4096);
     std::vector<uint16_t> still = std::vector<uint16_t>(2 * 512 * 1024), colours = std::vector<uint16_t>(4096);
     std::vector<Shape> shapes;
     std::vector<Thing> things;
+    uint32_t version = 0;  // 0: as it has to be
 
     Bytes Moving() const
     {
@@ -57,13 +59,13 @@ struct Made {
         }
         Little(plain, uint32_t(things.size()), 2);
         for (const Thing& thing : things) {
-            for (const int value : {thing.onto, thing.behind, thing.rounds, 0}) plain.push_back(uint8_t(value));
+            for (const int value : {thing.onto, thing.behind, thing.rounds, thing.when}) plain.push_back(uint8_t(value));
             Little(plain, uint32_t(thing.again), 2), Little(plain, uint32_t(thing.steps.size()), 2);
             for (const Step& step : thing.steps)
                 for (const int value : {step.frames, step.picture, step.left, step.top}) Little(plain, uint32_t(value), 2);
         }
         Bytes out{'o', 'M', 'O', 'V'};
-        Little(out, 1, 4), Little(out, uint32_t(plain.size()), 4);
+        Little(out, version ? version : std::ranges::any_of(things, [](const Thing& thing) { return thing.when != 0; }) ? 2 : 1, 4), Little(out, uint32_t(plain.size()), 4);
         const Bytes packed = Pack(plain);
         out.insert(out.end(), packed.begin(), packed.end());
         return out;
@@ -76,14 +78,19 @@ struct Made {
         return 0xFF;
     }
     // The picture that should be there, put together in the plainest way
-    std::vector<uint8_t> Shown(uint32_t tick, int round) const
+    std::vector<uint8_t> Shown(uint32_t tick, int round) const { return Shown(StageMoment{.tick = tick, .round = round, .in_round = tick}); }
+    std::vector<uint8_t> Shown(const StageMoment& moment) const
     {
         std::vector<uint16_t> dots(still.size());
         const auto draw = [&](int behind) {
             for (const Thing& thing : things) {
-                if (thing.behind != behind || !(thing.rounds >> round & 1) || thing.steps.empty()) continue;
+                if (thing.behind != behind || !(thing.rounds >> std::min(moment.round, 2) & 1) || thing.steps.empty()) continue;
+                const int start = thing.when & 3;
+                const bool over = moment.decided && (!(thing.when & 16) || moment.ibuki_lost);
+                if ((start == 2 && !over) || (thing.when & 4 && over)) continue;
+                const int apart = thing.when & 8 ? moment.loser : thing.when & 32 ? moment.camera : 0;
                 size_t at = 0;
-                for (uint32_t left = tick;; at = at + 1 < thing.steps.size() ? at + 1 : size_t(thing.again)) {
+                for (uint32_t left = start == 2 ? *moment.decided : start == 1 ? moment.in_round : moment.tick;; at = at + 1 < thing.steps.size() ? at + 1 : size_t(thing.again)) {
                     if (left < uint32_t(thing.steps[at].frames)) break;
                     left -= uint32_t(thing.steps[at].frames);
                 }
@@ -92,7 +99,7 @@ struct Made {
                 const Shape& shape = shapes[size_t(step.picture)];
                 for (int y = 0; y < shape.high; ++y)
                     for (int x = 0; x < shape.wide; ++x) {
-                        const int to_x = step.left + x, to_y = step.top + y;
+                        const int to_x = step.left + apart + x, to_y = step.top + y;
                         const uint16_t dot = shape.dots[size_t(y * shape.wide + x)];
                         if (dot && to_x >= 0 && to_x < 1024 && to_y >= 0 && to_y < 512) dots[size_t(thing.onto) * 512 * 1024 + size_t(to_y * 1024 + to_x)] = dot;
                     }
@@ -137,7 +144,7 @@ struct Made {
     }
 };
 
-Made Stage(uint32_t seed)
+Made Stage(uint32_t seed, bool at_times = false)
 {
     std::mt19937 random(seed);
     const auto from = [&](int low, int high) { return int(random() % uint32_t(high - low + 1)) + low; };
@@ -157,6 +164,11 @@ Made Stage(uint32_t seed)
         Thing thing{from(0, 1), from(0, 3) == 0, from(1, 7), 0, {}};
         for (int k = from(1, 6); k > 0; --k) thing.steps.push_back({from(1, 9), from(-1, 11), from(-60, 1050), from(-60, 530)});
         thing.again = from(0, int(thing.steps.size()) - 1);
+        if (at_times) {
+            constexpr int kWhen[] = {1, 2, 4, 5, 20, 21, 18, 2 | 8, 2 | 8 | 16, 2 | 32, 2 | 32 | 16, 0};
+            thing.when = kWhen[i % 12];
+            if (thing.when & 40) thing.onto = 1;
+        }
         made.things.push_back(std::move(thing));
     }
     return made;
@@ -249,6 +261,44 @@ int main(int count, char** words)
         CHECK(Same(*stage, made.Shown(tick, 2), touched));
     }
 
+    // With things that start with a round, or come and go at its end
+    {
+        const Made made = Stage(3, true);
+        auto stage = MovingPictures::Read(made.Moving(), made.Pictures(), made.Colours(), wrong);
+        CHECK(stage);
+        if (!stage) std::puts(wrong.c_str());
+        const auto touched = stage ? stage->TilesTouched() : std::array<bool, 64>{};
+        std::mt19937 random(3);
+        StageMoment moment;
+        std::vector<uint8_t> before = made.Shown(moment);
+        for (int i = 0; stage && i < 40; ++i) {
+            const uint32_t on = random() % 12;
+            moment.tick += on, moment.in_round += on;
+            if (moment.decided) *moment.decided += on;
+            if (i % 9 == 4) moment.decided = 0, moment.loser = int(random() % 1400) - 200, moment.camera = int(random() % 1024), moment.ibuki_lost = i % 2;
+            if (i == 24) moment.loser = 500;                   // taken back online, and then it ends elsewhere
+            if (i % 9 == 8) moment.decided.reset(), moment.in_round = 0, ++moment.round;
+            stage->Go(moment);
+            StageMoment kept = moment;
+            kept.loser = std::clamp(kept.loser, 0, 1023);
+            const auto now = made.Shown(kept);
+            CHECK(Same(*stage, now, touched));
+            std::set<uint16_t> changed;
+            for (size_t k = 0; k < now.size(); ++k)
+                if (now[k] != before[k] && !(k >= 512 * 1024 && k % (512 * 1024) < 128 * 1024 && k % 1024 < 256)) changed.insert(uint16_t(k / (512 * 1024) * 2048 + k / 1024 % 512 / 16 * 64 + k % 1024 / 16));
+            CHECK(i == 0 || changed == std::set<uint16_t>(stage->Changed().begin(), stage->Changed().end()));
+            before = now;
+        }
+    }
+    // Without anything that moves it's the still stage
+    {
+        const Made made = Stage(4);
+        auto stage = MovingPictures::Read({}, made.Pictures(), made.Colours(), wrong);
+        CHECK(stage && stage->Things() == 0);
+        if (stage) stage->Go(5, 1);
+        CHECK(stage && stage->Changed().empty() && Same(*stage, made.Shown(0, 0), {}));
+    }
+
     // One thing, by hand: 3 ticks here, 2 there, then for ever gone and there again
     Made plain;
     plain.colours[1] = 0xFFFF, plain.colours[2] = 0x801F, plain.colours[3] = 0x801F;
@@ -292,7 +342,7 @@ int main(int count, char** words)
     // Broken in every way
     const Made made = Stage(9);
     const Bytes moving = made.Moving(), tiles = made.Pictures(), colours = made.Colours();
-    CHECK(!MovingPictures::Read({}, tiles, colours, wrong) && !MovingPictures::Read(moving, {}, colours, wrong) && !MovingPictures::Read(moving, tiles, {}, wrong));
+    CHECK(!MovingPictures::Read({}, {}, colours, wrong) && !MovingPictures::Read(moving, {}, colours, wrong) && !MovingPictures::Read(moving, tiles, {}, wrong));
     for (const size_t size : {3u, 11u, 12u, 20u, 5000u, 100000u}) CHECK(!MovingPictures::Read(std::span(moving).first(size), tiles, colours, wrong));
     CHECK(!MovingPictures::Read(std::span(moving).first(moving.size() - 1), tiles, colours, wrong));
     CHECK(!MovingPictures::Read(moving, std::span(tiles).first(tiles.size() - 1), colours, wrong));
@@ -303,6 +353,12 @@ int main(int count, char** words)
     CHECK(!with([](Made& other) { other.things[0].steps[0].picture = 12; }));
     CHECK(!with([](Made& other) { other.things[0].steps[0].picture = -2; }));
     CHECK(!with([](Made& other) { other.rows[5] = 64; }));
+    // When: these can be, those can't
+    const auto at = [&](int when, int onto, uint32_t version) { return with([&](Made& other) { other.things.push_back({onto, 0, 7, 0, {{1, -1, 0, 0}}, when}), other.version = version; }); };
+    for (const int when : {0, 1, 2, 4, 5, 2 | 16, 4 | 16, 5 | 16}) CHECK(at(when, 0, 2) && at(when, 1, 2) && at(when, 1, 1) == !when);
+    for (const int when : {2 | 8, 2 | 32, 2 | 8 | 16, 2 | 32 | 16}) CHECK(at(when, 1, 2) && !at(when, 0, 2));
+    for (const int when : {3, 6, 8, 16, 17, 32, 33, 4 | 8, 4 | 32, 2 | 8 | 32, 64, 128}) CHECK(!at(when, 1, 2));
+    CHECK(!at(0, 1, 3) && at(0, 1, 1));
     CHECK(!with([](Made& other) { other.shapes[0].wide = 2049; }));
     CHECK(!with([](Made& other) { other.shapes[0].dots.pop_back(); }));
     CHECK(!with([](Made& other) { for (uint8_t& row : other.rows) row ^= 1; }));  // not this stage's tiles

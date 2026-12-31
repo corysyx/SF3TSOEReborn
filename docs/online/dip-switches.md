@@ -129,8 +129,28 @@ in the attacker's record. `+0x2E3` isn't good enough: throwing a fireball sets i
 same command can be thrown while it fades away, 10 to 28 frames after the hit (`0x822CC590`: `+0x334`, eight numbers of objects); and a special move is
 done only once until the next normal (`0x8338AB20`, 36 bytes for each player). So in a combo a fireball that hits opens the cancel for the
 rest of the throw, one that only fades away (`+0x26` of the object is 2) isn't counted, and commands that throw one (`0x0800` of what the command is)
-can be done again. There's still only one of each on its way, and none is given out when the game has no object left. The shadows don't throw
-any: they only repeat pictures and attacks of the fighter's own body.
+can be done again. There's still only one of each on its way, and none is given out when the game has no object left.
+
+**The shadows throw as well** (2026-12-31, second round). The user still saw "no effect on projectiles". He had chains, all cancels and special to special on for the whole match,
+so the combo's own switches changed nothing for him, and what the fireball fixes above give is only there up close: from the middle of the screen on, the first one has
+to get there before the next, with a combo or without (Ryu, his settings, 380 frames: 15 against 8 up close, 6 against 6 from afar). The game's shadows only repeat what the body does.
+So now each shadow throws every fireball too, 10 and 20 frames later, from where the fighter was, as in V-ism.
+
+- A fireball is an object of 0x700 bytes, made by `0x823B3020` (thrower, record 0 to 242 of the table at `0x820CCCF0`, 0x1C bytes each). It takes place, side and more
+  from the thrower's record. Ours calls it for the fighter while his record says that he's at his shadow's place (`ShadowThrow`).
+- What to throw and when is in the last 48 frames that the game keeps for each fighter (`0x8342FF80`, 0x300 for each, 0x10 a frame, saved by the rollback, moved along by
+  `0x822C0E38`, which we hook). Byte `+0x0E` of a frame is written as 0 and never read: there's the record's number plus one. So it's always in step with the pictures of the shadows.
+- Byte `+0x6F0` of the object marks it (nothing in the game reads or writes from `0x6E0` on, and all of it is cleared when it's let go of): 1 from a shadow, 2 one of many.
+  `+0x246` = 4 makes it see-through like the shadows. Its colours stay, so the player's choice for them counts too.
+- It isn't in the thrower's list (`+0x334`), so it never keeps him from throwing, during the combo or after. That list is also how a Super Art's stop gets to
+  fireballs (`0x822CC430`), so `StopShots` stops ours. The computer's fighters look for fireballs in that list as well: they won't see a shadow's one coming.
+- A hit does a quarter of the power, as the other hits of shadows, no stun, no damage through a block, no gauge, and nobody stands still for it (`0x822FBF78`, `WeakenHit`): the
+  stop of a hit stays 13 frames with three of them.
+- Not for what a Super Art throws, not after the combo is over, in a round that's over, or while a Super Art of the other fighter stops the fight. At most 6 of each player are out, and none
+  with 48 objects or fewer free.
+- **Power.** From the 9th of his own in one combo on, his own do half and those of the shadows after the 16th nothing but the hit. Out of a crouching MK, with perfect timing (in the emulator, Super Arts Gauge aside, of
+  160 for a whole life bar; short, medium, long): Ryu 51, 57, 69, Ken 54, 59, 70, Akuma 66, 71, 82. It was 51, 64, 78 / 51, 64, 80 / 76, 99, 130 before, without them.
+- The log says when a combo starts, out of what, how it ended and how many fireballs there were, own and shadows': lines with `[combo]`.
 
 **A Super Art ends it**, with a stock left, from wherever it can come out. `SuperInCombo` goes around the three places where the game asks for one
 (`0x82358658`, and `0x82357B78` and `0x82358110` for those that need a full gauge): the combo is over for as long as it asks, and comes back when none came
@@ -145,8 +165,8 @@ waits for a gauge that isn't in use any more and would never see that.
   Each fighter gets a copy at the start of a round, at `+0x394` and `+0x398`, and the fight reads that copy. So one fighter can have
   switches of their own; training mode does it too (`0x8232E680`). Ours clears `0x01300006` of `+0x398`.
 - A fighter's record is `0x474` bytes at `0x82F073C0`, and the rollback saves both whole. Bytes `0x468` to `0x473` are never used by the
-  game: the frames left are at `+0x468`, the gauge's own `+0x13` at `+0x46A`, what the attack has touched at `+0x46B` and how long both mediums still count
-  at `+0x46C`. The rest is free.
+  game: the frames left are at `+0x468`, the gauge's own `+0x13` at `+0x46A`, what the attack has touched at `+0x46B`, how long both mediums still count
+  at `+0x46C`, and fireballs of his own and of his shadows at `+0x46D` and `+0x46E` (for the power and the log). The rest is free.
 - `+0x24` 4 = fighting; `+0x26` 0 free, 1 hit or guarding (`+0x28` 4 to 7 = guarding), 2 throwing, 3 thrown, 4 attacking; `+0x68`
   height; `+0x390` input (byte `0x10` LP+LK, `0x11` MP+MK, `0x12` HP+HK); `+0x221` what the move may be cancelled into now
   (`0x40` Super Art, `0x20` special, `0x10` target combo, `0x08` chain, `0x02` dash, `0x01` high jump); `+0x2E3` it touched.

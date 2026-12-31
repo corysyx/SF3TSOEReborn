@@ -33,7 +33,9 @@ std::optional<StageFiles> MakePier(std::span<const uint8_t> disc_pictures, std::
 std::optional<StageFiles> MakeStage(const OldStage& stage, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
 // The same with a list of what moves that isn't the stage's own; nullptr: nothing does
 std::optional<StageFiles> MakeStage(const OldStage& stage, const MovingStage* moving, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game);
-// What the game needs to know about it, as stage.txt beside the two files: `name`, `line1` to `line3`, and `far` with two 16.16 numbers in hex
+// What there is to know about it, as stage.txt beside the two files: `name`, `line1` to `line3`, `far` with two 16.16 numbers in hex, and `made`: kMadeNow.
+// That goes up when stages made before lack something, so that the player is told to make them again. 2: rounds and K.O.s.
+inline constexpr int kMadeNow = 2;
 std::string StageText(const OldStage& stage);
 StageBytes Pack(std::span<const uint8_t> plain);  // as zlib does
 

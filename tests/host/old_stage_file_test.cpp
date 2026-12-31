@@ -38,6 +38,7 @@ int main(int count, char** words)
     CHECK(mark == std::array<uint8_t, kFarMark>{'o', 'S', 'T', 'G', 0, 0, 0x10, 0, 0, 1, 0x10, 0, 0, 0, 0, 0});
     file.insert(file.end(), mark.begin(), mark.end());
     CHECK(LookThrough(file)->tiles == kAllTiles && LookThrough(file)->speed == speed);
+    CHECK(LookThrough(file)->starts.size() == size_t(kAllTiles) && LookThrough(file)->starts[1] == 20 && LookThrough(file)->starts[2] == 40);
     file.resize(kPicturesRoom, 0);  // as the game has it: with nothing behind it, as long as its own
     CHECK(LookThrough(file)->speed == speed);
     CHECK(!LookThrough(std::span(file).first(Pictures(kAllTiles).size() + 15))->speed);
