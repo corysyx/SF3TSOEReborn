@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <fstream>
 #include <iterator>
 #include <sstream>
 #include <utility>
@@ -78,6 +79,28 @@ std::vector<Song> From(const MusicPacksSongs& packs, int set, int place)
     return songs;
 }
 
+// In New Generation Ken fights at Ryu's.
+std::string_view FightersOf(int set, const Named& named)
+{
+    if (set != kNewGeneration && set != kSecondImpact) return named.fighters;
+    return named.place == 0 ? "Alex" : named.place == 1 ? "Necro" : named.place == 4 && set == kNewGeneration ? "Ryu, Ken" : named.fighters;
+}
+
+// Nothing when it can't be one of ours: empty, or full of zeros after the power went. No choice at all is a line with nothing on it.
+std::optional<MusicChoice> Whole(const std::filesystem::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    std::ostringstream all;
+    all << in.rdbuf();  // a disk that can't be read leaves it empty, and doesn't throw
+    const std::string text = all.str();
+    if (text.empty() || text.find('\0') != std::string::npos) return {};
+    const MusicChoice choice = MusicChoiceFrom(text);
+    if (choice == MusicChoice{} && text.find_first_not_of(" \t\r\n") != std::string::npos) return {};
+    return choice;
+}
+
+std::filesystem::path With(std::filesystem::path file, const char* end) { return file += end; }
+
 std::string Text(const SongList& list, int place)
 {
     std::string text;
@@ -146,6 +169,32 @@ MusicChoice MusicChoiceFrom(std::string_view text)
     return choice;
 }
 
+bool SaveMusicChoice(const std::filesystem::path& file, const MusicChoice& choice)
+{
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    const auto fresh = With(file, ".new");
+    {
+        std::ofstream out(fresh, std::ios::binary);
+        out << ToText(choice) << '\n';
+        out.close();
+        if (!out) return false;
+    }
+    // A broken one never takes the place of a good backup.
+    if (Whole(file)) std::filesystem::copy_file(file, With(file, ".bak"), std::filesystem::copy_options::overwrite_existing, error);
+    std::filesystem::rename(fresh, file, error);
+    return !error;
+}
+
+SavedMusic ReadMusicChoice(const std::filesystem::path& file)
+{
+    // Who takes the file away wants to start afresh, so then the backup doesn't count.
+    if (std::error_code error; !std::filesystem::exists(file, error)) return {};
+    if (auto choice = Whole(file)) return {SavedMusic::kFile, std::move(*choice)};
+    if (auto choice = Whole(With(file, ".bak"))) return {SavedMusic::kBackup, std::move(*choice)};
+    return {SavedMusic::kBroken, {}};
+}
+
 bool HasMusic(const MusicPacksSongs& packs, int pack, int place) { return !From(packs, pack, OwnSongs(place)).empty(); }
 
 std::vector<Song> OtherSongs(const std::vector<Song>& game)
@@ -190,6 +239,19 @@ SongList Playable(const MusicPacksSongs& packs, const SongList& list)
     SongList there;
     std::ranges::copy_if(list, std::back_inserter(there), [&](const SongRef& ref) { return !SongsOf(packs, ref).empty(); });
     return there;
+}
+
+std::optional<SongRef> SongOfFighter(int set, std::string_view fighter, std::string_view stage)
+{
+    if (fighter.empty()) {
+        const auto named = std::ranges::find_if(kNamed, [&](const Named& one) { return stage == one.name; });
+        return named == std::end(kNamed) ? std::nullopt : std::optional(SongRef{uint8_t(set), uint8_t(named->place), 0});
+    }
+    for (const Two& two : kTwo)
+        if (two.set == set && (fighter == two.first || fighter == two.second)) return SongRef{uint8_t(set), uint8_t(two.place), uint8_t(fighter == two.first ? 1 : 2)};
+    for (const Named& named : kNamed)
+        if (FightersOf(set, named).find(fighter) != std::string_view::npos) return SongRef{uint8_t(set), uint8_t(named.place), 0};
+    return {};
 }
 
 size_t Turns::Now(const std::string& place, size_t songs) const
@@ -269,8 +331,7 @@ std::vector<SongRow> SongRows(const MusicPacksSongs& packs, int set)
         const bool pack = set == kNewGeneration || set == kSecondImpact;
         const auto two = std::ranges::find_if(kTwo, [&](const Two& one) { return one.set == set && one.place == named.place; });
         if (two == std::end(kTwo)) {
-            // In New Generation Ken fights at Ryu's.
-            rows.push_back({ref, named.name, !pack ? named.title : named.place == 0 ? "Alex" : named.place == 1 ? "Necro" : named.place == 4 && set == kNewGeneration ? "Ryu, Ken" : named.fighters});
+            rows.push_back({ref, named.name, pack ? std::string(FightersOf(set, named)) : named.title});
             continue;
         }
         rows.push_back({ref, named.name, "Both, one each round"});
@@ -289,18 +350,25 @@ std::string SongName(const MusicPacksSongs& packs, const SongRef& ref)
     return row->name + (pack && ref.part ? " (" + row->about + ")" : "");
 }
 
+std::string SongTitle(const MusicPacksSongs& packs, const SongRef& ref)
+{
+    const auto named = std::ranges::find(kNamed, int(ref.from), &Named::place);
+    const bool titled = ref.set >= kArcade && ref.set <= kOnlineEdition && named != std::end(kNamed) && *named->title;
+    return titled ? named->title : SongName(packs, ref);
+}
+
 MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const std::array<uint8_t, kMusicPlaces>& own, const std::vector<OldPlace>& old)
     : packs_(packs), choice_(now), own_(own)
 {
     for (int set = 1; set <= kOtherSongs; ++set) rows_[size_t(set)] = SongRows(packs_, set);
-    groups_ = {{"3RD STRIKE", {{"EVERYTHING", "All of 3rd Strike at once", {}, {}, {}}}}, {"2ND IMPACT", {}}, {"NEW GENERATION", {}}, {"MENUS", {}}};
+    groups_ = {{"STAGES", {{"EVERYTHING", "All of 3rd Strike at once", {}, {}, {}, -1, {}}}}, {"2ND IMPACT", {}}, {"NEW GENERATION", {}}, {"MENUS", {}}};
     for (int place = 0; place < kMusicPlaces; ++place) groups_[0].entries[0].places.push_back(place);
     for (const Named& named : kNamed) {
-        Entry entry{named.name, named.fighters, {named.place}, {}, {}};
+        Entry entry{named.name, named.fighters, {named.place}, {}, {}, -1, {}};
         if (named.place == kSelect) entry.places.push_back(kSelectToo);
         groups_[named.place >= kSelect ? 3 : 0].entries.push_back(std::move(entry));
     }
-    for (const OldPlace& stage : old) groups_[stage.game == 0 ? 0 : 3 - stage.game].entries.push_back({stage.name, stage.fighter, {}, stage.id, stage.normal, stage.like});
+    for (const OldPlace& stage : old) groups_[stage.game == 0 ? 0 : 3 - stage.game].entries.push_back({stage.name, stage.fighter, {}, stage.id, stage.normal, stage.like, stage.country});
     std::erase_if(groups_, [](const Group& group) { return group.entries.empty(); });
 }
 
@@ -314,7 +382,7 @@ std::optional<SongRef> MusicMenu::Normal(const Entry& entry) const
 
 bool MusicMenu::Changed(const Entry& entry) const
 {
-    if (entry.places.size() > 2) return choice_ != MusicChoice{};
+    if (entry.Everything()) return choice_ != MusicChoice{};
     if (entry.places.empty()) return choice_.old.contains(entry.old);
     return std::ranges::any_of(entry.places, [&](int place) { return !choice_.places[size_t(place)].empty(); });
 }
@@ -339,6 +407,29 @@ SongList MusicMenu::InUse(const Entry& entry) const
     SongList chosen = Playable(packs_, Chosen(entry));
     return chosen.empty() ? Untouched(entry) : chosen;
 }
+
+SongList MusicMenu::EachSet(const Entry& entry) const
+{
+    SongList all;
+    if (entry.Everything()) return all;
+    const int place = entry.places.empty() ? entry.like : entry.places[0];
+    for (int set = 1; set <= kSongSets; ++set) {
+        if (place >= 0) all.push_back({uint8_t(set), uint8_t(OwnSongs(place)), 0});
+        else if (entry.normal && entry.normal->set == set) all.push_back(*entry.normal);
+        else if (const auto theirs = SongOfFighter(set, entry.who, entry.country)) all.push_back(*theirs);
+    }
+    return all;
+}
+
+SongList MusicMenu::Versions(const Entry& entry) const { return Playable(packs_, EachSet(entry)); }
+
+bool MusicMenu::Own(const Entry& entry, const SongRef& ref) const
+{
+    const SongList all = EachSet(entry);
+    return std::ranges::find(all, ref) != all.end();
+}
+
+int MusicMenu::First() const { return std::clamp(at_ - kRows / 2, 0, std::max(0, int(groups_[size_t(group_)].entries.size()) - kRows)); }
 
 int MusicMenu::SetInUse() const
 {
@@ -391,8 +482,35 @@ void MusicMenu::ToSet(int step)
     row_ = same == rows.end() ? 0 : int(same - rows.begin());
 }
 
-MusicMenu::Wish MusicMenu::Press(uint32_t buttons)
+MusicMenu::Wish MusicMenu::ToVersion(int step, bool asked)
 {
+    const Entry& here = Here();
+    const SongList versions = Versions(here), used = InUse(here), chosen = Chosen(here);
+    if (versions.empty()) return Wish::kNothing;
+    // What would be lost, with songs that can't play now
+    const SongList& has = chosen.empty() ? used : chosen;
+    if (!asked && (has.size() > 1 || (has.size() == 1 && !Own(here, has[0])))) {
+        replacing_ = has.size();
+        return Wish::kNothing;
+    }
+    const int count = int(versions.size());
+    const auto index = [&](const SongRef& ref) { return int(std::ranges::find(versions, ref) - versions.begin()); };
+    int at = used.size() == 1 ? index(used[0]) : count;
+    if (at < count && count == 1 && has == used) return Wish::kNothing;
+    // From other songs it goes on from the normal one.
+    if (const auto normal = Normal(here); at == count && normal) at = index(*normal);
+    if (at == count) at = step > 0 ? count - 1 : 0;
+    const SongRef to = versions[size_t((at + step + count) % count)];
+    Put(here, {to});
+    playing_ = to;
+    return Wish::kUse;
+}
+
+MusicMenu::Wish MusicMenu::Press(uint32_t buttons, uint32_t held)
+{
+    using P = colours::Presses;
+    constexpr uint32_t kSides = P::kLeft | P::kRight;
+    if (page_ == Page::kPlaces) buttons &= ~(held & (P::kUp | P::kDown) ? kSides : held & kSides);
     if (!buttons) return Wish::kNothing;
     return page_ == Page::kPlaces ? PressPlaces(buttons) : page_ == Page::kSongs ? PressSongs(buttons) : PressSets(buttons);
 }
@@ -400,9 +518,9 @@ MusicMenu::Wish MusicMenu::Press(uint32_t buttons)
 MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
 {
     using P = colours::Presses;
-    const bool asked = std::exchange(asking_, false);
+    const bool asked = std::exchange(asking_, false), replace = std::exchange(replacing_, 0) != 0;
     const Entry& here = Here();
-    const bool everything = here.places.size() > 2;
+    const bool everything = here.Everything();
     const int count = int(groups_[size_t(group_)].entries.size());
     if (buttons & P::kB) return Wish::kClose;
     if (buttons & (P::kA | P::kStart)) {
@@ -423,7 +541,7 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
     }
     if (buttons & P::kY) {
         if (!Changed(here)) return Wish::kNothing;
-        if (!everything) {
+        if (!everything && (asked || Chosen(here).size() < 2)) {
             Put(here, {});
         } else if (asked) {
             choice_ = {};
@@ -439,8 +557,7 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
     } else if (buttons & (P::kUp | P::kDown)) {
         at_ = (at_ + (buttons & P::kDown ? 1 : count - 1)) % count;
     } else if (buttons & (P::kLeft | P::kRight)) {
-        const int other = at_ < kRows ? at_ + kRows : at_ - kRows;
-        if (count > kRows) at_ = std::min(other, count - 1);
+        return ToVersion(buttons & P::kRight ? 1 : -1, replace);
     } else {
         return Wish::kNothing;
     }
@@ -495,7 +612,17 @@ MusicMenu::Wish MusicMenu::PressSets(uint32_t buttons)
         page_ = Page::kPlaces;
         return Quiet(Wish::kNothing);
     }
+    const bool asked = std::exchange(asking_, false);
     if (buttons & (P::kA | P::kStart)) {
+        const bool lists = [&] {
+            for (int place = 0; place < kMusicPlaces; ++place)
+                if (HasMusic(packs_, set_, place) && choice_.places[size_t(place)].size() > 1) return true;
+            return false;
+        }();
+        if (lists && !asked) {
+            asking_ = true;
+            return Wish::kNothing;
+        }
         // A place that this set has nothing for keeps what it has.
         for (int place = 0; place < kMusicPlaces; ++place)
             if (HasMusic(packs_, set_, place)) choice_.places[size_t(place)] = {{uint8_t(set_), uint8_t(OwnSongs(place)), 0}};

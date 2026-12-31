@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <fstream>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -23,6 +22,7 @@
 #include "lobby/lobby_overlay.h"
 #include "menu/music_choice.h"
 #include "menu/music_draw.h"
+#include "menu/music_rewind_hook.h"
 #include "menu/old_stages_here.h"
 #include "menu/old_stages_list.h"
 #include "menu/red_moon.h"
@@ -65,13 +65,9 @@ void Use(State& state, const MusicChoice& choice)
     if (choice == state.choice) return;
     state.choice = choice;
     state.changed = true;
-    std::error_code error;
-    std::filesystem::create_directories(state.file.parent_path(), error);
-    std::ofstream out(state.file, std::ios::trunc);
-    out << ToText(choice) << '\n';
-    out.close();
+    const bool saved = SaveMusicChoice(state.file, choice);
     const std::string text = ToText(choice);
-    REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, out ? "" : " (couldn't be saved)");
+    REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, saved ? "" : " (couldn't be saved)");
 }
 
 MusicChoice ForAll(const State& state, int pack)
@@ -116,11 +112,11 @@ std::vector<OldPlace> OldPlaces(const State& state)
 {
     std::vector<OldPlace> places;
     const uint64_t here = StagesHere();
-    places.push_back({std::string(kRedMoon), 0, "RED MOON", "Shin Akuma", {}, PlaceOfOld(kRedMoon)});
+    places.push_back({std::string(kRedMoon), 0, "RED MOON", "Shin Akuma", {}, PlaceOfOld(kRedMoon), {}});
     for (const OldStage& stage : OldStages())
         if (here >> stage.number & 1)
             places.push_back({std::string(stage.id), stage.game, std::string(stage.lines[1]), stage.fighter == "No fighter" ? "" : std::string(stage.fighter),
-                              FindSong(state.packs, SongOfStage(stage.game, stage.fighter))});
+                              FindSong(state.packs, SongOfStage(stage.game, stage.fighter)), -1, std::string(stage.lines[0])});
     return places;
 }
 
@@ -176,9 +172,11 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
         state.packs.clear();
         return {};
     }
-    std::ifstream in(state.file, std::ios::binary);
-    if (in) {
-        state.choice = MusicChoiceFrom(std::string{std::istreambuf_iterator<char>(in), {}});
+    auto read = ReadMusicChoice(state.file);
+    if (read.from != SavedMusic::kNone) {
+        state.choice = std::move(read.choice);
+        if (read.from == SavedMusic::kBackup) REXLOG_WARN("[music] the player's choice couldn't be read; the one from before counts");
+        if (read.from == SavedMusic::kBroken) REXLOG_WARN("[music] the player's choice couldn't be read, and there's none from before");
     } else if (const std::string before = REXCVAR_GET(music_pack); before == "1" || before == "2") {
         Use(state, ForAll(state, before == "1" ? 1 : 2));
     }
@@ -232,7 +230,7 @@ bool TakeMusicPad(const lobby::Pad& pad)
 {
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    const uint32_t pressed = state.presses.Read(pad, std::chrono::steady_clock::now());
+    const uint32_t held = state.presses.Held(), pressed = state.presses.Read(pad, std::chrono::steady_clock::now());
     if (!state.menu) {
         if (!state.let_go) return false;
         state.let_go = !lobby::Presses::Free(pad);
@@ -243,7 +241,7 @@ bool TakeMusicPad(const lobby::Pad& pad)
         if (!menu.Playing()) return;
         if (const auto songs = SongsOf(state.packs, *menu.Playing()); !songs.empty()) state.preview = songs[0];
     };
-    switch (menu.Press(pressed)) {
+    switch (menu.Press(pressed, held)) {
     case MusicMenu::Wish::kNothing: break;
     case MusicMenu::Wish::kSave:
         Use(state, menu.Choice());
@@ -415,10 +413,7 @@ REX_HOOK_RAW(sub_8231E928)
     if (!g_read || round) return;
     const uint32_t kind = Word(base, kAsked), number = Word(base, kAsked + 4) & 0xFFFF;
     if (kind >> 16 != 1 || !number || number > 48) return;
-    // Online the game may go back a little and do this again.
-    static std::chrono::steady_clock::time_point last;
-    const auto now = std::chrono::steady_clock::now();
-    if (now - std::exchange(last, now) < std::chrono::seconds(3)) return;
+    if (!FirstSongOfMatch()) return;  // the game may ask twice, and online play may go back a little and do this again
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
     // It goes on without a break: another song would come in at its middle.
@@ -427,8 +422,10 @@ REX_HOOK_RAW(sub_8231E928)
     if (place < 0) return;
     const auto old = state.choice.old.find(state.old_stage);
     const bool on_old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage);
-    if (on_old && old != state.choice.old.end()) NextSong(state, old->first, old->second);
-    if (!on_old || old == state.choice.old.end()) NextSong(state, std::to_string(place), state.choice.places[size_t(place)]);
+    // When none of its songs is there now, Songs() plays the place's own, so those have to move on.
+    const bool its_own = on_old && old != state.choice.old.end() && !Playable(state.packs, old->second).empty();
+    if (its_own) NextSong(state, old->first, old->second);
+    else NextSong(state, std::to_string(place), state.choice.places[size_t(place)]);
     for (const int menus : {16, 18}) NextSong(state, std::to_string(menus), state.choice.places[size_t(menus)]);  // heard after the match
     if (!std::exchange(state.changed, false)) return;
     auto songs = Songs(state);

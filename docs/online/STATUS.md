@@ -535,3 +535,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   songs that are one file in a fight, and a playlist moving on, also in a rematch. Known: when online play takes back the very frame that asks for a song, the song begins again.
 - 2026-12-31 (Track A): **the version of 16:37 (`0f184bf`) didn't build on Windows**: "unexpected size", in `music_choice.cpp` and `music_draw.cpp`. Microsoft's library 14.51 can't search a list of a type of 3
   bytes whose `==` is the default one. `SongRef` has its own `==` now. Before a push, compile with clang 23 and that library (github.com/microsoft/STL, tag `msvc-build-tools-14.51`): MinGW doesn't show it.
+- 2026-12-31 (Track A): **stage 1 of the bigger music menu: the Simple view, and songs go on when online play takes frames back.** On Content > Music left and right change the version of a place's song at once.
+  Songs that would be lost need the button twice. Agreed for later, one at a time: an Advanced view, playlists with names, fighters' songs, setups. The restart fix (`src/menu/music_rewind*`): while frames
+  are played again the music's calls are only noted, and what's left to do is done once; before, a round's song began again. Only on this PC, `kOnlineVersion` isn't touched. How:
+  [add-ons.md](../add-ons.md). Checked by somebody who hadn't made it, in the emulator. **Not yet heard in the real game**, nor over a real connection.

@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <set>
 
 #include "colours/colour_editor.h"
@@ -116,8 +118,7 @@ int main(int count, char** words)
     CHECK(menu.Here().name == "EVERYTHING" && menu.SetInUse() == kArranged && press(menu, {P::kUp}) == Wish::kNothing && menu.Here().name == "UNKNOWN");
     press(menu, {P::kUp, P::kUp});
     CHECK(menu.Here().name == "Q" && menu.InUse(menu.Here()) == SongList({{kArranged, 13, 0}}) && !menu.Changed(menu.Here()));
-    press(menu, {P::kLeft});
-    CHECK(menu.At() == 5 && press(menu, {P::kRight}) == Wish::kNothing && menu.Here().name == "Q");
+    CHECK(press(menu, {P::kLeft, P::kRight}) == Wish::kNothing && menu.Here().name == "Q" && menu.Choice() == none);  // no other set here has it
     // Another stage's song: listen, use it, add one, take it out, back to normal
     CHECK(press(menu, {P::kA}) == Wish::kNothing && menu.Shown() == I::Page::kSongs && menu.Set() == kArranged && menu.Rows()[size_t(menu.Row())].ref.from == 13);
     CHECK(press(menu, {P::kUp, P::kX}) == Wish::kPlay && menu.Playing() == SongRef(kArranged, 12, 0) && press(menu, {P::kX}) == Wish::kStop && !menu.Playing());
@@ -131,7 +132,7 @@ int main(int count, char** words)
     CHECK(press(menu, {P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=2:0:2" && press(menu, {P::kDown, P::kY}) == Wish::kSave && ToText(menu.Choice()) == "13=2:0:2,4");
     CHECK(press(menu, {P::kA}) == Wish::kUse && menu.Choice() == none);  // the normal one alone is no choice
     press(menu, {P::kUp, P::kY});
-    CHECK(ToText(menu.Choice()) == "13=4,4:12" && press(menu, {P::kB, P::kY}) == Wish::kSave && menu.Choice() == none && press(menu, {P::kY}) == Wish::kNothing);
+    CHECK(ToText(menu.Choice()) == "13=4,4:12" && press(menu, {P::kB, P::kY, P::kY}) == Wish::kSave && menu.Choice() == none && press(menu, {P::kY}) == Wish::kNothing);
     // The old stages, one with its own song and one without
     press(menu, {P::kRB, P::kA, P::kY});
     CHECK(menu.Here().old == "san-francisco" && menu.Choice() == none && menu.Set() == kArcade && menu.Rows().empty());
@@ -159,6 +160,121 @@ int main(int count, char** words)
     while (follows.Rows()[size_t(follows.Row())].ref.from != 7) press(follows, {P::kDown});
     CHECK(press(follows, {P::kA}) == Wish::kUse && ToText(follows.Choice()) == "7=2:9 3s-red-moon=4:7");  // Akuma's normal one, while his stage has another
     CHECK(press(follows, {P::kB, P::kY}) == Wish::kSave && ToText(follows.Choice()) == "7=2:9");
+
+    // Left and right: the versions of a place's own song, heard and saved at once, and round again
+    all[kOnlineEdition] = all[kArranged];
+    std::erase_if(all[kOnlineEdition], [](const Song& song) { return song.place == 9; });
+    I simple(all, {}, own, old);
+    press(simple, {P::kDown});
+    CHECK(simple.Versions(simple.Here()) == SongList({{1, 0, 0}, {2, 0, 0}, {4, 0, 0}, {5, 0, 0}}));  // there's no arcade set
+    CHECK(press(simple, {P::kRight}) == Wish::kUse && ToText(simple.Choice()) == "0=5" && simple.Playing() == SongRef(5, 0, 0));
+    CHECK(press(simple, {P::kRight}) == Wish::kUse && ToText(simple.Choice()) == "0=1" && press(simple, {P::kLeft, P::kLeft}) == Wish::kUse && simple.Choice() == none && simple.Playing() == SongRef(4, 0, 0));
+    CHECK(press(simple, {P::kX}) == Wish::kStop && press(simple, {P::kLeft}) == Wish::kUse && ToText(simple.Choice()) == "0=2" && press(simple, {P::kDown}) == Wish::kStop && !simple.Playing());
+    CHECK(simple.Press(P::kLeft, P::kLeft) == Wish::kNothing && simple.Press(P::kLeft, P::kDown) == Wish::kNothing && ToText(simple.Choice()) == "0=2");  // held on, or down as well
+    // The character select: two places at once. The main menu.
+    press(simple, {P::kLB, P::kRight});
+    CHECK(simple.Here().name == "CHARACTER SELECT" && ToText(simple.Choice()) == "0=2 16=1 17=1");
+    CHECK(press(simple, {P::kLeft, P::kDown, P::kLeft}) == Wish::kUse && ToText(simple.Choice()) == "0=2 16=2 17=2 18=2");
+
+    // Several songs, or another stage's: it asks first, and anything else is a no
+    const std::string asks = "0=1,2:9,4 1=2:9 9=2:9:1,1";
+    I ask(all, MusicChoiceFrom(asks), own, old);
+    CHECK(press(ask, {P::kDown, P::kRight}) == Wish::kNothing && ask.Replacing() == 3 && ToText(ask.Choice()) == asks);
+    CHECK(ask.Press(P::kRight, P::kRight) == Wish::kNothing && ask.Replacing() == 3);  // held on, it's no answer
+    CHECK(press(ask, {P::kDown}) == Wish::kNothing && !ask.Replacing() && press(ask, {P::kLeft}) == Wish::kNothing && ask.Replacing() == 1 && ToText(ask.Choice()) == asks);
+    CHECK(press(ask, {P::kLeft}) == Wish::kUse && !ask.Replacing() && ToText(ask.Choice()) == "0=1,2:9,4 1=5 9=2:9:1,1" && ask.Playing() == SongRef(5, 1, 0));
+    CHECK(press(ask, {P::kUp, P::kX, P::kRight}) == Wish::kNothing && ask.Playing() && press(ask, {P::kRight}) == Wish::kUse && ToText(ask.Choice()) == "0=5 1=5 9=2:9:1,1");
+    // Songs that can't play now would be lost as well
+    I away({{1, packs.at(1)}, {kArranged, all[kArranged]}}, MusicChoiceFrom("0=1,2:9 1=2:9 9=2"), own);
+    CHECK(press(away, {P::kDown, P::kRight}) == Wish::kNothing && away.Replacing() == 2);
+    CHECK(press(away, {P::kDown, P::kRight}) == Wish::kNothing && away.Replacing() == 1 && press(away, {P::kRight}) == Wish::kUse && ToText(away.Choice()) == "0=1,2:9 9=2");
+    while (away.Here().name != "BRAZIL") press(away, {P::kDown});
+    CHECK(press(away, {P::kRight}) == Wish::kUse && ToText(away.Choice()) == "0=1,2:9 9=1");  // its own of a pack that's gone: no question
+
+    // An old stage's: its own, and its fighter's in the other sets
+    CHECK(SongOfFighter(kNewGeneration, "Ken", "") == SongRef(1, 4, 0) && SongOfFighter(kSecondImpact, "Ken", "") == SongRef(2, 0, 2) && SongOfFighter(kArcade, "Ken", "") == SongRef(3, 0, 0));
+    CHECK(SongOfFighter(kArcade, "", "GERMANY") == SongRef(3, 2, 0) && !SongOfFighter(kArcade, "", "AMAZON") && !SongOfFighter(kArcade, "Nobody", "GERMANY"));
+    I theirs(all, {}, own, {{"2i-pier", 2, "PIER", "Ken", SongRef{2, 0, 2}, -1, "AMERICA"}, {"2i-fair", 2, "FAIR", "", {}, -1, "GERMANY"}, {"2i-cave", 2, "CAVE", "", SongRef{2, 9, 1}, -1, "AMAZON"}});
+    press(theirs, {P::kRB});
+    CHECK(theirs.Versions(theirs.Here()) == SongList({{2, 0, 2}, {4, 0, 0}, {5, 0, 0}}));
+    CHECK(press(theirs, {P::kRight}) == Wish::kUse && ToText(theirs.Choice()) == "2i-pier=4:0" && press(theirs, {P::kLeft}) == Wish::kUse && theirs.Choice() == none);
+    CHECK(press(theirs, {P::kDown, P::kLeft}) == Wish::kUse && ToText(theirs.Choice()) == "2i-fair=5:2" && press(theirs, {P::kY}) == Wish::kSave);  // it had Mexico's: nothing to lose
+    CHECK(press(theirs, {P::kDown, P::kLeft}) == Wish::kNothing && theirs.Versions(theirs.Here()).size() == 1 && theirs.Choice() == none);
+    // The red moon has the versions of Akuma's, and they stay his alone
+    I red(all, MusicChoiceFrom("7=5"), own, {{"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}});
+    CHECK(press(red, {P::kUp, P::kLeft}) == Wish::kUse && ToText(red.Choice()) == "7=5 3s-red-moon=4:7" && press(red, {P::kLeft}) == Wish::kUse && ToText(red.Choice()) == "7=5");
+
+    // None of the songs chosen for the red moon is there: then Akuma's playlist plays, and it's the one that has to move on (sub_8231E928)
+    const auto gone = MusicChoiceFrom("7=4,5 3s-red-moon=2:9,1:0");
+    CHECK(Playable({{kArranged, all[kArranged]}, {kOnlineEdition, all[kOnlineEdition]}}, gone.old.at("3s-red-moon")).empty() && Playable(all, gone.places[7]).size() == 2);
+
+    // Any buttons, on every page: nothing changes without being saved, a question changes nothing, and what's saved can be read again
+    for (const auto& have : {all, packs, MusicPacksSongs{}}) {
+        I any_menu(have, MusicChoiceFrom(asks + " ng-hot-spring=2:0,1:9,5:3 16=2,1:0 17=2,1:0"), own, {old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}});
+        std::set<I::Page> pages;
+        size_t asked = 0, replaced = 0;
+        for (int i = 0; i < 60000; ++i) {
+            random = random * 48271u % 2147483647u;
+            const uint32_t button = 1u << random / 7 % 14, held = random / 98 % 5 ? 0 : 1u << random / 490 % 4;
+            const MusicChoice was_chosen = any_menu.Choice();
+            const auto page = any_menu.Shown();
+            const auto was_at = std::pair(any_menu.InGroup(), any_menu.At());
+            const size_t question = any_menu.Replacing();
+            const Wish wish = any_menu.Press(button, held);
+            CHECK(any_menu.Choice() == was_chosen || wish == Wish::kSave || wish == Wish::kUse);
+            CHECK(MusicChoiceFrom(ToText(any_menu.Choice())) == any_menu.Choice());
+            CHECK(any_menu.At() >= any_menu.First() && any_menu.At() < any_menu.First() + I::kRows && any_menu.First() >= 0);
+            CHECK(!any_menu.Replacing() || (any_menu.Shown() == I::Page::kPlaces && any_menu.Choice() == was_chosen));
+            CHECK((wish != Wish::kUse && wish != Wish::kPlay) || any_menu.Playing());
+            CHECK(was_at == std::pair(any_menu.InGroup(), any_menu.At()) || !any_menu.Playing());
+            CHECK(any_menu.Shown() != I::Page::kSongs || any_menu.Rows().empty() || any_menu.Row() < int(any_menu.Rows().size()));
+            if (page == I::Page::kPlaces && wish == Wish::kUse) {
+                const auto now_plays = any_menu.InUse(any_menu.Here());
+                CHECK(now_plays.size() == 1 && any_menu.Own(any_menu.Here(), now_plays[0]) && any_menu.Playing() == now_plays[0]);
+                replaced += question != 0;
+            }
+            asked += any_menu.Replacing() != 0;
+            pages.insert(any_menu.Shown());
+        }
+        CHECK(have.empty() || (pages.size() == 3 && asked > 20 && replaced > 5));
+    }
+
+    // The file: whole or not at all, and the one from before if it can't be read
+    {
+        namespace fs = std::filesystem;
+        const fs::path folder = fs::temp_directory_path() / "sf3-music-choice-test", file = folder / "data" / "music-choice.txt", backup = folder / "data" / "music-choice.txt.bak";
+        fs::remove_all(folder);
+        const auto write = [](const fs::path& to, std::string_view text) { std::ofstream(to, std::ios::binary) << text; };
+        const auto text = [](const fs::path& from) { std::ifstream in(from, std::ios::binary); return std::string{std::istreambuf_iterator<char>(in), {}}; };
+        CHECK(ReadMusicChoice(file).from == SavedMusic::kNone);
+        CHECK(SaveMusicChoice(file, before) && text(file) == "0=1 9=2 16=2 17=2\n" && !fs::exists(backup));
+        CHECK(SaveMusicChoice(file, list) && ReadMusicChoice(file).choice == list && text(backup) == "0=1 9=2 16=2 17=2\n" && !fs::exists(folder / "data" / "music-choice.txt.new"));
+        for (const std::string& broken : {std::string(), std::string(20, '\0'), std::string("0=1\0\0", 5), std::string("\x7f junk")}) {
+            write(file, broken);
+            CHECK(ReadMusicChoice(file).from == SavedMusic::kBackup && ReadMusicChoice(file).choice == before);
+        }
+        CHECK(SaveMusicChoice(file, none) && text(backup) == "0=1 9=2 16=2 17=2\n");  // the broken one didn't take the good one's place
+        CHECK(ReadMusicChoice(file).from == SavedMusic::kFile && ReadMusicChoice(file).choice == none);  // all back to normal is a choice too
+        write(file, "0=1 9=2 16=2 17=2\r\n");  // as older versions wrote it
+        CHECK(ReadMusicChoice(file).from == SavedMusic::kFile && ReadMusicChoice(file).choice == before);
+        write(file, ""), write(backup, "");
+        CHECK(ReadMusicChoice(file).from == SavedMusic::kBroken && ReadMusicChoice(file).choice == none);
+        fs::remove(file), write(backup, "0=1\n");
+        CHECK(ReadMusicChoice(file).from == SavedMusic::kNone);  // taken away by hand: afresh
+        fs::remove(backup);
+        fs::create_directories(file / "in the way");
+        CHECK(!SaveMusicChoice(file, list));
+        fs::remove_all(folder);
+    }
+
+    // Several songs aren't lost by one press: not by Y, and not by a set for everything
+    MusicMenu careful(packs, MusicChoiceFrom("0=1,2:9 2=2"));
+    press(careful, {P::kDown});
+    CHECK(press(careful, {P::kY}) == Wish::kNothing && careful.Asking() && ToText(careful.Choice()) == "0=1,2:9 2=2");
+    CHECK(press(careful, {P::kUp, P::kA}) == Wish::kNothing && !careful.Asking() && careful.Shown() == MusicMenu::Page::kSets);
+    CHECK(press(careful, {P::kA}) == Wish::kNothing && careful.Asking() && ToText(careful.Choice()) == "0=1,2:9 2=2");
+    CHECK(press(careful, {P::kX}) == Wish::kPlay && !careful.Asking() && press(careful, {P::kA}) == Wish::kNothing);
+    CHECK(press(careful, {P::kA}) == Wish::kUse && careful.Choice().places[0].size() == 1);
 
     // Songs of a pack that's away stay in the list
     MusicMenu less({{1, Pack("ONE", {0, 9})}}, MusicChoiceFrom("0=1,2:9"));

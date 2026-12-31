@@ -41,6 +41,12 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   the number in the game's list. Files from before have only `place=set` and work as they are. Who had the older setting `music_pack` starts with that.
 - A playlist plays another song each match: all of them once, in any order, then again. `sub_8231E928` (stage, round) asks for a round's song, and at
   round 0 we move on before the song begins. What it asked for is at `0x8350EBD0`; the number there says which place it is.
+  It moves on once for each match: a match begins in `sub_82334538`, and the same beginning played again online doesn't count (`OncePerMatch`).
+- **Online play takes frames back** (`src/menu/music_rewind.*`, `music_rewind_hook.*`). The music's step `sub_822AA4B0` is in each frame, so a song began
+  anew when its first frame was played again (`sub_821FBE58`). Now its calls to the sound player are only noted down in such frames, and after the last
+  one the difference is done once: a song that's asked for again goes on, another one begins, one that isn't asked for any more ends. A song that had been
+  stopped too early can only begin from its start. The step's own numbers are saved with the fight and differ between two PCs with other songs, before
+  this as well; only the music's own code reads them. Checked in an emulator, not yet heard in the real game.
 - A song that's one file gets kind 2 in a stage: the game then starts it again at its end. Kind 0 is for what's heard once.
 - **Q has songs (39 to 41, and in the other sets), but no stage.** The game asks for them only in arcade mode when the opponent is Q, whatever stage
   that is. Its table of the stages' songs is at `0x820FC274`; the stage select page skips Q's number, and there's no stage17.ppg.
@@ -53,7 +59,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be
 chosen, and the log says so. Checked with the game's own loader in an emulator: all 116 songs are where we expect them, and a changed one gives the
-right file names. **The menu of 31 December 2026 (any song in any place, playlists) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
+right file names. **The menu of 31 December 2026 (any song in any place, playlists, left and right for versions) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
 
 ## Still to do
 

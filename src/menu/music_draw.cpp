@@ -19,6 +19,7 @@ constexpr ImU32 kSetColours[] = {kDim, IM_COL32(232, 120, 60, 255), IM_COL32(214
 constexpr const char* kAbout[] = {"", "The first game, 1997", "The second game, 1997", "As in the arcade, 1999", "As on the Dreamcast", "The 2011 remixes"};
 constexpr const char* kSetTabs[] = {"", "NEW GENERATION", "2ND IMPACT", "ARCADE", "ARRANGED", "ONLINE EDITION", "OTHER MUSIC"};
 constexpr float kLeft = 70, kRight = 1210, kButtons = 682;
+constexpr float kTop = 146, kBottom = 642, kSide = 730, kMiddle = (kSide + kRight) / 2;  // the places, and the panel next to them
 
 void Panel(Canvas& canvas, float x, float y, float right, float bottom, bool lit)
 {
@@ -54,42 +55,131 @@ void Tabs(Canvas& canvas, float y, const Names& names, int count, int at)
 // What plays there, in short
 std::string InUse(const MusicMenu& menu, const MusicMenu::Entry& entry, const SongList& list)
 {
-    if (entry.like >= 0 && !menu.Changed(entry)) return "THE SAME AS AKUMA'S";
-    if (list.empty()) return "Mexico's song";  // an old stage without the pack of its game
-    if (list.size() > 1) return "PLAYLIST: " + std::to_string(list.size()) + " SONGS";
-    const bool own = entry.places.empty() ? entry.normal == list[0] : list[0].set <= kSongSets && list[0].from == entry.places[0] && !list[0].part;
-    return own ? "ITS OWN SONG" : menu.NameOf(list[0]);
+    if (entry.like >= 0 && !menu.Changed(entry)) return "The same as Akuma's";
+    if (list.empty()) return entry.old.empty() ? "" : "Mexico's song";  // an old stage without the pack of its game
+    if (list.size() > 1) return std::to_string(list.size()) + " SONGS";
+    const bool own = entry.places.empty() && entry.like < 0 ? entry.normal == list[0] : menu.Own(entry, list[0]);
+    return own ? "Its own song" : menu.NameOf(list[0]);
+}
+
+std::string Capitals(std::string text)
+{
+    for (char& c : text)
+        if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+    return text;
+}
+
+// In the middle of the panel, smaller when it's too long for it
+void Middle(Canvas& canvas, float y, float size, ImU32 colour, const std::string& text, float room)
+{
+    canvas.Text(kMiddle, y, size * std::min(1.0f, room / std::max(1.0f, canvas.Width(text, size))), colour, text, 0.5f);
+}
+
+// The song of the place that the cursor is on
+void DrawHere(Canvas& canvas, const MusicMenu& menu, double seconds)
+{
+    constexpr float kIn = kSide + 20, kRoom = kRight - kSide - 40;
+    canvas.Box(kSide, kTop, kRight, kBottom, IM_COL32(30, 30, 36, 255), IM_COL32(14, 14, 18, 255));
+    canvas.Frame(kSide, kTop, kRight, kBottom, IM_COL32(80, 80, 80, 255));
+    const auto& entry = menu.Here();
+    if (entry.Everything()) {
+        const int set = std::max(menu.SetInUse(), 0);
+        canvas.Text(kIn, 174, 17, kDim, "PLAYS EVERYWHERE");
+        Middle(canvas, 226, 30, kWhite, set ? SetName(set) : "MIXED", kRoom);
+        Middle(canvas, 256, 17, set ? kSetColours[set] : kDim, set ? kAbout[set] : "Not all from one set", kRoom);
+        canvas.Text(kIn, 340, 17, kText, "One set for all of 3rd Strike's stages, the character select and the main menu. The old stages keep their own songs.", 0, kRoom);
+        canvas.Text(canvas.Badge(kIn, 528, "A", kGreen), 528, 17, kText, "shows the sets.");
+        canvas.Text(kIn, 610, 16, kDim, "Only you hear this. It's saved straight away.");
+        return;
+    }
+
+    const SongList used = menu.InUse(entry), versions = menu.Versions(entry);
+    const int count = int(versions.size());
+    const int at = used.size() == 1 ? int(std::ranges::find(versions, used[0]) - versions.begin()) : count;
+    const std::string heading = "PLAYS IN " + entry.name;
+    canvas.Text(kIn, 174, 17 * std::min(1.0f, kRoom / canvas.Width(heading, 17)), kDim, heading);
+    if (used.empty()) {
+        if (!entry.old.empty()) Middle(canvas, 226, 30, kWhite, "MEXICO'S SONG", kRoom - 60);
+        if (!entry.old.empty()) Middle(canvas, 256, 17, kDim, "Its own needs the music pack of its game", kRoom - 60);
+    } else if (used.size() > 1) {
+        constexpr size_t kListed = 3;
+        Middle(canvas, 226, 30, kWhite, std::to_string(used.size()) + " SONGS", kRoom - 60);
+        Middle(canvas, 256, 17, kDim, "Another one each match", kRoom - 60);
+        for (size_t i = 0; i < std::min(used.size(), kListed); ++i) {
+            const bool more = i == kListed - 1 && used.size() > kListed;
+            Middle(canvas, 290 + 22 * float(i), 16, menu.Playing() == used[i] && !more ? kChanged : kText, more ? "and " + std::to_string(used.size() - i) + " more" : menu.NameOf(used[i]) + ", " + kSetTabs[used[i].set], kRoom);
+        }
+    } else {
+        // An old stage's own song has the stage's name: the packs have no titles.
+        const bool stages = entry.places.empty() && entry.normal == used[0];
+        Middle(canvas, 226, 30, kWhite, stages ? entry.name : Capitals(menu.TitleOf(used[0])), kRoom - 60);
+        Middle(canvas, 256, 17, kSetColours[used[0].set], SetName(used[0].set), kRoom - 60);
+        const std::string name = menu.NameOf(used[0]);
+        const bool part = !entry.places.empty() && used[0].from == entry.places[0];
+        if (at == count && used[0].set <= kSongSets)
+            Middle(canvas, 316, 16, kDim, part ? "Only one of its two songs" : menu.TitleOf(used[0]) != name ? "From " + name : "Another stage's song", kRoom);
+    }
+    if (at < count) {
+        const float left = kMiddle - 13 * float(count) + 5;
+        for (int i = 0; i < count; ++i) {
+            const ImU32 colour = i == at ? kSelected : IM_COL32(80, 80, 86, 255);
+            canvas.Box(left + 26 * float(i), 286, left + 26 * float(i) + 16, 292, colour, colour);
+        }
+        Middle(canvas, 316, 16, kDim, count > 1 ? "Version " + std::to_string(at + 1) + " of " + std::to_string(count) : "The only version", kRoom);
+    }
+    const bool sides = count > 1 || (count == 1 && at == count);
+    if (sides) {
+        canvas.Triangle(kIn + 2, 238, kIn + 11, 231, kIn + 11, 245, kSelected);
+        canvas.Triangle(kRight - 21, 238, kRight - 30, 245, kRight - 30, 231, kSelected);
+    }
+    for (int bar = 0; bar < 17; ++bar) {
+        const float high = menu.Playing() ? 6 + 22 * float(1 + std::sin(seconds * (4.3 + 1.1 * (bar * 5 % 7)) + bar * 1.7)) : 3, x = kMiddle - 133 + 16 * float(bar);
+        const ImU32 colour = menu.Playing() ? kChanged : IM_COL32(60, 60, 66, 255);
+        canvas.Box(x, 410 - high, x + 10, 410, colour, colour);
+    }
+    if (menu.Playing()) Middle(canvas, 436, 16, kDim, "PLAYING NOW", kRoom);
+    if (const size_t songs = menu.Replacing()) {
+        canvas.Text(canvas.Arrows(kIn, 494, true), 494, 18, kSelected, "PRESS AGAIN: REPLACES YOUR " + (songs > 1 ? std::to_string(songs) + " SONGS" : "SONG"));
+        canvas.Text(kIn, 528, 17, kText, "Nothing has changed yet.");
+    } else {
+        canvas.Text(kIn, 494, 17, kText, sides && (at < count || used.empty()) ? "Left and right change the version." : sides ? "Left and right go back to its own song." : "There's no other version of it here.");
+        canvas.Text(canvas.Badge(kIn, 528, "A", kGreen), 528, 17, kText, "opens every other song.");
+    }
+    canvas.Text(kIn, 588, 16, kDim, "Only you hear this. Your opponent keeps their own.");
+    canvas.Text(kIn, 610, 16, kDim, "It's saved straight away.");
 }
 
 void DrawPlaces(Canvas& canvas, const MusicMenu& menu, double seconds)
 {
-    constexpr float kTop = 146, kHigh = 52, kStep = 56, kWide = 562;
+    constexpr float kHigh = 46, kStep = 50, kEnd = 700;
     const auto& groups = menu.Groups();
     Tabs(canvas, 112, [&](int i) { return groups[size_t(i)].name; }, int(groups.size()), menu.InGroup());
     const auto& entries = groups[size_t(menu.InGroup())].entries;
-    for (int i = 0; i < int(entries.size()); ++i) {
+    const int count = int(entries.size()), first = menu.First(), end = std::min(count, first + MusicMenu::kRows);
+    for (int i = first; i < end; ++i) {
         const auto& entry = entries[size_t(i)];
-        const float x = kLeft + float(i / MusicMenu::kRows) * (kRight - kLeft - kWide), y = kTop + kStep * float(i % MusicMenu::kRows), right = x + kWide;
-        const bool at = i == menu.At(), everything = entry.places.size() > 2;
-        Panel(canvas, x, y, right, y + kHigh, at);
-        canvas.Text(x + 22, y + 17, 20, at ? kSelected : kText, entry.name);
-        canvas.Text(x + 22, y + 38, 15, kDim, entry.who);
+        const float y = kTop + kStep * float(i - first);
+        const bool at = i == menu.At(), everything = entry.Everything();
+        Panel(canvas, kLeft, y, kEnd, y + kHigh, at);
+        const bool who = !entry.who.empty();
+        canvas.Text(kLeft + 22, y + (who ? 16 : 23), 19, at ? kSelected : kText, entry.name);
+        if (who) canvas.Text(kLeft + 22, y + 35, 14, kDim, entry.who);
         const auto used = everything ? SongList{} : menu.InUse(entry);
         const int set = everything ? std::max(menu.SetInUse(), 0) : used.size() == 1 ? used[0].set : 0;
-        const bool list = used.size() > 1;
-        if (at && menu.Playing()) Bars(canvas, right - 40 - canvas.Width(InUse(menu, entry, used), 17) - 14, y + 27, seconds);
-        canvas.Text(right - 30, y + 17, 17, list || menu.Changed(entry) ? kChanged : kText, everything ? SetName(set) : InUse(menu, entry, used), 1);
-        if (!everything && !list) canvas.Text(right - 30, y + 38, 14, kDim, set ? SetName(set) : "Its own needs the music pack", 1);
-        if (list) canvas.Text(right - 30, y + 38, 14, kDim, "One each match", 1);
-        const ImU32 colour = list ? kWhite : kSetColours[set];
-        canvas.Box(right - 18, y + 9, right - 10, y + 43, colour, colour);
+        canvas.Text(kEnd - 30, y + 23, 17, used.size() > 1 || menu.Changed(entry) ? kChanged : kText, everything ? SetName(set) : InUse(menu, entry, used), 1);
+        const ImU32 colour = used.size() > 1 ? kWhite : kSetColours[set];
+        canvas.Box(kEnd - 18, y + 8, kEnd - 10, y + 38, colour, colour);
     }
+    const float x = (kLeft + kEnd) / 2;
+    if (first > 0) canvas.Triangle(x - 8, kTop - 4, x, kTop - 11, x + 8, kTop - 4, kDim);
+    if (end < count) canvas.Triangle(x - 8, kBottom + 8, x + 8, kBottom + 8, x, kBottom + 15, kDim);
+    DrawHere(canvas, menu, seconds);
 }
 
 void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
 {
     constexpr int kShown = 13;
-    constexpr float kTop = 146, kHigh = 34, kStep = 38, kEnd = 800, kSide = 830;
+    constexpr float kHigh = 34, kStep = 38, kEnd = 800, kSide = 830;
     constexpr auto kOrder = MusicMenu::kSetOrder;
     Tabs(canvas, 112, [&](int i) { return std::string(kSetTabs[kOrder[size_t(i)]]); }, int(kOrder.size()), int(std::ranges::find(kOrder, menu.Set()) - kOrder.begin()));
 
@@ -140,7 +230,7 @@ void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
 
 void DrawSets(Canvas& canvas, const MusicMenu& menu, double seconds)
 {
-    constexpr float kTop = 146, kHigh = 84, kStep = 94, kEnd = 800;
+    constexpr float kHigh = 84, kStep = 94, kEnd = 800;
     for (int set = 1; set <= kSongSets; ++set) {
         const float y = kTop + kStep * float(set - 1);
         const bool lit = set == menu.Set(), has = menu.HasSet(set), pack = set == kNewGeneration || set == kSecondImpact;
@@ -166,12 +256,11 @@ void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu
     canvas.Text(kLeft, 56, 38, kWhite, menu.Shown() == Page::kPlaces ? "MUSIC" : "MUSIC: " + menu.Here().name);
     float x = kLeft;
     if (menu.Shown() == Page::kPlaces) {
-        canvas.Text(kRight, 58, 18, kDim, "Only you hear these. Your opponent keeps their own.", 1);
         DrawPlaces(canvas, menu, seconds);
-        const bool everything = menu.Here().places.size() > 2;
-        x = canvas.Button(x, kButtons, "A", kGreen, everything ? "CHOOSE" : "CHOOSE SONGS");
+        const bool everything = menu.Here().Everything();
+        x = canvas.Button(x, kButtons, "A", kGreen, everything ? "CHOOSE A SET" : "ALL SONGS");
         if (!everything && !menu.InUse(menu.Here()).empty()) x = canvas.Button(x, kButtons, "X", kBlue, menu.Playing() ? "STOP" : "LISTEN");
-        if (menu.Asking()) x = canvas.Button(x, kButtons, "Y", kYellow, "PRESS AGAIN: ALL PLACES, OLD STAGES TOO", kSelected);
+        if (menu.Asking()) x = canvas.Button(x, kButtons, "Y", kYellow, everything ? "PRESS AGAIN: ALL PLACES, OLD STAGES TOO" : "PRESS AGAIN: YOUR SONGS HERE GO", kSelected);
         else if (menu.Changed(menu.Here())) x = canvas.Button(x, kButtons, "Y", kYellow, everything ? "ALL BACK TO NORMAL" : "BACK TO NORMAL");
     } else if (menu.Shown() == Page::kSongs) {
         DrawSongs(canvas, menu, seconds);
@@ -185,10 +274,10 @@ void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu
         }
     } else {
         DrawSets(canvas, menu, seconds);
-        x = canvas.Button(x, kButtons, "A", kGreen, "USE THIS");
+        x = menu.Asking() ? canvas.Button(x, kButtons, "A", kGreen, "PRESS AGAIN: YOUR SONGS IN SOME PLACES GO", kSelected) : canvas.Button(x, kButtons, "A", kGreen, "USE THIS");
         x = canvas.Button(x, kButtons, "X", kBlue, menu.Playing() && menu.Playing()->set == menu.Set() ? "STOP" : "LISTEN");
     }
-    canvas.Button(x, kButtons, "B", kRed, "BACK");
+    canvas.Button(x, kButtons, "B", kRed, menu.Shown() == Page::kPlaces ? "DONE" : "BACK");
 }
 
 }  // namespace sf3tsoereborn::menu

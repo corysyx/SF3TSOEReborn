@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -37,6 +38,14 @@ struct MusicChoice {
 std::string ToText(const MusicChoice& choice);       // "0=1 14=3:13,4:0 ng-hot-spring=2:4". A set alone is the place's own song of it, as in older versions
 MusicChoice MusicChoiceFrom(std::string_view text);  // what can't be read is left out
 
+// The player's file. A new one is written next to it and takes its place when it's whole, and the one from before stays as "<file>.bak".
+bool SaveMusicChoice(const std::filesystem::path& file, const MusicChoice& choice);
+struct SavedMusic {
+    enum { kNone, kFile, kBackup, kBroken } from = kNone;  // kBroken: there's nothing to read in it, nor in the one from before
+    MusicChoice choice;
+};
+SavedMusic ReadMusicChoice(const std::filesystem::path& file);
+
 using MusicPacksSongs = std::map<int, std::vector<Song>>;  // by the number of the set
 bool HasMusic(const MusicPacksSongs& packs, int pack, int place);
 int OwnSongs(int place);  // where a set has a place's own songs: the character select has two places and one song
@@ -45,6 +54,8 @@ std::vector<Song> OtherSongs(const std::vector<Song>& game);
 std::vector<Song> SongsOf(const MusicPacksSongs& packs, const SongRef& ref);  // none: its pack isn't there any more
 std::optional<SongRef> FindSong(const MusicPacksSongs& packs, std::string_view name);  // of the two music packs
 SongList Playable(const MusicPacksSongs& packs, const SongList& list);
+// A fighter's own song in a set, or without a fighter that of a stage by its name. As a set would have it: its pack may not be there.
+std::optional<SongRef> SongOfFighter(int set, std::string_view fighter, std::string_view stage);
 
 // Whose turn it is in each playlist: all of them once, in any order, then again. Never the same one twice in a row.
 class Turns {
@@ -75,6 +86,7 @@ struct SongRow {
 };
 std::vector<SongRow> SongRows(const MusicPacksSongs& packs, int set);
 std::string SongName(const MusicPacksSongs& packs, const SongRef& ref);  // in short, with its set
+std::string SongTitle(const MusicPacksSongs& packs, const SongRef& ref);  // 3rd Strike's have titles; else the same as SongName
 
 // An old stage that this PC has
 struct OldPlace {
@@ -83,9 +95,11 @@ struct OldPlace {
     std::string name, fighter;
     std::optional<SongRef> normal;  // nothing without the pack: it has Mexico's then
     int like = -1;                  // a place whose song it has as long as nothing is chosen for it: the red moon has Akuma's
+    std::string country = {};       // as 3rd Strike calls its stage there, for one that's no fighter's
 };
 
-// The menu: first the places, in groups; then the songs for one of them, in groups too. "Everything" has only the five sets.
+// The menu: first the places, in groups, where left and right change the version of the place's own song; then the songs for one of them, in groups
+// too. "Everything" has only the five sets.
 class MusicMenu {
 public:
     struct Entry {
@@ -94,6 +108,8 @@ public:
         std::string old;
         std::optional<SongRef> normal;  // an old stage's
         int like = -1;                  // OldPlace::like
+        std::string country;            // OldPlace::country
+        bool Everything() const { return places.size() > 2; }
     };
     struct Group {
         std::string name;
@@ -101,13 +117,15 @@ public:
     };
     enum class Page { kPlaces, kSongs, kSets };
     enum class Wish { kNothing, kClose, kSave, kUse, kPlay, kStop };  // kUse: save, and let it be heard
-    static constexpr int kRows = 9;  // the places are in two columns
+    static constexpr int kRows = 10;  // of the places, that are seen at once
     static constexpr std::array<int, kOtherSongs> kSetOrder{kArcade, kArranged, kOnlineEdition, kSecondImpact, kNewGeneration, kOtherSongs};
 
     // `own`: which set the game's own options say, for the places where nothing is chosen
     MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const std::array<uint8_t, kMusicPlaces>& own = {}, const std::vector<OldPlace>& old = {});
     void SetOwn(const std::array<uint8_t, kMusicPlaces>& own) { own_ = own; }
-    Wish Press(uint32_t buttons);  // of colours::Presses
+    // `buttons` as colours::Presses has them. `held`: what was down before. A song only changes when left or right is pressed anew, so that nobody
+    // answers a question by holding on, or changes one while going down the list with a stick.
+    Wish Press(uint32_t buttons, uint32_t held = 0);
 
     Page Shown() const { return page_; }
     const MusicChoice& Choice() const { return choice_; }
@@ -118,22 +136,29 @@ public:
     SongList InUse(const Entry& entry) const;  // with the normal song when nothing's chosen; empty: not known
     std::optional<SongRef> Normal(const Entry& entry) const;
     bool Changed(const Entry& entry) const;    // something is chosen for it
+    SongList Versions(const Entry& entry) const;  // of its own song, in each set that has it and can play
+    bool Own(const Entry& entry, const SongRef& ref) const;
+    size_t Replacing() const { return replacing_; }  // left or right once more puts one song in the place of so many; 0: nothing to ask
+    int First() const;                         // the first of the places that are seen
     int SetInUse() const;                      // for everything: the set that all have, or -1
-    bool Asking() const { return asking_; }    // Y once more puts everything back
+    bool Asking() const { return asking_; }    // the same button once more: songs of the player's would be lost
 
     int Set() const { return set_; }           // the group of songs, 1 to 6; or for everything the set that the cursor is on
     bool HasSet(int set) const { return !rows_[size_t(set)].empty(); }
     const std::vector<SongRow>& Rows() const { return rows_[size_t(set_)]; }
     int Row() const { return row_; }
     std::string NameOf(const SongRef& ref) const { return SongName(packs_, ref); }
+    std::string TitleOf(const SongRef& ref) const { return SongTitle(packs_, ref); }
     const std::optional<SongRef>& Playing() const { return playing_; }
 
 private:
     SongList Chosen(const Entry& entry) const;  // as it was saved, with songs that aren't there now
     SongList Untouched(const Entry& entry) const;  // what it has when nothing's chosen for it
     void Put(const Entry& entry, SongList list);
+    SongList EachSet(const Entry& entry) const;    // Versions, with those of packs that aren't there
     void ToGroup(int step);
     void ToSet(int step);
+    Wish ToVersion(int step, bool asked);
     Wish PressPlaces(uint32_t buttons);
     Wish PressSongs(uint32_t buttons);
     Wish PressSets(uint32_t buttons);
@@ -149,6 +174,7 @@ private:
     Page page_ = Page::kPlaces;
     int group_ = 0, at_ = 0, set_ = 1, row_ = 0;
     bool asking_ = false;
+    size_t replacing_ = 0;
 };
 
 }  // namespace sf3tsoereborn::menu
