@@ -401,6 +401,7 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
     if (now && !held.exchange(now)) menu::OpenOrClose();
     held = now;
   }
+  if (taken && player == 0) colours::PadIsMenus();
   menu::PadState out;
   if (!taken) {
     out = menu::Together(menu::Applied(raw, menu::SetupOf(player)), keys);

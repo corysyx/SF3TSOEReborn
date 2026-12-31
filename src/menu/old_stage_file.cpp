@@ -43,6 +43,14 @@ std::array<uint8_t, kFarMark> FarMark(FarSpeed speed)
     return mark;
 }
 
+FarStep FarShift(FarSpeed speed, FarStep now, FarStep began)
+{
+    if (!began.across) return {};  // not a fight
+    constexpr FarSpeed kOwn;
+    const auto apart = [](int way, int32_t ours, int32_t own) { return int((int64_t(way) * ours >> 16) - (int64_t(way) * own >> 16)); };
+    return {apart(now.across - began.across, speed.x, kOwn.x), apart(now.up - began.up, speed.y, kOwn.y)};
+}
+
 std::optional<StagePictures> LookThrough(std::span<const uint8_t> file)
 {
     StagePictures found;

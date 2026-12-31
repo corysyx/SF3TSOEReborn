@@ -93,11 +93,15 @@ public:
     enum Button : uint32_t {
         kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kX = 64, kY = 128, kLB = 256, kRB = 512, kLT = 1024,
         kRT = 2048, kStart = 4096, kBack = 8192,
+        kBackTap = 16384,  // never from Read: see BackTapped
     };
     uint32_t Read(const lobby::Pad& pad, Time now);  // what was pressed just now; a held direction repeats, faster after a while
     uint32_t Held() const { return held_; }
+    bool BackTapped() const { return tapped_; }  // as of the last Read: Back was pressed and let go, with no other button in between
+    void Forget() { only_back_ = false; }        // the buttons are somebody else's from now on
 
 private:
+    bool only_back_ = false, tapped_ = false;
     uint32_t held_ = 0;
     int repeats_ = 0;
     Time repeat_{};
@@ -176,7 +180,8 @@ public:
     std::string SliderText(int slider) const;
     float SliderPlace(int slider) const;  // 0 to 1; not for the tints
     int Tint() const { return tint_; }        // in the chart; -1: none yet
-    bool ShowsOther() const { return show_other_; }  // the other player's colours, online
+    bool ShowsOther() const { return show_other_; }  // the other player's colours and projectiles, online
+    void SetShowsOther(bool show) { show_other_ = show; }  // it was switched in the Esc menu
     const TryOut& Trying() const { return try_; }
     double TryingFor(double now) const { return now - (try_from_ < 0 ? try_from_ = now : try_from_); }  // since the first time it's asked
     bool CanLookLike() const { return Current().thrown >= 0 && !files_.choices.empty(); }

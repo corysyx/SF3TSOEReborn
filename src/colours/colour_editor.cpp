@@ -125,6 +125,11 @@ uint32_t Presses::Read(const lobby::Pad& pad, Time now)
         pressed |= held & kDirections;
         repeat_ = now + std::chrono::milliseconds(++repeats_ > 8 ? 45 : 90);
     }
+    // Start and Back together open the Esc menu, so Back pressed alone only counts once it's let go.
+    const bool back_was = held_ & kBack;
+    if (held & ~uint32_t(kBack)) only_back_ = false;
+    else if (pressed & kBack) only_back_ = true;
+    tapped_ = back_was && !held && only_back_;
     held_ = held;
     return pressed;
 }
@@ -530,10 +535,6 @@ Editor::Wish Editor::PressPick(uint32_t buttons)
         look_ = order_[size_t(place)];
         TakeLook();
     };
-    if ((buttons & Presses::kX) && fighter_ < kFighters) {
-        show_other_ = !show_other_;
-        return Wish::kSaveShow;
-    }
     const bool buttons_first = fighter_ < kFighters;  // the life bars and such have no buttons
     if (step_ == Step::kFighter) {
         if (buttons & Presses::kB) return Wish::kClose;
@@ -805,6 +806,13 @@ Editor::Wish Editor::PressLeave(uint32_t buttons)
 
 Editor::Wish Editor::Press(uint32_t buttons, uint32_t held)
 {
+    const bool tap = buttons & Presses::kBackTap;
+    buttons &= ~uint32_t(Presses::kBackTap);
+    // Only on the first page: Back copies a look on the next one, and X, which this was before, is "original" on those after it.
+    if (tap && screen_ == Screen::kPick && step_ == Step::kFighter && fighter_ < kFighters) {
+        show_other_ = !show_other_;
+        return Wish::kSaveShow;
+    }
     if (buttons) notice_.clear();
     comparing_ = (screen_ == Screen::kBoxes || screen_ == Screen::kSliders) && (held & Presses::kRB);
     if (screen_ == Screen::kPick) return PressPick(buttons);

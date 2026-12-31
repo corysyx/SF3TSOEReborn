@@ -28,7 +28,7 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
   what the game's own loader writes. What a picture didn't fill was left over from something else, so `src/menu/clean_pictures.cpp`
   clears it: **these pictures need our build**. If one still isn't found, start the game with `texture_dump_enabled = true`, show it, and run
   `python scripts/hd_menus.py` again: it reads the digits from the names under `dumps/`.
-- **No two pictures have the same size** (`all_different()`). The engine finds a picture it already has by its place in memory and its size, and
+- **No two pictures have the same size** (`own_size()`, as each is made; `all_different()` for those from before). The engine finds a picture it already has by its place in memory and its size, and
   then shows what was on it before (`TextureCache::FindOrCreateTexture`: `textures_.find(key)`, whose `replacement_content_hash_` is the old
   one). The game uses a place again for the next picture, and 150 of them were 96 by 96, so arrows and buttons swapped now and then.
 - **Pictures from an older version** are left out as the game starts, so the game's own ones show, and the update starts by itself (`LeaveOutOldPictures`; a line in the
@@ -41,7 +41,8 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
 
 ## When it doesn't work on a PC
 
-The menu says what to do, and **Copy report** puts the log on the clipboard, without the player's name, folders or addresses. The log is `logs/hd-menus.log`
+The menu says what to do, and **Copy report** puts a short report on the clipboard, without the player's name, folders or addresses: what the menu shows,
+the log's last 30 lines with the newest first (a chat program cuts off the end), and what the log says about the PC. The log is `logs/hd-menus.log`
 (`data/hd-menus.log` when that can't be written); the one before it is `hd-menus-before.log`.
 
 - **Seen on a friend's laptop** (Store Python, Quadro T1000): the first try on a new PC always ended with "No module named 'xxhash'". Python remembers a
@@ -54,12 +55,28 @@ The menu says what to do, and **Copy report** puts the log on the clipboard, wit
   (exit code 3), the next is tried. With none, a button installs it with winget. We don't bring our own.
 - **Packages:** pip, then the same files straight from PyPI (`WHEELS`, with their SHA-256; Python 3.11 to 3.15, 64-bit Windows).
 - **Downloads** (`fetch()`) go on where they were cut. Python and Windows' own curl take turns. The upscaler's zip from the browser's Downloads folder is taken too.
+- **Nobody has to guess whether it still works** (`Meter`). A friend's log ended with "577 to make": the first line after that came a minute later, the
+  bar stood at 0, and the menu gave no time. Now the menu says "Making picture 120 of 577 (menus, 45%), about 20 minutes left", new every second or so, with
+  a bar for all of the work (a sixth line in `data/hd-pictures.txt`, in thousandths). The log gets a line for each batch, each decision with its reason, and
+  at least each minute. It also names the versions of numpy, pillow and xxhash that are in use, and from where.
+- **Small pictures first** (`ORDER`): the menus are half of the pictures and a fifth of the work. Each one is finished in a second thread while the
+  upscaler makes the next, and kept at once. So a stop or a closed game loses only those in the works, and the finished ones show after any restart, as
+  `unfinished.txt` says that some are missing (`HdPictures::kSome`).
 - **The upscaler** (`Upscaler`): the best model; if it fails, smaller parts, the quick model, each other graphics card, and at last the processor, with the
   PyPI package `ncnn`, as the upscaler's program itself has no such way (`-g -1` is "invalid gpu device"). Cards under 7 GB start with small parts. A picture
-  that isn't about the original (black, broken: `seems_right()`) is made again in the next way. Five minutes without a sign of life count as stuck.
-- **Slow cards:** all of it is about 210 million dots. If the best model would need over 45 minutes, judged after one, the quick model
-  (`realesr-animevideov3`) does the rest, about 15 times faster. After `hold_to()` its faces look nearly the same. By hand: `--best`, `--quick`, `--gpu 1`,
-  `--again`.
+  that isn't about the original (black, broken: `seems_right()`) is made again in the next way. An error from Vulkan ends a way at once. 90 seconds without
+  a sign of life count as stuck (3 minutes until the first one); then the card gets one more try, with small parts and the quick model.
+- **Slow cards:** all of it is about 210 million dots. The first pictures show how fast the card is, with at least 5 seconds of measuring and without the
+  longest pause, as Windows can hold anything up for a moment. With two cards the other one is tried before a card counts as slow. If the best model would need over 45 minutes for
+  all, the quick one (`realesr-animevideov3`) does it, about 15 times faster, and the menu says so. After `hold_to()` its faces look nearly the same.
+  Esc, Extras has "How: Automatic, Quick, Best" (`hd_pictures_way`). By hand: `--best`, `--quick`, `--gpu 1`, `--again`.
+- **How long on a laptop's Quadro T1000:** never measured. From the models' size: about 15,000 dots a second with the best one, so nearly 4 hours, and
+  about 250,000 with the quick one, so 15 minutes for the card. With the rest of the work, and the game running meanwhile, 20 to 40 minutes.
+- **Delete HD pictures and start again...** (`src/menu/hd_files.cpp`) first says how many files go and how large they are. It takes the pictures that are in
+  `made.txt` (from before there was a list: those that look as the script writes them), and in the tools' folders only names that the script gives. It
+  never follows a link, and leaves everything else where it is, also in the same folder. What's in use just then goes as the game starts next time
+  (`data/hd-delete.txt`): only the files listed there, if they still have the same size and time, and not at all once the player has pressed Go on. While
+  the script runs, also from a window, nothing is deleted. The script doesn't touch pictures there that aren't its own either.
 
 # Button icons
 

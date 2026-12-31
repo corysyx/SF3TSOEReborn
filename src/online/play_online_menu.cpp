@@ -10,6 +10,7 @@
 
 #include "live_intercept.h"
 #include "play_online.h"
+#include "version_note.h"
 
 namespace sf3tsoereborn::online {
 
@@ -133,6 +134,7 @@ void DrawFriends() {
   Coloured(kGood, ("Online as " + std::string(NameOnly(view.label))).c_str());
   if (view.matches.empty()) {
     ImGui::TextUnformatted("No open matches right now. Create a Player Match and others can join you.");
+    ImGui::TextUnformatted("Only players with the same version see each other's matches. If your friend's isn't there, both run Setup.bat.");
   } else {
     std::string who;
     for (size_t i = 0; i < view.matches.size() && i < 6; ++i) who += (i ? ", " : "") + std::string(NameOnly(view.matches[i].label));
@@ -226,6 +228,7 @@ void DrawPlayOnline() {
       Coloured(kGood, status.ping_ms >= 0 ? ("Connected to the other player. Ping: " + std::to_string(status.ping_ms) + " ms").c_str()
                                           : "Connected to the other player.");
     }
+    if (const std::string problem = VersionProblem(status, Friends()); !problem.empty()) Coloured(kBad, problem.c_str());
     DrawFriends();
     if (ImGui::CollapsingHeader("Play with a code instead")) DrawCodes();
   }

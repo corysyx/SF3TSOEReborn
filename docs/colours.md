@@ -93,7 +93,9 @@ there, so they're on this screen and in the message. No packet of ours, so `kOnl
 
 - As a fight loads, `OwnSide` tells which fighter is ours. Our files never colour the other player's fighter.
 - The file's 15-bit colours of the other fighter are changed to match the set that came, for the effects that use them.
-- "Other player's colours: off" puts the original ones in the set. It's kept as `data/colours/hide-other-player.txt`.
+- "Their colours and projectiles online: hidden" puts the original ones in the set, and leaves out their effects and projectiles too, on this PC only. It's switched with BACK
+  on the first page of the colour menu (pressed and let go alone, as Start and Back together open the Esc menu) or in the Esc menu under Online, and kept as
+  `data/colours/hide-other-player.txt`. While it hides something, the screen says so for ten seconds.
 - Checked with the game's own functions above, run as two PCs that exchange the message: the painted strips and the 15-bit colours
   are the same on both, for both fighters. Not yet seen between two real PCs.
 
@@ -127,7 +129,8 @@ rows and the pictures.
   both players: `effect 32` to `effect 63` in the text files, `PaintShared` in the hook. Player 1's changes go first when both want the same row.
 - Gill's effects aren't in the menu: they're twice in his file, too.
 - Rows 16, 18 and 22 to 25 are the whole fighter in one colour, 17 is grey smoke.
-- Kept in the fighter's text file as `effect 16` and so on. Older builds don't know all of these and then use none of the file.
+- Kept in the fighter's text file as `effect 16` and so on. Older builds don't know all of these and then use none of the file. Files of every build since 28 December
+  are read whole by this one (checked with those builds' own code). One that can't be read is copied to `NN.unread-1.txt` before the menu saves over it (`keep_file.h`).
 - They're the same rows for both players. When both pick the same fighter, one player's mustn't get to the other, so the hook puts
   the loaded file back as it was after the copy (unless the game has just given that memory back: byte 11 of the block).
 - Online: packet type `kColours` of our link (`PackLook`: the effects, and what the projectiles look like with their colours and sizes; in as many packets as it
@@ -140,10 +143,14 @@ with its own colours for each pair. **Tested with a stand-in for the game; not y
   `+9` to `+12` how it ends, `+13` and `+14` its colour row for each player (by `0x820CE798`).
 - `0x822EF440` draws an object. Only for as long as that takes, the hook gives it another picture (`+0x21A`) and colour row (`+0x23E`), and puts back all that drawing
   leaves behind. The animation has the hits in it and never changes, so neither does the fight.
+- **Running out** (`EndShown`): `+20` of the record is how many frames a projectile flies: 6 to 35 for the Kikoken, 60 to 240 for Oro's disks, 999 for nearly all others,
+  which leave the screen first. Then the animation at `+9` shows, also when it's off the screen. For those others it's pictures 1 to 6 of `ef06`, dust from the floor that was never meant
+  to be seen. Until 31 December a Kikoken or a disk in such a look ended in it: solid black with Sean's super, mostly black with Remy's, one flat colour with the rest. Now it bursts as when it
+  hits (`+10`). Checked with the game's own code: every projectile of every fighter as every look, its hits, blocks, clashes and running out, on both sides and as the other player's.
 - The game has the pictures of the two fighters only. `0x83376200` says which files are there (12 bytes each: there, the squares, the pictures; the
   files are listed at `0x820D7038`, 20 bytes each). A file that isn't there is read by us and lent for the same moment.
 - The colours go in rows 462 to 490 of the table, which `default.bin` leaves black.
-- Online both players see it, each player's own on his fighter (`LookOf` in the hook). Hit sparks and life bars stay on the player's own screen. **Not yet seen between two homes.**
+- Online both players see it, each player's own on his fighter (`LookOf` in the hook). Life bars stay on the player's own screen. **Not yet seen between two homes.**
 - **By button**: `outfit N` in the file starts what belongs to that button. Lines before the first one, from older builds, are for all of them.
 - **Size**: `+0x24E` = 1 and `+0x250`, `+0x252` (63 is the size of the picture) make the game draw an object smaller, around its own point. `FittingSize`
   has the size that fits the projectile it stands in for, from how tall the pictures are and how many dots they have.
@@ -170,7 +177,7 @@ colours themselves, not their place in the chart, so the chart can change.
 
 **Hit sparks** have their colours in the program, at `0x820FF1C8` (player 1, orange) and `0x820FF248` (player 2, green), 64 each, big
 end first. `0x8230A170` puts them in rows 7 and 15 of the table for player 1, 23 and 31 for player 2. **Hooked.** Colours 1 to 8 are a hit, 16 to 23 a
-flash, 48 to 55 a ring. Found from a screenshot, whose colours fit exactly. Only on the player's own screen: `data/colours/hit-sparks.txt`, `outfit 0` and `outfit 1` are the players.
+flash, 48 to 55 a ring. Found from a screenshot, whose colours fit exactly. `data/colours/hit-sparks.txt`, `outfit 0` and `outfit 1` are the players.
 
 Which row a spark is drawn with is in the list of kinds at `0x820F2D00` (12 bytes each: the animation at +2, at +9 an index into `0x820F29EC`; 0 is the player who
 hits). The hits and the flash are the player's; the blocks and the rings that show (pictures 1265 to 1274) are in shared row 32, so they have entries of their own. RINGS of
@@ -178,6 +185,22 @@ player 1 and 2 are ROUND FLASH since 30 December. Landing dust (row 32, 56 to 62
 
 **A look is picked after the fighter's file has loaded** (`0x8230A300`), so what is got ready there is for the wrong look. Projectiles are got ready again as a fight starts
 (`PrepareForFight`, at the end of `0x8230A170`, which each fight and each rematch calls).
+
+**The first match and the rematch.** Only a rematch loads the file with the look that was picked. So until 31 December the first match had, for the look under the cursor as the file
+loaded: Gill whole, the two-byte colours of everybody (60 of 63 were another look's), Ryu's belt, effects of the other player that came after his file, and whether he's hidden.
+That's why an opponent who was hidden showed his colours in the first match, if he had moved to another outfit, and lost them at the rematch. `LoadAgain` in the hook keeps the
+file, and as a fight starts has the game copy it once more when anything that it goes by is different (`PaintedFrom`). It writes only the table of colours in use, which isn't among
+what's saved for winding back. `tests/host/first_match_test.cpp` runs the hook for both.
+
+**Rows that both share, from 32 on.** With one Urien, or two with the same changes, his sphere is painted in the shared row. When two of the same fighter have different ones the
+shared row stays as the game has it, and each player's own things are drawn with a row of his own (`PrepareOwnRows`, `DrawnInOwnRow` in `projectile_hook.cpp`): the object says whose it
+is (`+0x396`), and its picture which row it wants. Checked with the real drawing hook on all pictures of Oro, Sean and Urien, and in emulated mirror fights for who owns the sphere, the thunder
+and the junk. The blocks, rings and the big burst (row 32) are one set on each PC: the player's own.
+
+**Hit sparks online**: both sets are sent with the rest (`SentLook::sparks`, records `0x70` and `0x71`). Each side has the sparks of whoever plays it: his PLAYER 1 set on the left, his
+PLAYER 2 set on the right. Where he made none, or he's hidden, this player's own for that side stay.
+
+What the other player made is sent four times a second from his pick on. If it still comes after the fight began, the log says so and it shows from the next match on (`SeeLateColours`).
 
 **Life bars** are `hirez/hud/main.dds` in `assets/zip/hirez.wad.zip`, 1232 by 1280, DXT5. `life_bars.cpp` has the places. Each of 7 parts has 8 shades from light to dark;
 a changed shade moves the dots near it, by changing only the two colours of each square of 4 by 4. A changed copy of the zip is made as the

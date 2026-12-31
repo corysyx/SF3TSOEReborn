@@ -96,6 +96,9 @@ bool Ready(const uint8_t* base, uint32_t fighter)
            !base[fighter + kInSuper];
 }
 
+// Somebody is down, or the time is up. The game lets the winner still press buttons, but nobody can start a Super Art any more.
+bool Decided(const uint8_t* base, uint32_t fighter) { return base[kRoundOver] || int16_t(Half(base, Word(base, fighter + kOther) + kHealth)) < 0; }
+
 void BeginCombo(uint8_t* base, uint32_t fighter, int frames)
 {
     const uint32_t gauge = Word(base, fighter + kGauge);
@@ -230,9 +233,7 @@ bool CancelCombo(uint8_t* base, uint32_t fighter, int frames)
     const bool at_once = asked == kAskedAtOnce;
     asked = at_once ? 0 : uint8_t(asked - 1);
     if (!at_once && !base[fighter + kTouch]) return false;
-    if (Half(base, fighter + kMode) != kFighting || Half(base, other + kMode) != kFighting || base[kRoundOver] ||
-        int16_t(Half(base, other + kHealth)) < 0)
-        return false;
+    if (Half(base, fighter + kMode) != kFighting || Half(base, other + kMode) != kFighting || Decided(base, fighter)) return false;
     // Not out of a Super Art, and on the ground only: he'd have to fall from there.
     if (!Ready(base, fighter) || (base[fighter + kClass] & kSuperArt) || InAir(base, fighter)) return false;
     asked = base[fighter + kTouch] = 0;
@@ -313,7 +314,7 @@ uint32_t ShadowThrows(const uint8_t* base, uint32_t fighter, int shadow)
     const uint32_t threw = base[FrameOf(base, fighter, shadow) + kFrameSize + kFrameThrew];
     if (!threw || !ComboLeft(base, fighter) || !Half(base, fighter + kTrail) || Half(base, fighter + kTrailStyle) != kShadows) return 0;
     const uint32_t other = Word(base, fighter + kOther);
-    if (base[kRoundOver] || int16_t(Half(base, other + kHealth)) < 0) return 0;
+    if (Decided(base, fighter)) return 0;
     // While a Super Art of the other one stops the fight: what's made then isn't stopped, and would fly on into him.
     if (base[fighter + kFrozen] || base[other + kFrozen]) return 0;
     return Half(base, kFreeObjects) > kKeepFree && ThrownByShadows(base, fighter) < kMostByShadows ? threw : 0;
@@ -377,6 +378,8 @@ Press PressCombo(uint8_t* base, uint32_t fighter, int frames)
     if (!frames || !Pressed(base, fighter)) return Press::kNothing;
     // The same press can be there for a few frames. Later in a combo it's an overhead again.
     if (const int left = ComboLeft(base, fighter)) return frames - left < kSamePress ? Press::kSwallowed : Press::kNothing;
+    // Without this the winner's buttons after a K.O. started one: the screen went dark, with a Super Art's purple flash, and a stock was gone.
+    if (Decided(base, fighter)) return Press::kNothing;
     // In the air only while jumping: the stop at the start would play an attack to its end.
     const uint32_t state = Half(base, fighter + kState);
     if (!Ready(base, fighter) || (InAir(base, fighter) && state != kNeutral)) return Press::kNothing;

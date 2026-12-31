@@ -543,3 +543,11 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   How: [controllers.md](../controllers.md). **Stage 2 of the music menu:** the order of a place's songs (shuffle, in order, random, repeat one; LT in the Simple view), the Advanced view, all songs in one
   list with favourites and "never play", and copying to other places. How: [add-ons.md](../add-ons.md). `kOnlineVersion` isn't touched by either. Both checked by somebody who hadn't made them, with the menu's own
   script, the emulator and the user's compiler. **Not yet in the real game.** Seen there since the last entry: the build with clang 23, the red moon, fireballs of the shadows, the first music menu.
+- 2026-12-31 (Track A): **seven things from an online play test. Needs `kOnlineVersion` 32: both PCs need the new version.**
+  1. *Colours change after a rematch*: a fighter's colours load while the cursor still moves, and only a rematch loaded them for the look that was picked. Now they're put right as the fight begins. 2. *The other's projectiles*:
+  the switch "their colours online" also hid those, without saying so; it's on BACK now, in Esc > Online too, and a note says when something is hidden. Hit sparks are sent now, and two Uriens or Oros keep a
+  colour each. 3. *Old saves* are fine, nothing to convert; an unreadable one is kept as `NN.unread-1.txt`. Two different versions of the game say so on the screen. 4. *Purple background*: the winner's
+  buttons after a K.O. started a new custom combo; not any more. 5. *Black shapes*: a borrowed look had no colours for a projectile that ends in the air; it bursts now. 6. *Win screen*: our move of the
+  far picture on old stages went on there. 7. *HD pictures*: percent, time left, a line in the log each minute, a quick way for slow cards, small pictures first, and "Delete HD pictures and start again".
+  How: [colours.md](../colours.md), [dip-switches.md](dip-switches.md), [old-stages.md](../old-stages.md), [hd-menus.md](../hd-menus.md). `tests/host/two_pcs` plays two PCs against each other with a bad
+  line. Each fix has a test that fails without it, and was checked by somebody who hadn't made it. **Not yet in the real game**, nor between two real PCs, and the HD script not on Windows.

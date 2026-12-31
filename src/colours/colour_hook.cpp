@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "colours/projectile_hook.h"
 #include "colours/projectiles.h"
 #include "menu/red_moon.h"
+#include "moves/new_moves_hook.h"
 #include "online/link_wire.h"
 #include "online/play_online.h"
 
@@ -43,6 +45,10 @@ constexpr uint32_t kFighterOf = 0x83430FBC;  // one byte for each player
 constexpr uint32_t kOutfitOf = 0x8343630C;   // the same
 constexpr uint32_t kSetKept = 0x8343545C;    // the same: 1 when 0x8230B690 has kept the full set, and doesn't ask for it again
 constexpr uint32_t kPlayers = 0x83358608;    // the list of players: eight places from +0x18
+constexpr uint32_t kBlocks = 0x83389B60;     // the game's blocks of memory, 12 bytes for each: address, size, state
+constexpr uint32_t kFreedAfter = 11;         // of a block: not 0 when the game gives the memory back as soon as it has copied
+constexpr uint8_t kFighterFile = 1;          // the kind of colours that a fighter's file has
+constexpr uint32_t kFighterFileSize = 0xE00;
 
 uint32_t Read(const uint8_t* base, uint32_t at)
 {
@@ -147,7 +153,7 @@ REX_HOOK_RAW(sub_821E66B0)
     if (fighter == kRyu && slot != 0 && slot < kCustomSlot && outfit < kLooksEach) ApplyFull({{kBelt, TablePalette(base, table, fighter, 0, outfit)[size_t(kBelt)]}}, full);
     const Changes changes = LoadChanges(fighter);
     // The game's message has only the outfit, so the rest goes by our own link. Also when nothing is changed: that ends what was before.
-    sf3tsoereborn::online::OfferColours(PackLook({fighter, fighter == kGill ? Changes{} : changes, SwapsOn(fighter, look)}));
+    sf3tsoereborn::online::OfferColours(PackLook({fighter, fighter == kGill ? Changes{} : changes, SwapsOn(fighter, look), LoadChanges(kHitSparks)}));
     const auto found = look < 0 ? changes.end() : changes.find(RowOfLook(look));
     if (found == changes.end()) return;
     ApplyFull(found->second, full);
@@ -161,14 +167,20 @@ static_assert(kMostSent <= sf3tsoereborn::online::kMostColours);
 SentLook LookOf(int fighter, int worn, bool other)
 {
     if (other) {
-        if (!ShowsOther()) return {};
         const std::string packed = sf3tsoereborn::online::FriendColours();
         auto theirs = UnpackLook(packed);
+        if (!ShowsOther()) {
+            if (theirs && theirs->fighter == fighter && !(theirs->effects.empty() && theirs->swaps.looks.empty())) {
+                SaidHidden();
+                REXLOG_INFO("[colours] the other player has {} effects and {} projectiles of their own, not shown", theirs->effects.size(), theirs->swaps.looks.size());
+            }
+            return {};
+        }
         if (theirs && theirs->fighter == fighter) return std::move(*theirs);
         REXLOG_WARN("[colours] the other player's effects and projectiles {}; they look as normal", theirs ? "are of another fighter" : packed.empty() ? "didn't arrive" : "couldn't be read");
         return {};
     }
-    SentLook look{fighter, LoadChanges(fighter), SwapsOn(fighter, worn)};
+    SentLook look{fighter, LoadChanges(fighter), SwapsOn(fighter, worn), {}};
     std::erase_if(look.effects, [](const auto& each) { return !IsEffectRow(each.first); });
     return look;
 }
@@ -203,10 +215,20 @@ struct SharedRows {
 };
 SharedRows g_shared;  // only the game's own thread uses it
 
+Changes SharedOf(uint32_t player)
+{
+    Changes shared = g_shared.players[player];
+    std::erase_if(shared, [](const auto& each) { return each.first < kFirstShared || each.first >= kEndShared; });
+    return shared;
+}
+// The same fighter twice, and not the same changes: one set of rows can't do for both, so each has his own (PrepareOwnRows).
+bool EachHisOwn(const uint8_t* base) { return base[kFighterOf] == base[kFighterOf + 1] && SharedOf(0) != SharedOf(1); }
+
 void PaintShared(PPCContext& ctx, uint8_t* base)
 {
     Changes wanted;
-    for (const Changes& each : {g_shared.players[0], g_shared.players[1], LoadChanges(kHitSparks)})
+    const bool apart = EachHisOwn(base);
+    for (const Changes& each : {apart ? Changes{} : g_shared.players[0], apart ? Changes{} : g_shared.players[1], LoadChanges(kHitSparks)})
         for (const auto& [row, colours] : each)
             if (row >= kFirstShared && row < kEndShared) wanted.try_emplace(row, colours);  // player 1 goes first
     for (const auto& [row, original] : g_shared.originals) {
@@ -223,16 +245,34 @@ void PaintShared(PPCContext& ctx, uint8_t* base)
     if (!wanted.empty()) REXLOG_INFO("[colours] {} shared effects changed", wanted.size());
 }
 
+// What a fighter's colours were made from as his file was loaded, and the file, to do it again.
+struct Loaded {
+    int fighter = -1;
+    uint32_t block = 0, place = 0;
+    std::vector<uint8_t> file;
+    std::string from;
+};
+constexpr uint32_t kMostFile = 0x4000;  // Gill's is the longest, half as long as this
+std::array<Loaded, 2> g_loaded;  // only the game's own thread uses it
+
+// Everything that decides how this player's fighter is painted. Another answer: he has to be painted again.
+std::string PaintedFrom(const uint8_t* base, uint32_t player)
+{
+    const int fighter = base[kFighterOf + player], outfit = base[kOutfitOf + player];
+    const auto own = OwnSide(base);
+    const bool other = own && *own != player;
+    std::string from{char(fighter), char(outfit), char(other), char(ShowsOther()), char(other ? -1 : LookWorn(base, player, fighter, outfit))};
+    std::array<uint8_t, kFullSize> full{};
+    if (ReadFullSet(const_cast<uint8_t*>(base), player, full)) from.append(reinterpret_cast<const char*>(full.data()), full.size());
+    if (other) from += sf3tsoereborn::online::FriendColours();
+    return from;
+}
+
 REX_EXTERN(__imp__sub_8230A300);
 // (player 0 or 1, memory block, what kind of colours, a place)
 REX_HOOK_RAW(sub_8230A300)
 {
-    constexpr uint8_t kFighterFile = 1;
-    constexpr uint32_t kBlocks = 0x83389B60;     // 12 bytes for each: address, size, state
-    constexpr uint32_t kFighterFileSize = 0xE00;
-
     const auto read = [base](uint32_t at) { return Read(base, at); };
-    constexpr uint32_t kFreedAfter = 11;         // of a block: not 0 when the game gives the memory back as soon as it has copied
     std::array<uint8_t, kFighterFileSize> as_it_was;
     bool own_belt = false;
     std::optional<SentLook> look;  // to get his projectiles ready
@@ -265,6 +305,12 @@ REX_HOOK_RAW(sub_8230A300)
         const uint32_t file = read(kBlocks + 12 * uint32_t(block)), size = read(kBlocks + 12 * uint32_t(block) + 4);
         const int outfit = base[kOutfitOf + player];
         const auto own = OwnSide(base);
+        Loaded& loaded = g_loaded[size_t(player)];
+        loaded = {fighter, uint32_t(block), ctx.r6.u32, {}, PaintedFrom(base, uint32_t(player))};
+        if (file && size >= kFighterFileSize && size <= kMostFile) {
+            const uint8_t* const bytes = rex::memory::GuestPtr<uint8_t*>(base, file);
+            loaded.file.assign(bytes, bytes + size);
+        }
         Worn worn{fighter, outfit, {}, own && *own != uint32_t(player)};
         g_shared.players[size_t(player)].clear();
         look.emplace();
@@ -311,6 +357,7 @@ REX_HOOK_RAW(sub_8230A300)
                 if (!freed) row_back = row.data();
                 Apply({{outfit, worn.colours}}, colours);
                 worn.hidden = !shown;
+                if (worn.hidden && !worn.colours.empty()) SaidHidden();
             }
             if (fighter == kRyu) {
                 // His pictures may have the belt in a colour of its own; where nobody chose one, it's as black as before.
@@ -394,18 +441,63 @@ std::array<std::array<Colour, kColours>, 2> sf3tsoereborn::colours::BuiltInSpark
     return sparks;
 }
 
-// A look is picked after the fighter's file has loaded, and a rematch doesn't load it again. So as a fight starts, the projectiles are
-// got ready once more, for the look that each player has now. The other player's has arrived by then, too.
+// A fighter's file loads while the cursor is still on some look, and the look is picked after that. Only a rematch loads it again. Left like
+// that, the first fight has what the file gives (Gill whole, the others' shadows and effects, Ryu's belt, whether the other player is hidden)
+// for the wrong look, and the rematch suddenly the right one. So as a fight starts the game copies the file once more, if anything is new.
+void LoadAgain(const PPCContext& ctx, uint8_t* base, uint32_t player)
+{
+    static uint32_t room = 0;
+    const Loaded loaded = g_loaded[player];  // a copy: loading writes it anew
+    if (loaded.fighter != base[kFighterOf + player] || loaded.file.empty() || loaded.from == PaintedFrom(base, player)) return;
+    if (!room) room = rex::system::kernel_state()->memory()->SystemHeapAlloc(kMostFile, 0x1000);
+    if (!room) {
+        REXLOG_WARN("[colours] no memory to paint player {} again", player + 1);
+        return;
+    }
+    std::ranges::copy(loaded.file, rex::memory::GuestPtr<uint8_t*>(base, room));
+    // The block that the file came in may be somebody else's by now, so it's only ours for this moment.
+    uint8_t* const block = base + kBlocks + 12 * loaded.block;
+    std::array<uint8_t, 12> as_it_was;
+    std::copy_n(block, as_it_was.size(), as_it_was.begin());
+    for (int i = 0; i < 4; ++i) block[i] = uint8_t(room >> (24 - 8 * i)), block[4 + i] = uint8_t(uint32_t(loaded.file.size()) >> (24 - 8 * i));
+    block[kFreedAfter] = 0;
+    PPCContext call = ctx;
+    call.r3.u64 = player, call.r4.u64 = loaded.block, call.r5.u64 = kFighterFile, call.r6.u64 = loaded.place;
+    sub_8230A300(call, base);
+    std::ranges::copy(as_it_was, block);
+}
+
+std::string g_fight_with;  // how the other player looks in this fight, as it was sent
+
+// The projectiles too are got ready for the look that each player has now. The other player's has arrived by then.
 void PrepareForFight(PPCContext& ctx, uint8_t* base)
 {
+    for (uint32_t player = 0; player < 2; ++player) LoadAgain(ctx, base, player);
+    sf3tsoereborn::moves::PrepareTaken(base);  // Ryu's belt may be another one now, and with it his pictures for moves of the others
+    PaintShared(ctx, base);
     const auto own = OwnSide(base);
+    g_fight_with = own ? sf3tsoereborn::online::FriendColours() : std::string();
     for (uint32_t player = 0; player < 2; ++player) {
         const int fighter = base[kFighterOf + player], outfit = base[kOutfitOf + player];
         if (fighter >= kFighters) continue;
         const bool other = own && *own != player;
         const SentLook look = LookOf(fighter, other ? -1 : LookWorn(base, player, fighter, outfit), other);
         PrepareProjectiles(ctx, base, int(player), fighter, look.swaps);
+        PrepareOwnRows(ctx, base, int(player), fighter, EachHisOwn(base) ? SharedOf(player) : Changes{});
     }
+}
+
+// Painting in the middle of a fight could cost a frame, so what comes that late waits. It's sent as the fighter is picked, four times a second,
+// so it should never happen.
+void sf3tsoereborn::colours::SeeLateColours(const uint8_t* base)
+{
+    if (!OwnSide(base)) return;
+    std::string now = sf3tsoereborn::online::FriendColours();
+    if (now.empty() || now == g_fight_with) return;
+    g_fight_with = std::move(now);
+    const auto theirs = UnpackLook(g_fight_with);
+    if (theirs && theirs->fighter == base[kFighterOf + (*OwnSide(base) ^ 1)])
+        REXLOG_WARN("[colours] the other player's colours arrived after the fight began; they show from the next match on");
 }
 
 // Puts the sparks' colours into the table, in row 7 and row 15 of each player, and gives them to the graphics card. Each fight starts with it.
@@ -418,9 +510,15 @@ REX_HOOK_RAW(sub_8230A170)
     constexpr uint32_t kRowsEach = 16, kOther = 0x200;
     __imp__sub_8230A170(ctx, base);
     const Changes changes = LoadChanges(kHitSparks);
+    // Each side has the sparks of whoever plays it. If the other player made none, this player's own for that side stay, as offline.
+    const auto own = OwnSide(base);
+    const auto theirs = own ? UnpackLook(sf3tsoereborn::online::FriendColours()) : std::nullopt;
     for (uint32_t player = 0; player < 2; ++player) {
-        const auto found = changes.find(int(player));
-        if (found == changes.end()) continue;
+        const bool sent = own && *own != player && theirs && theirs->sparks.contains(int(player));
+        if (sent && !ShowsOther()) SaidHidden();
+        const Changes& from = sent && ShowsOther() ? theirs->sparks : changes;
+        const auto found = from.find(int(player));
+        if (found == from.end()) continue;
         const uint32_t first = kRowsEach * player + 7, second = first + 8;
         for (const uint32_t row : {first, second}) ChangeRow(ctx, base, row, found->second);
         ctx.r3.u64 = kColours + kOther * player;
@@ -428,7 +526,7 @@ REX_HOOK_RAW(sub_8230A170)
         sub_8230B140(ctx, base);
         sub_8230B4E0(ctx, base);
         for (const uint32_t row : {first, second}) SendRow(ctx, base, row);
-        REXLOG_INFO("[colours] hit sparks of player {}: {} colours changed", player + 1, found->second.size());
+        REXLOG_INFO("[colours] hit sparks of player {}: {} colours changed{}", player + 1, found->second.size(), &from == &changes ? "" : " by the other player");
     }
     PrepareForFight(ctx, base);
 }

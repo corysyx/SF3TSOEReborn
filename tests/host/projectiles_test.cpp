@@ -28,6 +28,16 @@ int main()
     CHECK(ThrownBy(1, "HADOKEN") == -1 && looks.size() <= 20);
     for (const ProjectileLook& look : looks) CHECK(look.first < look.last && look.show >= look.first && look.show <= look.last);
 
+    // A Kikoken or a disk that runs out: only these four have pictures for that. The others' are black dust, so they burst.
+    for (const ProjectileLook& look : looks) {
+        const std::string name = look.FullName();
+        const bool fades = name == "CHUN-LI KIKOKEN" || name == "ORO ORB" || name == "AKUMA AIR" || name == "RYU AIR";
+        CHECK(EndShown(look, kRunsOut) == (fades ? kRunsOut : kHits));
+        for (int end = kHits; end <= kLastEnd; ++end) CHECK(EndShown(look, end) == end);
+    }
+    // 0 is an animation too (Ryu's Hadoken), so it mustn't be in a list of a new move that only has two.
+    for (const NewThrown& each : AllNewThrown()) CHECK(each.flies.size() >= 2 && std::ranges::find(each.flies, 0) == each.flies.end());
+
     for (const Thrown& each : thrown) {
         const Throw how = ThrowOf(each.fighter);
         CHECK(how.leaves > 0 && how.leaves < int(how.poses.size()) && TargetOf(each.fighter) != each.fighter);
@@ -46,9 +56,16 @@ int main()
             most.swaps.looks[int(i)] = 9, most.swaps.sizes[row] = 90;
             for (int number = 1; number < kColours; ++number) most.swaps.colours[row][number] = {uint8_t(number / 2), uint8_t(i), 31};
         }
+        for (int number = 1; number < kColours; ++number) most.sparks[0][number] = {uint8_t(number / 2), 0, 9}, most.sparks[1][number] = {9, uint8_t(number / 2), 0};
         const std::string packed = PackLook(most);
         CHECK(most.swaps.looks.size() >= 4 && packed.size() <= kMostSent && UnpackLook(packed) == most);
         CHECK(UnpackLook(PackLook({3, {}, {}})) == (SentLook{3, {}, {}}));
+        // The hit sparks: one set or both, only for players 1 and 2, and none that's empty or there twice.
+        const Changes one{{1, {{5, {31, 0, 2}}}}};
+        const std::string sparks = PackLook({3, {}, {}, one}), record = sparks.substr(2);
+        CHECK(UnpackLook(sparks) == (SentLook{3, {}, {}, one}) && PackLook({3, {}, {}, {{2, one.at(1)}, {0, {}}}}).size() == 2);
+        CHECK(!UnpackLook(sparks + record) && !UnpackLook(sparks.substr(0, 3) + std::string(8, '\0')) && !UnpackLook(sparks.substr(0, sparks.size() - 1)));
+        for (const int what : {0x6F, 0x72}) CHECK(!UnpackLook(sparks.substr(0, 2) + char(what) + record.substr(1)));
         // An outfit isn't in it, a look without a size of its own gets the one that fits, and colours of another look stay here.
         const int thrown_by_ryu = ThrownBy(2, "HADOKEN");
         const auto few = UnpackLook(PackLook({2, {{0, {{1, {1, 1, 1}}}}, {19, {{2, {3, 4, 5}}}}}, {{{thrown_by_ryu, 5}}, {{SwapRow(thrown_by_ryu, 9), {{1, {}}}}}, {}}}));
@@ -68,6 +85,7 @@ int main()
             const auto out = UnpackLook(broken);
             if (!out) continue;
             for (const auto& [row, colours] : out->effects) CHECK(row >= kFirstEffect && row < kEndShared && !colours.contains(0));
+            for (const auto& [player, colours] : out->sparks) CHECK((player == 0 || player == 1) && !colours.empty() && !colours.contains(0));
             for (const auto& [place, look] : out->swaps.looks) CHECK(thrown[size_t(place)].fighter == out->fighter && look < int(looks.size()));
             for (const auto& [row, size] : out->swaps.sizes) CHECK(size >= kSmallest && size <= kBiggest);
         }

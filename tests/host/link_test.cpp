@@ -298,6 +298,19 @@ void StrangersAndSilence() {
   ShutSocket(other);
 }
 
+// Whoever has the older game, both read the same plain line, and nobody is connected.
+void OtherVersion() {
+  for (const uint32_t theirs : {kOnlineVersion - 1, kOnlineVersion + 1}) {
+    AddressServer server;
+    Side one(1), two(2);
+    LinkOptions options = two.Options(server.port());
+    options.version = theirs;
+    CHECK(!two.link.Join(HostCode(one, one.Options(server.port())), options));
+    CHECK(Until([&] { return two.Is(State::kFailed); }));
+    CHECK(two.link.Status().message == kOtherVersion && one.link.Status().message == kOtherVersion && one.Is(State::kHosting));
+  }
+}
+
 void ReplyCode() {
   AddressServer server;
   Side one(1), two(2);
@@ -356,6 +369,7 @@ int main() {
   PlayAndComeBack();
   ComesBackAfterALoss();
   StrangersAndSilence();
+  OtherVersion();
   ReplyCode();
   Router();
   std::this_thread::sleep_for(100ms);

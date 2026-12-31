@@ -506,7 +506,31 @@ int main()
     Editor g(2, false);
     g.Loaded(Files());
     CHECK(!g.ShowsOther() && press(0) == Editor::Wish::kNothing);
-    CHECK(g.Press(P::kX, P::kX) == Editor::Wish::kSaveShow && g.ShowsOther());
+    CHECK(g.Press(P::kX, P::kX) == Editor::Wish::kNothing && !g.ShowsOther());  // X was it before
+    CHECK(g.Press(P::kBack, P::kBack) == Editor::Wish::kNothing && !g.ShowsOther());
+    CHECK(g.Press(P::kBackTap, 0) == Editor::Wish::kSaveShow && g.ShowsOther() && g.Press(P::kBackTap, 0) == Editor::Wish::kSaveShow && !g.ShowsOther());
+    g.SetShowsOther(true);  // in the Esc menu, over this one: the next tap goes on from there
+    CHECK(g.ShowsOther() && g.Press(P::kBackTap, 0) == Editor::Wish::kSaveShow && !g.ShowsOther());
+    // On the next page Back copies a look, and letting go of it does nothing more.
+    g.Press(P::kA, 0);
+    CHECK(g.Press(P::kBack, P::kBack) == Editor::Wish::kNothing && g.HasCopy() && g.Press(P::kBackTap, 0) == Editor::Wish::kNothing);
+    CHECK(!g.ShowsOther() && !g.Notice().empty());
+    {
+        // What counts as Back alone
+        P presses;
+        const P::Time now{};
+        constexpr uint16_t kStart = 0x10, kBack = 0x20, kA = 0x1000;
+        const auto tapped = [&](std::initializer_list<int> held) {
+            bool any = false;
+            for (const int buttons : held) presses.Read({uint16_t(buttons), 0, 0, 0, 0}, now), any |= presses.BackTapped();
+            return any;
+        };
+        CHECK(tapped({kBack, kBack, 0}) && !tapped({0, 0}));
+        CHECK(!tapped({kBack, kBack | kStart, kBack, 0}) && !tapped({kStart, kBack | kStart, kBack, 0}) && !tapped({kBack, kBack | kA, 0}) && !tapped({kA, 0}));
+        presses.Read({kBack, 0, 0, 0, 0}, now);  // then Start: the Esc menu has the controller until everything is let go
+        presses.Forget();
+        CHECK(!tapped({0, 0}) && tapped({kBack, 0}));
+    }
 
     // Boxes: from any box, any direction ends on a real box.
     Editor f(3);

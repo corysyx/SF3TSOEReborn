@@ -5,6 +5,8 @@
 
 #include "graphics_card.h"
 
+#include "colours/colour_screen.h"
+
 #include "lobby/lobby_overlay.h"
 #include "lobby/switch_menu_draw.h"
 #include "menu/button_icons.h"
@@ -751,16 +753,19 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     const auto found = hd_menus_->found;
 
     if (progress.state == HdProgress::kBusy) {
-      ImGui::TextUnformatted(progress.text.c_str());
-      const float part = progress.total > 0 ? float(progress.done) / float(progress.total) : 0.0f;
-      const std::string words = progress.total > 0 ? std::to_string(progress.done) + " of " + std::to_string(progress.total) : "...";
+      ImGui::TextWrapped("%s", progress.text.c_str());
+      const float part = progress.part >= 0 ? progress.part : progress.total > 0 ? float(progress.done) / float(progress.total) : 0.0f;
+      const std::string words = progress.total > 0 ? std::to_string(progress.done) + " of " + std::to_string(progress.total) + " finished" : "...";
       ImGui::ProgressBar(part, ImVec2(-FLT_MIN, 0), words.c_str());
       hd_removed_ |= progress.removing;
       if (progress.removing) return;
+      if (progress.silent > 120)
+        ImGui::TextWrapped("No news from it for %d minutes. If that goes on, press Stop and then Go on: finished pictures are kept.", progress.silent / 60);
       if (ImGui::Button("Stop")) menu::StopHdPictures();
       ImGui::SameLine();
       DrawHdReport();
-      Note("You can close this menu and play on; the game may be slower meanwhile. On a laptop, plug it in. If you stop it or close the game, it goes on from there next time.");
+      Note("You can close this menu and play on; the game may be slower meanwhile. On a laptop, plug it in. Each finished picture is kept: if you stop it "
+           "or close the game, it goes on from there next time. The finished ones show after a restart.");
       return;
     }
     if (progress.state == HdProgress::kDone) {
@@ -769,7 +774,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
       return;
     }
     if (hd_removed_ && found == menu::HdPictures::kNone && progress.state == HdProgress::kNothing) {
-      ImGui::TextUnformatted("Removed. The game's own pictures show after a restart.");
+      ImGui::TextUnformatted("Deleted. The game's own pictures show after a restart.");
       if (ImGui::Button("Restart now##hd") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
       ImGui::SameLine();
     }
@@ -796,17 +801,28 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     }
     if (found == menu::HdPictures::kReady && progress.state == HdProgress::kNothing) {
       ImGui::TextDisabled("Ready, and up to date.");
+      DrawHdWay();
+      Note("This counts for the next time that they're made. To have all of them made again that way, such as in Best, "
+           "press Delete HD pictures and start again.");
       DrawHdRemove();
       return;
     }
     if (found == menu::HdPictures::kOld)
-      ImGui::TextWrapped(menu::OldPicturesLeftOut() ? "Your pictures aren't finished, or are from an older version. Until they're done the game shows its own ones."
-                                                    : "Your pictures aren't finished, or are from an older version.");
-    if (ImGui::Button(found == menu::HdPictures::kOld ? "Go on" : "Download and make them")) menu::StartHdPictures();
+      ImGui::TextWrapped(menu::OldPicturesLeftOut() ? "Your pictures are from an older version. Until they're updated the game shows its own ones."
+                                                    : "Your pictures are from an older version.");
+    if (found == menu::HdPictures::kSome) ImGui::TextWrapped("Some of your pictures are finished and show after a restart. Go on makes the rest.");
+    DrawHdWay();
+    if (found == menu::HdPictures::kSome) Note("This counts for the pictures that are still to be made.");
+    if (ImGui::Button(found == menu::HdPictures::kNone ? "Download and make them" : "Go on")) menu::StartHdPictures();
     if (found == menu::HdPictures::kNone)
       Note("Downloads a free AI tool (45 MB) and makes the pictures from your own game files with your graphics card. It needs about 5 GB. "
-           "A fast card takes minutes, a laptop perhaps an hour or more.");
-    else DrawHdRemove();
+           "Automatic tries your card first and takes the quick way if the best one would need over 45 minutes. Best can take hours on a laptop.");
+    if (found != menu::HdPictures::kNone || progress.state == HdProgress::kFailed) DrawHdRemove();
+  }
+
+  void DrawHdWay() {
+    constexpr std::pair<const char*, const char*> kWays[] = {{"auto", "Automatic"}, {"quick", "Quick"}, {"best", "Best"}};
+    DrawChoice("hd_pictures_way", "How", kWays);
   }
 
   // For a friend who can help. Nothing in it says who the player is.
@@ -823,15 +839,18 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   // Both ask first, as making them again takes a while.
   void DrawHdRemove() {
     if (!hd_asks_) {
-      if (ImGui::Button("Download and make them again...")) hd_asks_ = 1;
+      if (ImGui::Button("Delete HD pictures and start again...")) hd_asks_ = 1;
       ImGui::SameLine();
-      if (ImGui::Button("Remove them...")) hd_asks_ = 2;
+      if (ImGui::Button("Delete them...")) hd_asks_ = 2;
+      if (hd_asks_) hd_files_ = menu::HdFilesHere();
       return;
     }
     const bool again = hd_asks_ == 1;
-    ImGui::TextWrapped(again ? "This removes your HD pictures, then downloads the AI tool and makes all of them from the start. You need the internet, and it can take a while."
-                             : "This removes your HD pictures and the AI tool from this PC. The game's own pictures show instead. You can download and make them again later.");
-    if (ImGui::Button(again ? "Yes, start again" : "Yes, remove them")) {
+    ImGui::TextWrapped("This deletes %zu HD pictures and the AI tool that made them: %zu files, %.1f GB. It can't be undone.%s "
+                       "The game, your saves, colours and settings stay as they are, and so does everything that our tool didn't make.",
+                       hd_files_.pictures, hd_files_.files.size(), double(hd_files_.bytes) / 1e9,
+                       again ? " Then it downloads the tool and makes all of them from the start, which needs the internet and can take an hour." : "");
+    if (ImGui::Button(again ? "Yes, delete and start again" : "Yes, delete them")) {
       menu::RemoveHdPictures(again);
       hd_asks_ = 0;
     }
@@ -1247,6 +1266,9 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     Note("Your friend sees this name. It changes after a restart.");
     ImGui::SeparatorText("During matches");
     DrawTick("show_online_ping", "Show ping over the game");
+    bool shows = colours::ShowsOther();
+    if (ImGui::Checkbox("Show the other player's colours and projectiles", &shows)) colours::ShowOther(shows);
+    Note("Off: they look original on your screen, and only there. It changes with the next match.");
   }
 
   // The game's font has only the plain marks.
@@ -1787,7 +1809,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   int to_first_ = -1;
   int open_at_ = -1;                // the page to begin with; -1 = the first
   std::vector<std::string> dlc_;    // the installed ones
-  int hd_asks_ = 0;           // 1: to make the HD pictures again, 2: to remove them
+  int hd_asks_ = 0;           // 1: to make the HD pictures again, 2: to delete them
+  menu::HdFiles hd_files_;    // what that would delete
   double hd_copied_ = -100;   // when the report was copied
   bool hd_removed_ = false;   // since the menu opened
   std::vector<int> music_;          // the music packs that were there as the game started

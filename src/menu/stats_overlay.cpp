@@ -9,12 +9,14 @@
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 
+#include "colours/colour_screen.h"
 #include "lobby/canvas.h"
 #include "lobby/lobby_overlay.h"
 #include "menu/button_icons.h"
 #include "menu/hd_pictures.h"
 #include "menu/menu_pad.h"
 #include "online/play_online.h"
+#include "online/version_note.h"
 
 REXCVAR_DEFINE_BOOL(show_game_fps, false, "Video", "Show the game's frames per second in the corner");
 REXCVAR_DEFINE_BOOL(show_online_ping, false, "Online", "Show the ping to your friend in the corner while connected");
@@ -32,6 +34,8 @@ private:
     {
         DrawHdPictures(io);
         DrawInvite(io);
+        DrawVersions(io);
+        DrawHidden(io);
         std::string text;
         if (REXCVAR_GET(show_game_fps)) {
             const double now = ImGui::GetTime();
@@ -55,18 +59,18 @@ private:
         canvas.Text(1264, 14, 17, lobby::kWhite, text, 1);
     }
 
-    // The update that starts by itself (LeaveOutOldPictures) says so, as the menus look plainer meanwhile.
+    // Work that starts by itself with the game (LeaveOutOldPictures) says so.
     void DrawHdPictures(ImGuiIO& io)
     {
         constexpr double kEndShows = 12;
-        if (!OldPicturesLeftOut()) return;
+        if (!MayShowHdProgress()) return;
         const HdProgress progress = HdPicturesProgress();
         const bool ended = progress.state != HdProgress::kBusy;  // or it was never started, as the player stopped it before
         if (!ended) hd_ended_ = -1;
         else if (hd_ended_ < 0) hd_ended_ = ImGui::GetTime();
         std::string text;
         if (progress.state == HdProgress::kBusy)
-            text = "UPDATING YOUR HD PICTURES" + (progress.total > 0 ? "   " + std::to_string(100 * progress.done / progress.total) + "%" : std::string());
+            text = "MAKING YOUR HD PICTURES" + (progress.part >= 0 ? "   " + std::to_string(int(100 * progress.part)) + "%" : std::string());
         else if (ImGui::GetTime() - hd_ended_ > kEndShows) return;
         else if (progress.state == HdProgress::kDone) text = "HD PICTURES READY.  RESTART THE GAME TO SEE THEM";
         else text = progress.state == HdProgress::kNothing ? "HD PICTURES NEED AN UPDATE:  ESC, EXTRAS" : "HD PICTURES COULDN'T UPDATE:  ESC, EXTRAS";
@@ -88,7 +92,31 @@ private:
         canvas.Text(640, 36, 20, lobby::kChanged, inviter_ + " invites you to a match.   " + ButtonName("Start") + " + " + ButtonName("Back") + ", or Esc", 0.5f);
     }
 
-    double hd_ended_ = -1, looked_ = 0;
+    // In the way as little as possible: for a while each time that it's something new.
+    void DrawVersions(ImGuiIO& io)
+    {
+        constexpr double kShows = 20;
+        const double now = ImGui::GetTime();
+        if (now - versions_looked_ > 0.5) {
+            versions_looked_ = now;
+            std::string problem = online::VersionProblem(online::OnlineStatus(), online::Friends());
+            if (problem != versions_) versions_ = std::move(problem), versions_since_ = now;
+        }
+        if (versions_.empty() || now - versions_since_ > kShows || TheGate().IsOpen()) return;
+        lobby::Canvas canvas(*ImGui::GetBackgroundDrawList(), io.DisplaySize, lobby::MenuFonts());
+        canvas.Text(640, 62, 20, lobby::kChanged, versions_, 0.5f);
+    }
+
+    // The other player made colours or projectiles of their own, and the switch for them is off on this PC.
+    void DrawHidden(ImGuiIO& io)
+    {
+        if (!colours::SaysHidden() || TheGate().IsOpen()) return;
+        lobby::Canvas canvas(*ImGui::GetBackgroundDrawList(), io.DisplaySize, lobby::MenuFonts());
+        canvas.Text(640, 150, 20, lobby::kChanged, "You have the other player's colours and projectiles switched off.   Esc, Online", 0.5f);
+    }
+
+    double hd_ended_ = -1, looked_ = 0, versions_looked_ = 0, versions_since_ = 0;
+    std::string versions_;
     std::string inviter_;
     std::function<uint64_t()> frames_;
     uint64_t counted_ = 0;

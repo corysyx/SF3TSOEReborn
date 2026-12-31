@@ -23,7 +23,9 @@ to tile until it finds that, and never looks at the file's size. Stage 13 has `F
 **How fast the far picture moves** goes right behind the `pEND` of an old stage's `stage13.ppg`, 16 bytes: `oSTG`, the speed across and the speed up (65536 for as fast
 as the near one, big end first), four zeros. `FarMark` in `src/menu/old_stage_file.h` makes them. The game never sees them; `src/menu/old_stages_hook.cpp` takes them out of the
 loaded file and moves the far picture only while it's drawn (`sub_822D6090`), to 512 + (near - 512) * speed, and up * speed. The game's own table of speeds (`0x82100A18`) is
-copied into the state that's kept for a match online, so it isn't touched. All 62 tiles must be there, or the stage moves like the jungle.
+copied into the state that's kept for a match online, so it isn't touched. The same function
+draws the screens after a fight, with the stage's number still there and things of theirs on the far picture's layer; there the near one's beginning (`0x83388F70`) is 0 and in a fight 512, so with 0
+nothing is moved. (Before that, the winner and what he says stood 512 * (0.75 - speed) too far to the right after a fight on an old stage.) All 62 tiles must be there, or the stage moves like the jungle.
 
 **The picked stage's files** go in as the game loads stage 13, by `OldStageOfMatch()` (`src/menu/old_stages_here.*`): nothing for the jungle. `sub_8230DC30` (group 33) asks for all of a stage's
 files, for every match; both of ours are read there. `sub_82383420` would start to read one in the background and gets the bytes instead. The place for the pictures is

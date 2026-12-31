@@ -43,6 +43,12 @@ int main(int count, char** words)
     CHECK(LookThrough(file)->speed == speed);
     CHECK(!LookThrough(std::span(file).first(Pictures(kAllTiles).size() + 15))->speed);
 
+    // In a fight: Ryu's waterfall goes half as far as the near picture, the jungle three quarters
+    CHECK((FarShift({0x8000, 0x8000}, {612, 40}, {512, 0}) == FarStep{50 - 75, 20 - 35}) && FarShift({0x8000, 0x8000}, {512, 0}, {512, 0}) == FarStep{});
+    CHECK(FarShift({}, {700, 64}, {512, 0}) == FarStep{});
+    // Who won: the near one is at 512 there too, but began at 0. The winner and what he says were drawn 128 too far to the right (a third of the screen).
+    for (const FarSpeed old : {FarSpeed{0x8000, 0x8000}, FarSpeed{0x1000, 0x8000}, FarSpeed{0xE000, 0x10000}}) CHECK(FarShift(old, {512, 0}, {0, 0}) == FarStep{});
+
     CHECK(!LookThrough({}) && !LookThrough(Pictures(5, false)) && LookThrough(Pictures(0))->tiles == 0);
     for (size_t size = 0; size < Pictures(3).size(); ++size) CHECK(!LookThrough(std::span(file).first(size)));
     Bytes bad = Pictures(3);

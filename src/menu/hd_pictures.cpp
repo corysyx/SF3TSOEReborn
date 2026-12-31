@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/logging/macros.h>
 #include <rex/platform.h>
@@ -23,7 +25,14 @@
 #if REX_PLATFORM_WIN32
 #include <windows.h>
 #include <tlhelp32.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #endif
+
+REXCVAR_DEFINE_STRING(hd_pictures_way, "auto", "Video", "How the HD pictures are made: auto tries how fast the graphics card is, quick, or best")
+    .allowed({"auto", "quick", "best"});
 
 namespace sf3tsoereborn::menu {
 namespace {
@@ -65,10 +74,61 @@ void Remember(const std::string& line)
 }
 
 // Where the script keeps the upscaler; the second one is for when Windows doesn't let it write in the first.
-std::vector<std::filesystem::path> ToolFolders()
+[[maybe_unused]] std::vector<std::filesystem::path> ToolFolders()
 {
     const auto folder = rex::filesystem::GetExecutableFolder();
     return {folder / "tools" / "hd-menus", folder / "data" / "hd-tools"};
+}
+
+// One copy of the game at a time: two would write or delete the same files. Held for as long as this lives.
+class OnlyOne {
+public:
+    OnlyOne()
+    {
+#if REX_PLATFORM_WIN32
+        handle_ = CreateMutexW(nullptr, FALSE, L"Local\\sf3tsoereborn-hd-pictures");
+        another_ = handle_ && GetLastError() == ERROR_ALREADY_EXISTS;
+#endif
+    }
+    ~OnlyOne()
+    {
+#if REX_PLATFORM_WIN32
+        if (handle_) CloseHandle(handle_);
+#endif
+    }
+    OnlyOne(const OnlyOne&) = delete;
+    OnlyOne& operator=(const OnlyOne&) = delete;
+    bool Another() const { return another_; }
+
+private:
+#if REX_PLATFORM_WIN32
+    HANDLE handle_ = nullptr;
+#endif
+    bool another_ = false;
+};
+
+// Does the script run, also when somebody started it by hand? It keeps the first byte of this file locked: one_at_a_time().
+bool ScriptRuns()
+{
+    for (const auto& folder : ToolFolders()) {
+        const auto lock = folder / "lock";
+#if REX_PLATFORM_WIN32
+        const HANDLE file = CreateFileW(lock.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0,
+                                        nullptr);
+        if (file == INVALID_HANDLE_VALUE) continue;
+        OVERLAPPED start{};
+        const bool free = LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &start);
+        const bool locked = !free && GetLastError() == ERROR_LOCK_VIOLATION;
+        CloseHandle(file);
+#else
+        const int file = open(lock.c_str(), O_RDONLY);
+        if (file < 0) continue;
+        const bool locked = flock(file, LOCK_EX | LOCK_NB) != 0;
+        close(file);
+#endif
+        if (locked) return true;
+    }
+    return false;
 }
 
 #if REX_PLATFORM_WIN32
@@ -230,13 +290,16 @@ void Run()
     const auto script = folder / "scripts" / "hd_menus.py", file = folder / "data" / "hd-pictures.txt";
     std::error_code error;
     // Two copies of the game would write the same files.
-    const std::unique_ptr<void, decltype(&CloseHandle)> only(CreateMutexW(nullptr, FALSE, L"Local\\sf3tsoereborn-hd-pictures"), &CloseHandle);
-    if (only && GetLastError() == ERROR_ALREADY_EXISTS) return Fail(HdProgress::kFailed, "Another copy of the game is making them already.", "mutex");
+    const OnlyOne only;
+    if (only.Another()) return Fail(HdProgress::kFailed, "Another copy of the game is making them already.", "mutex");
     if (!std::filesystem::exists(script, error))
         return Fail(HdProgress::kFailed, "The folder scripts is missing next to the game. Run Setup.bat again.", script.string());
     EndLeftOvers();
     std::filesystem::create_directories(file.parent_path(), error);
-    const std::wstring about = L" --memory " + std::to_wstring(GraphicsMemory()) + L" --game " + std::to_wstring(GetCurrentProcessId());
+    std::wstring about = L" --memory " + std::to_wstring(GraphicsMemory()) + L" --game " + std::to_wstring(GetCurrentProcessId());
+    const std::string way = REXCVAR_GET(hd_pictures_way);
+    if (way == "quick") about += L" --quick";
+    if (way == "best") about += L" --best";
     std::optional<HdProgress> last;
     for (const Python& python : PlacesOfPython(folder)) {
         if (work.stop) return Tell({});
@@ -249,6 +312,8 @@ void Run()
             continue;
         }
         bool ended = false;
+        std::string seen;
+        auto news = std::chrono::steady_clock::now();
         while (!ended) {
             ended = program.Ended(400);
             if (work.stop) {
@@ -256,7 +321,15 @@ void Run()
                 EndLeftOvers();
                 return Tell({});
             }
-            if (auto progress = ReadProgress(ReadFile(file)); progress && progress->state == HdProgress::kBusy) Tell(std::move(*progress));
+            std::string now = ReadFile(file);
+            auto progress = ReadProgress(now);
+            if (!progress) continue;  // it's being written just now
+            if (now != seen) {
+                seen = std::move(now);
+                news = std::chrono::steady_clock::now();
+            }
+            progress->silent = int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - news).count());
+            if (progress->state == HdProgress::kBusy) Tell(std::move(*progress));
         }
         last = ReadProgress(ReadFile(file));
         if (program.Code() == 0 && last && last->state == HdProgress::kDone) {
@@ -287,19 +360,63 @@ void Forget()
 
 constexpr const char* kStopped = "stopped.txt";  // in the pictures' folder: the player stopped it, so it doesn't start by itself
 std::filesystem::path PicturesFolder() { return rex::system::ModState::ResolveModsRoot() / "hd-menus"; }
-std::atomic<bool> g_left_out{false};
+std::atomic<bool> g_left_out{false}, g_by_itself{false};
+
+// What couldn't be deleted, as something had it open, goes when the game starts next time. In it: "again" to make them anew after that, or "once",
+// and then ListHdFiles().
+std::filesystem::path DeleteLater() { return rex::filesystem::GetExecutableFolder() / "data" / "hd-delete.txt"; }
+
+// Returns how many files are still there.
+size_t DeleteThem(const HdFiles& ours)
+{
+    std::string problem;
+    const size_t left = DeleteHdFiles(ours, &problem);
+    if (left) Remember(std::to_string(left) + " of " + std::to_string(ours.files.size()) + " files couldn't be deleted. The first: " + problem);
+    else REXLOG_INFO("[hd] {} files deleted", ours.files.size());
+    // Somebody's own pictures in the folder keep it there. The list then says that none are ours.
+    std::error_code error;
+    if (!left && std::filesystem::exists(PicturesFolder() / "made.txt", error) && !HdFilesHere().pictures)
+        std::ofstream(PicturesFolder() / "made.txt", std::ios::trunc);
+    return left;
+}
 
 void LeaveOutOldPictures(std::vector<std::filesystem::path>& folders, bool may_start)
 {
-    const auto old = std::ranges::find_if(folders, [](const auto& each) { return each.parent_path().filename() == PicturesFolder().filename(); });
-    if (old == folders.end() || FindHdPictures() != HdPictures::kOld) return;
-    folders.erase(old);
-    g_left_out = true;
     std::error_code error;
+    if (std::filesystem::exists(DeleteLater(), error)) {
+        bool again = false;
+        if (const OnlyOne only; !only.Another() && !ScriptRuns()) {  // else it stays for another time
+            const std::string list = ReadFile(DeleteLater());
+            again = list.starts_with("again");
+            std::filesystem::remove(DeleteLater(), error);  // only once: it mustn't happen each time when a file can never go
+            DeleteThem(ListedHdFiles(HdFilesHere(), list));
+        }
+        if (FindHdPictures() == HdPictures::kNone) std::erase_if(folders, [](const auto& each) { return each == PicturesFolder() / "textures"; });
+        if (again && may_start) {
+            g_by_itself = true;
+            StartHdPictures();
+            return;
+        }
+    }
+    const auto old = std::ranges::find_if(folders, [](const auto& each) { return each.parent_path().filename() == PicturesFolder().filename(); });
+    if (old == folders.end()) return;
+    const HdPictures found = FindHdPictures();
+    if (found != HdPictures::kOld && found != HdPictures::kSome) return;
+    if (found == HdPictures::kOld) {
+        folders.erase(old);
+        g_left_out = true;
+    }
     const bool start = may_start && !std::filesystem::exists(PicturesFolder() / kStopped, error);
-    REXLOG_INFO("[hd] the pictures are from an older version; the game's own ones show{}", start ? ", and the update starts" : "");
-    if (start) StartHdPictures();
+    REXLOG_INFO("[hd] {}{}", found == HdPictures::kOld ? "the pictures are from an older version; the game's own ones show" : "some of the pictures are there",
+                start ? ", and the rest starts" : "");
+    if (!start) return;
+    g_by_itself = true;
+    StartHdPictures();
 }
+
+bool MayShowHdProgress() { return g_left_out || g_by_itself; }
+
+HdFiles HdFilesHere() { return OurHdFiles(rex::system::ModState::ResolveModsRoot(), rex::filesystem::GetExecutableFolder()); }
 
 bool OldPicturesLeftOut() { return g_left_out; }
 
@@ -310,11 +427,15 @@ HdPictures FindHdPictures()
     if (!std::filesystem::is_directory(folder / "textures", error)) return HdPictures::kNone;
     std::string version = ReadFile(folder / "version.txt");
     while (!version.empty() && (version.back() == '\n' || version.back() == '\r')) version.pop_back();
-    return version == kVersion ? HdPictures::kReady : HdPictures::kOld;
+    if (version != kVersion) return version.empty() && std::filesystem::exists(folder / "made.txt", error) ? HdPictures::kNone : HdPictures::kOld;
+    return std::filesystem::exists(folder / "unfinished.txt", error) ? HdPictures::kSome : HdPictures::kReady;
 }
 
 void StartHdPictures()
 {
+    // Whoever makes them now wants to keep them
+    std::error_code gone;
+    if (!TheWork().running) std::filesystem::remove(DeleteLater(), gone);
 #if REX_PLATFORM_WIN32
     Work& work = TheWork();
     if (work.running.exchange(true)) return;
@@ -338,25 +459,30 @@ void RemoveHdPictures(bool again)
     if (work.running.exchange(true)) return;
     work.stop = false;
     Forget();
-    Tell({HdProgress::kBusy, 0, 0, "Removing them", true});
+    Tell({HdProgress::kBusy, 0, 0, "Deleting them", true});
     std::thread([&work, again] {
-        EndLeftOvers();
-        // Only what the script made: nothing of the game's own files is in these.
-        bool gone = true;
-        auto folders = ToolFolders();
-        folders.push_back(PicturesFolder());
-        for (const auto& folder : folders) {
-            std::error_code error;
-            std::filesystem::remove_all(folder, error);
-            if (!error) continue;
-            // The script works around tools that are still in use, and takes them away another time.
-            if (folder == PicturesFolder()) gone = false;
-            Remember(folder.filename().string() + " couldn't be removed: " + error.message());
+        size_t left = 0;
+        const HdFiles ours = HdFilesHere();
+        {
+            const OnlyOne only;
+            if (only.Another() || ScriptRuns()) {
+                REXLOG_WARN("[hd] not deleted: the script runs");
+                Tell({HdProgress::kFailed, 0, 0, only.Another() ? "Another copy of the game is making them. Close that one first."
+                                                               : "They're being made just now, in another window. Close that one first. Nothing was deleted."});
+                work.running = false;
+                return;
+            }
+            EndLeftOvers();
+            // Written down before: should the game be closed in the middle, the rest goes at the next start.
+            std::ofstream(DeleteLater(), std::ios::binary) << (again ? "again\n" : "once\n") << ListHdFiles(ours);
+            left = DeleteThem(ours);
         }
-        if (!gone) {
-            Tell({HdProgress::kFailed, 0, 0, "Some of the pictures are in use. Untick them, restart the game and try again."});
+        std::error_code error;
+        if (!left) std::filesystem::remove(DeleteLater(), error);
+        if (left) {
+            Tell({HdProgress::kFailed, 0, 0, std::to_string(left) + " files are in use by another program just now. They go when the game starts next time" +
+                                                 (again ? ", and then the pictures are made again." : ".")});
         } else if (!again) {
-            REXLOG_INFO("[hd] the pictures were removed");
             Tell({});
         } else {
 #if REX_PLATFORM_WIN32
@@ -398,6 +524,8 @@ void InstallPython()
     Work& work = TheWork();
     if (work.running.exchange(true)) return;
     work.stop = false;
+    std::error_code error;
+    std::filesystem::remove(DeleteLater(), error);
     Forget();
     Tell({HdProgress::kBusy, 0, 0, "Installing Python"});
     std::thread([&work] {
@@ -425,8 +553,14 @@ std::string HdReport()
     {
         Work& work = TheWork();
         const std::lock_guard lock(work.mutex);
+        const HdProgress& now = work.progress;
+        constexpr const char* kStates[] = {"not running", "running", "done", "failed", "no Python"};
+        report += std::string("State: ") + kStates[now.state];
+        if (now.total) report += ", " + std::to_string(now.done) + " of " + std::to_string(now.total) + " finished";
+        if (now.state == HdProgress::kBusy) report += ", last news " + std::to_string(now.silent) + " seconds ago";
+        report += "\n";
+        if (!now.text.empty()) report += "Shown: " + now.text + "\n";
         report += work.notes;
-        if (!work.progress.text.empty()) report += "Shown: " + work.progress.text + "\n";
     }
     // The script writes the second one when it can't write the first.
     const auto folder = rex::filesystem::GetExecutableFolder();
@@ -439,7 +573,7 @@ std::string HdReport()
         newest = log;
         when = written;
     }
-    return report + (newest.empty() ? std::string("There's no log yet.\n") : "\n" + ShortLog(ReadFile(newest)));
+    return report + (newest.empty() ? std::string("There's no log yet.\n") : "\nThe log, newest line first:\n" + ShortLog(ReadFile(newest)));
 }
 
 void StopHdPictures()

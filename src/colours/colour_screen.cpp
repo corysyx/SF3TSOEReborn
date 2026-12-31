@@ -10,6 +10,7 @@
 #include <mutex>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -27,6 +28,7 @@
 #include "colours/colour_editor_draw.h"
 #include "colours/effects.h"
 #include "colours/fighters.h"
+#include "colours/keep_file.h"
 #include "colours/life_bars.h"
 #include "colours/menu_row.h"
 #include "colours/pack_looks.h"
@@ -60,11 +62,18 @@ State& TheState()
 }
 
 std::atomic<bool> g_shows_other{true};  // read from the disk as the game starts
+std::atomic<Clock::rep> g_hidden_at{0};
 
 Bytes ReadFile(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+std::string TextOf(const std::filesystem::path& path)
+{
+    const Bytes bytes = ReadFile(path);
+    return {bytes.begin(), bytes.end()};
 }
 
 std::filesystem::path ChangesPath(int fighter)
@@ -297,9 +306,11 @@ TryOut LoadTryOut(const std::filesystem::path& game_files, const Editor& editor)
     return out;
 }
 
-bool SaveText(const std::filesystem::path& path, int fighter, const std::string& text)
+// `readable`: what's there now could be read. If not, the menu didn't show it and is about to save over it, so a copy of it stays.
+bool SaveText(const std::filesystem::path& path, int fighter, const std::string& text, bool readable)
 {
     std::error_code error;
+    if (!readable && !KeepUnreadable(path)) return false;
     if (text.empty()) {
         std::filesystem::remove(path, error);
         return !error;
@@ -320,9 +331,12 @@ bool SaveText(const std::filesystem::path& path, int fighter, const std::string&
 bool SaveChanges(int fighter, Changes changes)
 {
     changes.erase(kNoRow);  // a file with it couldn't be read again
-    return SaveText(ChangesPath(fighter), fighter, ToText(changes));
+    return SaveText(ChangesPath(fighter), fighter, ToText(changes), FromText(TextOf(ChangesPath(fighter))).has_value());
 }
-bool SaveSwaps(int fighter, const ButtonSwaps& swaps) { return SaveText(SwapsPath(fighter), fighter, SwapsToText(swaps)); }
+bool SaveSwaps(int fighter, const ButtonSwaps& swaps)
+{
+    return SaveText(SwapsPath(fighter), fighter, SwapsToText(swaps), SwapsFromText(TextOf(SwapsPath(fighter)), fighter).has_value());
+}
 
 // Everything that the menu after picking a fighter shows, with the player's own changes.
 PickLooks LoadPickLooks(const std::filesystem::path& game_files, int fighter)
@@ -412,6 +426,35 @@ Changes LoadChanges(int fighter)
 
 bool ShowsOther() { return g_shows_other; }
 
+// The menu's own press comes here: it holds the lock, and its editor knows already.
+static void KeepShow(bool show)
+{
+    g_shows_other = show;
+    REXLOG_INFO("[colours] the other player's colours and projectiles online: {}", show ? "shown" : "hidden");
+    std::error_code error;
+    if (show) {
+        std::filesystem::remove(ShowPath(), error);
+        return;
+    }
+    std::filesystem::create_directories(ShowPath().parent_path(), error);
+    std::ofstream(ShowPath()) << "While this file is here, online matches show the other player in the original colours, with the original projectiles.\n";
+}
+
+void ShowOther(bool show)
+{
+    KeepShow(show);
+    State& state = TheState();
+    const std::lock_guard lock(state.mutex);
+    if (state.editor) state.editor->SetShowsOther(show);
+}
+
+void SaidHidden() { g_hidden_at = Clock::now().time_since_epoch().count(); }
+bool SaysHidden()
+{
+    const auto at = g_hidden_at.load();
+    return at && !g_shows_other && Clock::now().time_since_epoch() - Clock::duration(at) < std::chrono::seconds(10);
+}
+
 std::unique_ptr<rex::ui::ImGuiDialog> CreateColourOverlay(rex::ui::ImGuiDrawer* drawer)
 {
     return std::make_unique<Overlay>(drawer);
@@ -430,7 +473,7 @@ bool TakePad(const lobby::Pad& pad)
         return false;
     }
     Editor& editor = *state.editor;
-    const Editor::Wish wish = editor.Press(pressed, state.presses.Held());
+    const Editor::Wish wish = editor.Press(pressed | (state.presses.BackTapped() ? Presses::kBackTap : 0), state.presses.Held());
     switch (wish) {
     case Editor::Wish::kNothing: break;
     case Editor::Wish::kLoad: editor.Loaded(Load(state.game_files, editor.Fighter())); break;
@@ -466,17 +509,7 @@ bool TakePad(const lobby::Pad& pad)
         if (wish == Editor::Wish::kSaveLikeAndTry) editor.Try(LoadTryOut(state.game_files, editor));
         break;
     }
-    case Editor::Wish::kSaveShow: {
-        std::error_code error;
-        g_shows_other = editor.ShowsOther();
-        if (editor.ShowsOther()) {
-            std::filesystem::remove(ShowPath(), error);
-        } else {
-            std::filesystem::create_directories(ShowPath().parent_path(), error);
-            std::ofstream(ShowPath()) << "While this file is here, online matches show the other player in the original colours.\n";
-        }
-        break;
-    }
+    case Editor::Wish::kSaveShow: KeepShow(editor.ShowsOther()); break;
     case Editor::Wish::kClose:
         state.last_fighter = editor.Fighter();
         state.editor.reset();
@@ -484,6 +517,13 @@ bool TakePad(const lobby::Pad& pad)
         break;
     }
     return true;
+}
+
+void PadIsMenus()
+{
+    State& state = TheState();
+    const std::lock_guard lock(state.mutex);
+    state.presses.Forget();
 }
 
 bool PadTaken()

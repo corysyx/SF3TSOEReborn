@@ -8,6 +8,8 @@ namespace sf3tsoereborn::moves {
 
 // As a fight is made: whether it has the new moves. The same on both PCs, as it's one of the match rules.
 void UseNewMoves(uint8_t* base, bool on);
+// Their pictures for moves of the others once more, if a fighter's own have changed since (Ryu's belt). Made already: nothing happens.
+void PrepareTaken(uint8_t* base);
 bool HasNewMoves(int player, uint32_t choice);  // 0 or 1, and bits of Choice (plates.h): whether he picked any of these
 Custom ChosenBy(const uint8_t* base, int player);    // the version of his fighter that he plays (plates_hook.cpp)
 

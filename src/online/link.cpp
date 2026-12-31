@@ -436,7 +436,9 @@ class Link::Run : public std::enable_shared_from_this<Run> {
         status_.code = WriteCode(code);
       }
       if (!code.internet.Known() && status_.state == State::kHosting) {
-        status_.message = "Couldn't find your internet address, so this code only works in your own home.";
+        constexpr const char* kOnlyHome = "Couldn't find your internet address, so this code only works in your own home.";
+        const bool other = status_.message.starts_with(kOtherVersion);
+        status_.message = other ? std::string(kOtherVersion) + " " + kOnlyHome : kOnlyHome;
       }
     }
 
@@ -482,9 +484,6 @@ class Link::Run : public std::enable_shared_from_this<Run> {
       status_.message = "Can't reach your friend yet. Send them the reply code below, and keep this open.";
     }
   }
-
-  static constexpr const char* kOtherVersion =
-      "You and your friend have different versions. Both run Setup.bat, then try again.";
 
   LinkOptions options_;
   const JoinCode code_;  // hosting: only the token is used
@@ -534,7 +533,7 @@ std::optional<std::string> Link::Join(std::string_view text, LinkOptions options
   const auto code = ReadCode(text, &problem);
   if (!code) {
     return problem == CodeProblem::kOtherVersion
-               ? "This code is from another version of the game. Both run Setup.bat, then try again."
+               ? kOtherVersion
                : "That code isn't right. Copy the whole code again.";
   }
   if (code->kind != JoinCode::Kind::kHost) return "That's a reply code. The host enters it, on the Host page.";

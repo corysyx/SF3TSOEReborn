@@ -20,6 +20,9 @@
 
 namespace sf3tsoereborn::online {
 
+// What both see when their games aren't the same version.
+inline constexpr const char* kOtherVersion = "You and your friend have different versions. Both run Setup.bat, then try again.";
+
 struct LinkStatus {
   enum class State { kOff, kStarting, kHosting, kJoining, kConnected, kFailed } state = State::kOff;
   std::string message;     // for the player, in plain words

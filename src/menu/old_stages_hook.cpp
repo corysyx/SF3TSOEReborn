@@ -193,7 +193,8 @@ REX_HOOK_RAW(sub_8232CFB0)
 }
 
 // (): draws the stage's pictures and works out where all that stands on them goes. Nothing in it keeps where the far picture is, so it's
-// moved by as much as its own speed differs from the jungle's, and put back.
+// moved by as much as its own speed differs from the jungle's, and put back. The screens after a fight are drawn by it too, while the stage's number is still
+// there: FarShift leaves those alone.
 REX_EXTERN(__imp__sub_822D6090);
 
 REX_HOOK_RAW(sub_822D6090)
@@ -202,14 +203,13 @@ REX_HOOK_RAW(sub_822D6090)
     if (!g_far || *At(base, kStage) != 13) return __imp__sub_822D6090(ctx, base);
     const uint8_t moved = *At(base, kMovedByItself);
     const uint8_t* near_one = At(base, kNear);
-    const int across = Short(near_one + (moved & 0x0F ? kOtherAcross : kAcross)) - Short(near_one + kBeganAcross);
-    const int up = Short(near_one + (moved & 0xF0 ? kOtherUp : kUp)) - Short(near_one + kBeganUp);
-    constexpr sf3tsoereborn::menu::FarSpeed kJungle;
-    const auto apart = [](int way, int32_t speed, int32_t own) { return int((int64_t(way) * speed >> 16) - (int64_t(way) * own >> 16)); };
+    const sf3tsoereborn::menu::FarStep now{Short(near_one + (moved & 0x0F ? kOtherAcross : kAcross)), Short(near_one + (moved & 0xF0 ? kOtherUp : kUp))};
+    const auto shift = sf3tsoereborn::menu::FarShift(*g_far, now, {Short(near_one + kBeganAcross), Short(near_one + kBeganUp)});
+    if (shift == sf3tsoereborn::menu::FarStep{}) return __imp__sub_822D6090(ctx, base);
     uint8_t* scroll = At(base, kScroll);
     const uint32_t kept = Read(scroll);
-    PutShort(scroll, Short(scroll) + apart(across, g_far->x, kJungle.x));
-    PutShort(scroll + 2, Short(scroll + 2) + apart(up, g_far->y, kJungle.y));
+    PutShort(scroll, Short(scroll) + shift.across);
+    PutShort(scroll + 2, Short(scroll + 2) + shift.up);
     __imp__sub_822D6090(ctx, base);
     Put(scroll, kept);
 }

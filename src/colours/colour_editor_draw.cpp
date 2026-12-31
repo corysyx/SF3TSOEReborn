@@ -212,11 +212,11 @@ void DrawPick(Canvas& canvas, const Editor& editor)
     }
     if (!editor.Notice().empty()) canvas.Text(1220, 694, 18, kChanged, editor.Notice(), 1);
     x = canvas.Button(60, 694, "B", kRed, on_fighters ? "MAIN MENU" : on_list && fighter ? "ANOTHER LOOK" : "ANOTHER FIGHTER");
-    if (fighter)
-        canvas.Button(x, 694, "X", kBlue, editor.ShowsOther() ? "THEIR COLOURS ONLINE:  ON" : "THEIR COLOURS ONLINE:  OFF",
+    if (fighter && on_fighters)
+        canvas.Button(x, 694, "BACK", kGrey, editor.ShowsOther() ? "THEIR COLOURS AND PROJECTILES ONLINE:  SHOWN" : "THEIR COLOURS AND PROJECTILES ONLINE:  HIDDEN",
                       editor.ShowsOther() ? kText : kChanged);
-    else
-        canvas.Text(1220, 694, 18, kDim, editor.Fighter() == kLifeBars ? "Only on your screen, the next time you start the game." : "Only on your screen, in the next fight.", 1);
+    else if (!fighter)
+        canvas.Text(1220, 694, 18, kDim, editor.Fighter() == kLifeBars ? "Only on your screen, the next time you start the game." : "In the next fight. Online the other player sees those of your side.", 1);
 }
 
 // Ready-made suits, and how he looks in them.

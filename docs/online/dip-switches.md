@@ -122,6 +122,14 @@ In the air it's asked for at the taunt check `0x8235A000`, and only starts from 
 Not out of a move that missed or was parried, a Super Art (`+0x350`, bits `0x60`), a throw, or off the ground. That leaves out a few normals that hop: Hugo's
 crouching HP and HK, Q's HP and crouching HK. With the switch off or no stock the buttons do what they always did.
 
+**Not once the round is decided** (fixed 2026-12-31, from an online play test: "the Super Art finish background, but purple"). The game lets the winner press buttons after a K.O. or when the
+time is up, and still asks `0x823598B8`. So both mediums started a new combo there: the dark screen and a Super Art's flash (`0x823A5300`; its colours are row 57 of the list, which is purple), and a
+stock was gone for the next round. `PressCombo` now asks `0x833C3E50` and the other one's health, as `CancelCombo` did.
+
+**The finish itself** was never wrong: object `0x85`, made only by `0x8233FAE0`. Each hit has a class (`+0x2E4`, from the table at `0x821008C8`), the one who's hit keeps it (`+0x31C`), and
+`0x822C1378` puts the loser's into `0x83431098` at the K.O.: `0x80` or `0x100` for a Super Art, `0x800` for the Raging Demon. A custom combo's hits, its shadows' and their fireballs have the class of the move. The
+burst is `Stage/Ake3rd.ppg`, orange, with colours of its own in the file: no row of the list, so neither the old stages, the red moon nor Colour Edit reach it. Genei Jin and the like count as a Super Art, as always.
+
 **What touched whom.** `0x822C9250` runs when an attack got to somebody (hit, blocked, parried, or two fireballs that meet). Right after it a hit or block is noted
 in the attacker's record. `+0x2E3` isn't good enough: throwing a fireball sets it as well. A fireball counts for the special move that its thrower is in.
 

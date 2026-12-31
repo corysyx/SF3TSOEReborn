@@ -5,6 +5,7 @@ The result is a mod in mods/hd-menus that the game loads by itself: Esc, Extras 
 changed, and the pictures must never be shared or committed: they're made from the game's own. See docs/hd-menus.md.
 """
 import argparse
+import collections
 import errno
 import getpass
 import hashlib
@@ -22,6 +23,7 @@ import time
 import traceback
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,9 +77,12 @@ MODEL = "realesrgan-x4plus"
 # About 15 times faster and nearly as good, once hold_to() has been over it: for cards that would need hours, and for the processor.
 QUICK_MODEL = "realesr-animevideov3"
 AI_SCALE = 4
-LONG = 45 * 60  # seconds that the best way may need for all of it
-MEASURE = 60  # seconds of it before that's judged
-STUCK = 5 * 60  # seconds without a sign of life from the upscaler
+LONG = 45 * 60  # seconds that the best way may need for all of it. It's judged after one small picture, or this many seconds of it:
+MEASURE = 15
+SURE = 5  # seconds of measuring that such a judgement needs at least: a fast card goes on with the best way until it has them
+STUCK = 90  # seconds without a sign of life from the upscaler: it says something after each part, which takes a second or two
+NO_PART = 60  # seconds: a card that hasn't done a single part of its first small picture by then is too slow for the best way
+FIRST_SIGN = 3 * 60  # and until the first one, as a graphics driver may have to get ready for a new program
 
 # Between the eyes of each character, in the game's own picture, and for the larger ones how much larger the face is. An upscaler makes eyes too white and too bright, and that's what one
 # looks at first, so there the result is held closest to the original.
@@ -187,7 +192,12 @@ SETS = [
     ("menus", "screens.zip", "flash/", "graphics", 3),
     ("start screen", "startscreen.wad.zip", "startscreen/", "graphics", 3),
 ]
+# Many small ones first, so that there's soon something to see. The paintings are few, but half of the work.
+ORDER = ["menus", "character select", "character select animations", "fight screen", "fight screen animations", "start screen", "win and end screens",
+         "Super Art names", "character portraits", "main menu characters"]
 LEFT_ALONE = "left-as-they-are.txt"
+UNFINISHED = "unfinished.txt"  # there until all are made: menu/hd_pictures.cpp shows those that are, and goes on with the rest
+MADE = "made.txt"  # the names of the pictures that are ours, so that menu/hd_files.cpp deletes no others
 SMALLEST = 17  # The console keeps smaller pictures in another way, and nothing's to be won with them.
 
 
@@ -240,13 +250,14 @@ def start_log():
         note("vulkan-1.dll is " + ("there" if has_vulkan() else "missing"))
 
 
-def tell(state, done=0, total=0, text="", help=""):
-    """state: busy, done or failed; help: which button may help. A whole new file each time, so that it's never read half."""
+def tell(state, done=0, total=0, text="", help="", part=""):
+    """state: busy, done or failed; help: which button may help; part: of all the work, in thousandths. A whole new file each time, so that it's
+    never read half."""
     if PROGRESS:
         fresh = PROGRESS.with_suffix(".part")
         for _ in range(20):
             try:
-                fresh.write_text(f"{state}\n{done}\n{total}\n{text}\n{help}\n", encoding="utf-8")
+                fresh.write_text(f"{state}\n{done}\n{total}\n{text}\n{help}\n{part}\n", encoding="utf-8")
                 fresh.replace(PROGRESS)
                 return
             except OSError:  # it's being read just now, or looked at by an antivirus
@@ -421,16 +432,38 @@ def python_folders(end=""):
     return [first, *(first.with_name(f"{first.name}-{number}") for number in range(2, 20))]
 
 
+def watched(command, words, limit=900):
+    """Runs a program that says nothing itself for minutes, and lets the menu and the log see that it's still at it. Its end and what went wrong."""
+    begun = noted = time.monotonic()
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+    try:
+        while True:
+            try:
+                return process, process.communicate(timeout=1)[1]
+            except subprocess.TimeoutExpired:
+                now = time.monotonic()
+            if now - begun > 3:
+                tell("busy", text=f"{words}, {now - begun:.0f} seconds so far")
+            if now - noted > 30:
+                noted = now
+                note(f"{words}, {now - begun:.0f} seconds so far")
+            if now - begun > limit:
+                raise subprocess.TimeoutExpired(command, limit)
+    finally:
+        if process.poll() is None:
+            end(process)
+
+
 def works(folder, code):
     """In a Python of its own, as a package that fails half way can't be tried again in the same one."""
     try:
-        done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, str(folder)], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", timeout=300)
+        done, words = watched([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, str(folder)],
+                              "Checking the Python packages", 300)
     except subprocess.TimeoutExpired:
         note("trying the packages took too long")
         return False
     if done.returncode:
-        note("packages: " + (done.stderr.strip().splitlines() or [f"ended with {done.returncode}"])[-1])
+        note("packages: " + (words.strip().splitlines() or [f"ended with {done.returncode}"])[-1])
     return done.returncode == 0
 
 
@@ -442,12 +475,15 @@ def pinned():
 
 
 def by_pip(names, folder):
-    done = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:", "--no-input",
-                           "--no-deps", "--retries", "2", "--timeout", "30", "--target", str(folder), *names],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+    try:
+        done, words = watched([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:", "--no-input",
+                               "--no-deps", "--retries", "2", "--timeout", "30", "--target", str(folder), *names], "Downloading Python packages")
+    except subprocess.TimeoutExpired:
+        note("pip took too long")
+        return False
     if done.returncode:
-        note("pip:\n" + "\n".join(done.stderr.strip().splitlines()[-12:]))
-        if not pinned() and re.search("Retrying|ConnectionError|SSLError|timed out", done.stderr):
+        note("pip:\n" + "\n".join(words.strip().splitlines()[-12:]))
+        if not pinned() and re.search("Retrying|ConnectionError|SSLError|timed out", words):
             raise NotFetched("pip can't reach the internet")
     return done.returncode == 0
 
@@ -493,9 +529,19 @@ def install(names, folders, code):
     return None
 
 
+def note_packages():
+    """Which ones are really in use, and from where."""
+    import numpy
+    import PIL
+    import xxhash
+    for name, module, version in (("numpy", numpy, numpy.__version__), ("pillow", PIL, PIL.__version__), ("xxhash", xxhash, xxhash.VERSION)):
+        note(f"package {name} {version}, from {Path(module.__file__).parent.parent}")
+
+
 def get_packages():
     # All of it is tried in another Python first. In this one, a folder that isn't there yet would be remembered as having nothing, and the
     # packages that pip puts there a moment later would never be found: "No module named 'xxhash'", each time that this ran on a new PC.
+    tell("busy", text="Checking the Python packages")
     folders, code = python_folders(), "import numpy, xxhash; from PIL import Image; numpy.zeros(4).sum()"
     folder = next((folder for folder in folders if folder.exists() and works(folder, code)), None)
     if not folder and works(folders[0], code):  # they're part of the player's Python
@@ -836,18 +882,47 @@ def seems_right(small, large):
     return wrong.mean() < 25 and (wrong > 90).mean() < 0.05
 
 
+def whole_png(path):
+    """Is it written to its end?"""
+    try:
+        with path.open("rb") as file:
+            file.seek(-8, os.SEEK_END)
+            return file.read(4) == b"IEND"
+    except OSError:  # too short, or the upscaler still has it to itself
+        return False
+
+
+def end(process):
+    """A graphics driver that hangs can keep Windows from ending a program, so this mustn't wait for ever."""
+    process.kill()
+    try:
+        process.wait(20)
+    except subprocess.TimeoutExpired:
+        note("Windows can't end the upscaler; it's left alone. A restart of the PC helps.")
+
+
 class Upscaler:
     def __init__(self, program, gpu, memory, best, quick):
         self.program, self.models, self.best = program, program.parent / "models", best
         self.left = 0  # dots still to do, for how long it will take
-        self.spent, self.did = 0.0, 0  # by the best way
+        self.spent, self.did = 0.0, 0.0  # seconds and dots of the best way, without its start
+        self.pause = 0.0  # its longest silence in that. One doesn't count, as Windows or an antivirus can hold anything up for a moment
+        self.cards, self.tried = [], {}  # the numbers of the graphics cards, and how fast those are that were tried
+        self.speed = 0.0  # dots a second, of what runs now
+        self.trial = not quick and not best  # until it's known how fast the card is
+        self.fixed = gpu is not None
+        self.quicker = False
+        self.news = ""  # for the menu: what was decided, and why
+        self.stuck = collections.Counter()  # how often, for each card
         self.cards_seen, self.ncnn = False, None
         # (graphics card, model, size of the parts it's cut into). None: the upscaler picks the card, 0: it picks the size. The parts are what needs
         # memory, and a part that takes over two seconds makes Windows think that the card hangs.
         # A small card has the running game in it too, which leaves perhaps half, so there they're small from the start.
         parts = [64] if 0 < memory < 3000 else [100, 64] if 0 < memory < 7000 else [0, 64]
         self.ways = [] if quick else [(gpu, MODEL, size) for size in parts]
-        self.ways += [(gpu, QUICK_MODEL, size) for size in (*parts, 32)]
+        # The quick one needs far less memory for the same part, and larger ones have less overlap to do twice.
+        parts = [100, 64, 32] if 0 < memory < 3000 else [200, 100, 64, 32] if 0 < memory < 7000 else [0, 64, 32]
+        self.ways += [(gpu, QUICK_MODEL, size) for size in parts]
         if not program.exists() or sys.platform == "win32" and not has_vulkan():
             note("no graphics card can be used: " + ("no Vulkan" if program.exists() else "the program is gone"))
             self.ways = []
@@ -871,6 +946,7 @@ class Upscaler:
         if not cards or self.cards_seen:
             return
         self.cards_seen = True
+        self.cards = [int(number) for number, name in cards.items() if not re.search("llvmpipe|Basic Render|SwiftShader", name)]
         note("graphics cards: " + ", ".join(f"{number} {name}" for number, name in cards.items()))
         if len(cards) > 1:
             place = self.ways.index("processor")
@@ -888,57 +964,123 @@ class Upscaler:
             command += ["-t", str(size), "-j", "1:1:1"]  # and one picture at a time
         return command
 
-    def run(self, way, folder, out, dots, show):
-        """Returns what went wrong, or nothing."""
+    def too_long(self, seconds, times=1):
+        """Would the best way take too long for all that's left? Not before it was measured for so many seconds."""
+        spent = self.spent - self.pause
+        return not self.best and spent > seconds and self.left * spent > times * LONG * self.did
+
+    def slow(self, way):
+        """The best way would take too long on this card. In a laptop with two that can be the wrong one: then the others are tried before that's
+        said. Which one the upscaler has picked by itself isn't known, so it may be tried twice."""
+        self.tried[way[0]] = self.did / max(self.spent - self.pause, 0.1)
+        self.dead |= {each for each in self.ways if each != "processor" and each[0] == way[0] and each[1] == MODEL}
+        other = next((number for number in self.cards if number not in self.tried), None)
+        if self.trial and len(self.cards) > 1 and not self.fixed and other is not None:
+            note(f"slow: {self.tried[way[0]]:.0f} dots a second. The PC has another graphics card, so that's tried first")
+            self.ways.insert(self.ways.index(way) + 1, (other, MODEL, way[2]))
+            self.spent = self.did = self.pause = 0.0
+            return
+        self.use_quicker()
+        fastest = max(self.tried, key=self.tried.get)
+        if fastest is not None and self.tried[fastest] > 1.3 * self.tried.get(None, 0):
+            sizes = [each[2] for each in self.ways if each[1] == QUICK_MODEL and each[0] is None]
+            place = self.ways.index(way) + 1
+            self.ways[place:place] = [(fastest, QUICK_MODEL, size) for size in sizes if (fastest, QUICK_MODEL, size) not in self.dead]
+
+    def use_quicker(self):
+        self.trial = False
+        hours = self.left * self.spent / max(self.did, 1) / 3600
+        note((f"the best way did {self.did / 1000:.0f} thousand dots in {self.spent:.0f} seconds, so all of it would take {hours:.1f} hours"
+              if self.did else "the best way got nowhere in a minute") + ". Your graphics card is slow for this: using the quicker way")
+        print("  Your graphics card is slow for this: using the quicker way.", flush=True)
+        self.dead |= {each for each in self.ways if each[1] == MODEL}
+        self.quicker = True
+        self.news = "Your graphics card is slow for this: using the quicker way."
+
+    def run(self, way, folder, out, dots, arrived, show):
+        """Returns what went wrong, or nothing. Each picture goes to arrived() as soon as it's there, in a second thread, while the upscaler makes the
+        next one: so that costs little time, the menu's bar goes on, and a stop loses only what's in the works."""
         words = folder.with_name("words.txt")
         # Small programs that sit between Vulkan and the card: in laptops with two cards they may show only one, and OBS records.
         surroundings = {**os.environ, "DISABLE_LAYER_NV_OPTIMUS_1": "1", "DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1": "1",
                         "DISABLE_VULKAN_OBS_CAPTURE": "1"}
         begun = life = time.monotonic()
-        was, problem = (0, 0), ""
-        with words.open("wb") as file:
+        text, problem, percent, first = "", "", 0.0, None
+        seen, results = set(), []
+        spent, did, sign = self.spent, self.did, 0.0
+        self.speed = 0.0
+        # A file and no pipe, which could fill up and hold the upscaler
+        with words.open("wb") as file, ThreadPoolExecutor(1) as second:
             try:
                 process = subprocess.Popen(self.command(way, folder, out), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=file,
                                            env=surroundings)
             except OSError as error:
                 return f"couldn't start: {error}"
             try:
-                while process.poll() is None:
-                    time.sleep(0.25)
-                    now, done = time.monotonic(), [path.name for path in out.iterdir()]
-                    if (len(done), words.stat().st_size) != was:
-                        was, life = (len(done), words.stat().st_size), now
-                        show(len(done))
+                while True:
+                    ended = process.poll() is not None
+                    now = time.monotonic()
+                    fresh = words.read_bytes().decode("utf-8", errors="replace")[len(text):]
+                    text += fresh
+                    there = [path for path in sorted(out.iterdir()) if path.name in dots and path.name not in seen and (ended or whole_png(path))]
+                    if signs := re.findall(r"^([\d.,]+)%", fresh, re.MULTILINE):
+                        percent = min(float(signs[-1].replace(",", ".")), 100) / 100
+                    if fresh or there:
+                        life = now
+                        rest = [size for name, size in dots.items() if name not in seen and out / name not in there]
+                        made = sum(dots.values()) - sum(rest) + (percent * sum(rest) / len(rest) if rest and not there else 0)
+                        if first is None:
+                            first = (now, made) if signs else None
+                        elif now > first[0]:
+                            self.speed = max(made - first[1], 0) / (now - first[0])
+                            if way[1] == MODEL:
+                                self.pause = max(self.pause, now - sign)
+                                self.spent, self.did = spent + now - first[0], did + max(made - first[1], 0)
+                        sign = now
+                    for path in there:
+                        seen.add(path.name)
+                        percent = 0.0
+                        results.append(second.submit(arrived, path))
+                    done = [each.result() for each in results if each.done()]
+                    if len(done) >= 3 and not any(done):
+                        problem = "it only makes black or broken pictures"
+                        break
+                    show(percent, 0 if ended else now - life)
                     if not wanted_still():
                         note("the game ended, or the player stopped it")
                         sys.exit(1)
-                    if now - life > STUCK:
-                        problem = "stuck"
+                    if failed := re.search(r"vk\w+ failed.*|.*[Dd]evice.?[Ll]ost.*", text):  # what comes after that is black
+                        problem = failed[0].strip() + (" / invalid gpu" if "invalid gpu" in text else "")
                         break
-                    if way[1] == MODEL and not self.best:
-                        spent, did = self.spent + now - begun, self.did + sum(dots[name] for name in done)
-                        if spent > MEASURE and self.left * spent > LONG * did:
-                            problem = "slow"
+                    if ended:
+                        if len(done) == len(results) and not there:
                             break
+                        time.sleep(0.1)
+                        continue
+                    if way[1] == MODEL and self.trial and not first and now - begun > NO_PART:
+                        problem = "slow"
+                        break
+                    if now - life > (STUCK if first else FIRST_SIGN * (3 if self.best else 1)):
+                        problem = f"stuck: no sign of life for {now - life:.0f} seconds"
+                        break
+                    if way[1] == MODEL and self.too_long(*((MEASURE,) if self.trial else (60, 1.5))):
+                        problem = "slow"
+                        break
+                    time.sleep(0.1)
             finally:
-                process.kill()
-                process.wait()
-        if way[1] == MODEL:
-            self.spent += time.monotonic() - begun
-            self.did += sum(dots[path.name] for path in out.iterdir())
-        text = words.read_text(encoding="utf-8", errors="replace")
+                end(process)
+            for each in results:
+                each.result()
         self.see_cards(text)
         if problem:
             return problem
         lines = [line for line in text.splitlines() if line.strip() and not re.match(r"[\d.,]+%|\[\d+ ", line)]
         if process.returncode or lines:
-            return f"ended with {process.returncode & 0xFFFFFFFF:#x}. " + " / ".join(lines[-6:])
+            return f"ended with {(process.returncode or 0) & 0xFFFFFFFF:#x}. " + " / ".join(lines[-6:])
         return ""
 
-    def upscale(self, folder, sources, show):
-        """All pictures of the folder, 4 times larger. Those that a way can't do go to the next one."""
-        out = folder.with_name("out")
-        out.mkdir()
+    def upscale(self, folder, sources, ready, show):
+        """All pictures of the folder, 4 times larger: ready() gets each one's name and file. Those that a way can't do go to the next one."""
         todo = dict(sources)
         dots = {name: small.shape[0] * small.shape[1] for name, small in sources.items()}
         way, good_way, whole = self.at, None, len(todo)
@@ -951,32 +1093,53 @@ class Upscaler:
                     break
             tried = folder.with_name(f"try{number}")
             tried.mkdir()
-            finished = whole - len(todo)
-            problem = self.run(way, folder, tried, dots, lambda n: show(finished + n))
-            good = [name for name, small in todo.items() if (tried / name).exists() and seems_right(small, tried / name)]
-            broken = sum((tried / name).exists() for name in todo) - len(good)
+            broken, good = [], []
+
+            def arrived(path):
+                name = path.name
+                if not seems_right(todo[name], path):
+                    broken.append(name)
+                    return False
+                good.append(name)
+                ready(name, path)
+                return True
+
+            note(f"starting on {len(todo)} files, {sum(dots[name] for name in todo) / 1e6:.2f} million dots: {self.words(way)}")
+            problem = self.run(way, folder, tried, {name: dots[name] for name in todo}, arrived, show)
             for name in good:
-                swap(tried / name, out / name)
                 (folder / name).unlink()
                 del todo[name]
             shutil.rmtree(tried, ignore_errors=True)
             if good and (good_way is None or way != "processor"):
                 good_way = way
+            if way[1] == MODEL and self.trial and problem != "slow" and self.spent - self.pause > SURE:
+                if self.too_long(SURE):
+                    problem = "slow"
+                else:
+                    self.trial = False
+                    note(f"{self.did / (self.spent - self.pause) / 1000:.0f} thousand dots a second: fast enough for the best way")
+            if problem == "slow":
+                self.slow(way)
             if not todo:
                 break
-            note(f"{self.words(way)}: {len(good)} good, {broken} broken, {len(todo)} still to do. {problem}")
+            note(f"{self.words(way)}: {len(good)} good, {len(broken)} broken, {len(todo)} still to do. {problem}")
             if way == "processor" and broken and not problem:
                 todo.clear()  # no way can do those, so the game's own show: make()
                 break
-            if problem == "slow":
-                print("  This graphics card would need hours, so the quick way is used.", flush=True)
-                self.dead |= {each for each in self.ways if each[1] == MODEL}
-            elif problem == "stuck" or "invalid gpu" in problem or problem.startswith("couldn't start"):
-                self.dead |= {each for each in self.ways if each != "processor" and each[0] == way[0]} | {way}
+            card = {each for each in self.ways if each != "processor" and each[0] == way[0]}
+            if problem.startswith("stuck") and way != "processor":
+                self.stuck[way[0]] += 1
+                # Once more with small parts and the quick model, which asks far less of the card
+                self.dead |= {way} | {each for each in card if self.stuck[way[0]] > 1 or way[0] is not None or each[1] == MODEL or each[2] != 64}
+                self.news = "The graphics card stopped answering, so another way is used."
+            elif "invalid gpu" in problem or problem.startswith("couldn't start"):
+                self.dead |= card | {way}
                 if not way[0] and problem.startswith("couldn't start"):  # it's the program, not the card
                     self.dead |= {each for each in self.ways if each != "processor"}
-            elif not good and (problem or broken == whole):
+            elif problem != "slow" and (problem.startswith(("vk", "stuck")) or not good and (problem or len(broken) == whole)):
                 self.dead.add(way)
+                if "Memory" in problem:
+                    self.news = "Too little graphics memory, so smaller pieces are used."
             way = self.alive(way)
             if way is None:
                 break
@@ -987,11 +1150,10 @@ class Upscaler:
                  "If it stops here again, press Copy report and send it.")
         good_way = good_way or way
         if good_way in self.dead:
-            good_way = self.alive()
+            good_way = self.alive(good_way) or self.alive()
         if good_way != self.at:
             note(f"from here on: {self.words(good_way)}")
         self.at = good_way
-        return out
 
 
 def processor(folder, out, models, *packages):
@@ -1031,41 +1193,63 @@ def processor(folder, out, models, *packages):
         fresh.replace(out / path.name)
 
 
-def all_different(textures):
-    """Gives each picture a size that no other one has, a few dots larger where needed.
+def looks_like_ours(path):
+    """As write_dds() writes one: menu/hd_files.cpp asks the same. The player can have put a picture of their own under a name of the game's."""
+    try:
+        with path.open("rb") as file:
+            head = file.read(128)
+        if len(head) < 128 or head[:4] != b"DDS ":
+            return False
+        flags, height, width, kind, bits, red = (struct.unpack_from("<I", head, at)[0] for at in (8, 12, 16, 80, 88, 92))
+        return (flags, kind, bits, red) == (0x100F, 0x41, 32, 0xFF) and path.stat().st_size == 128 + width * height * 4
+    except OSError:
+        return False
+
+
+STEPS = sorted(((x, y) for x in range(40) for y in range(40)), key=lambda step: (step[0] + step[1], abs(step[0] - step[1])))
+
+
+def own_size(rgba, taken):
+    """The picture in a size that no other one has, a few dots larger where needed, and adds that to `taken`.
 
     The engine remembers a picture by its place in the game's memory and its size, and not by what's on it. The game uses a place again for
     the next picture, such as an arrow after a button. If the new one had the same size, the engine took the old one from its memory, so
     arrows and buttons swapped now and then. Of the same place and another size, it's a new one. On screen a few dots don't show."""
     import numpy as np
     from PIL import Image
-    sizes = {}
-    for path in sorted(textures.glob("*.dds")):
-        with path.open("rb") as file:
-            sizes[path] = struct.unpack_from("<II", file.read(20), 12)[::-1]
-    taken, alike = set(), []
+    height, width = rgba.shape[:2]
+    size = next((size for x, y in STEPS if (size := (width + x, height + y)) not in taken), (width, height))
+    taken.add(size)
+    if size == (width, height):
+        return rgba
+    return np.asarray(Image.fromarray(rgba, "RGBA").resize(size, Image.Resampling.BICUBIC))
+
+
+def size_of(path):
+    with path.open("rb") as file:
+        return struct.unpack_from("<II", file.read(20).ljust(20, b"\0"), 12)[::-1]
+
+
+def all_different(paths):
+    """For pictures from an older version, or from one that was stopped before it did this at its end. See own_size()."""
+    import numpy as np
+    sizes, taken, alike = {path: size_of(path) for path in paths}, set(), []
     for path, size in sizes.items():
         if size in taken:
             alike.append(path)
         taken.add(size)
-    steps = sorted(((x, y) for x in range(40) for y in range(40)), key=lambda s: (s[0] + s[1], abs(s[0] - s[1])))
     for number, path in enumerate(alike):
         if number % 20 == 0:
             tell("busy", number, len(alike), "Getting the pictures ready")
         width, height = sizes[path]
-        fresh = next((size for x, y in steps if (size := (width + x, height + y)) not in taken), None)
-        if fresh is None:
-            continue
-        taken.add(fresh)
-        rgba = np.frombuffer(path.read_bytes(), np.uint8, offset=128).reshape(height, width, 4)
-        write_dds(path, np.asarray(Image.fromarray(rgba, "RGBA").resize(fresh, Image.Resampling.BICUBIC)))
+        write_dds(path, own_size(np.frombuffer(path.read_bytes(), np.uint8, offset=128).reshape(height, width, 4), taken))
     if alike:
-        print(f"{len(alike)} pictures got a size of their own.")
+        note(f"{len(alike)} pictures from before got a size of their own")
 
 
-def look_through(dumps, only):
-    """All pictures, each once: many menus carry the same ones."""
-    jobs, seen = [], set()
+def look_through(dumps):
+    """All pictures, each once: many menus carry the same ones. Then the names of those in KEPT, and which names the first version gave wrongly."""
+    jobs, seen, kept, wrong = [], set(), set(), {}
     for name, archive_name, start, way, scale in SETS:
         source = ROOT / "assets" / "zip" / archive_name
         if not source.exists():
@@ -1081,18 +1265,16 @@ def look_through(dumps, only):
                 marks = sorted(fingerprints(data, dumps, tiled))
                 if not tiled:
                     # The first version of this script took all pictures for tiled. Those only need their right name.
-                    was = MOD / "textures" / f"{next(iter(fingerprints(data, {}, True)))}.dds"
-                    now = was.with_name(f"{marks[0]}.dds")
-                    if was != now and was.exists() and not now.exists():
-                        was.rename(now)
+                    wrong[next(iter(fingerprints(data, {}, True)))] = marks[0]
                 if title in KEPT:
-                    (MOD / "textures" / f"{marks[0]}.dds").unlink(missing_ok=True)
+                    kept.update(marks)
                     continue
-                if marks[0] in seen or only and title not in only:
+                if marks[0] in seen:
                     continue
                 seen.update(marks)
                 jobs.append((name, title, way, scale, marks, data))
-    return jobs
+    # The same picture has another name in another menu, and is kept there too.
+    return [job for job in jobs if not kept & set(job[4])], kept, wrong
 
 
 def outdated(job):
@@ -1111,82 +1293,171 @@ def big_portraits():
     return found
 
 
-def make(jobs, upscaler, textures, portraits, show):
+def make(jobs, upscaler, textures, taken, portraits, meter):
     """Returns how many couldn't be made."""
     import numpy as np
     from PIL import Image
     clear_away(TOOLS / "work")
     work = unused(TOOLS / "work" / "now")  # a new one each time: an old one may be held by something
     (work / "in").mkdir(parents=True)
-    pictures, sources = [], {}
+    pictures, sources, missed = {}, {}, 0
 
     def give(name, picture):
         Image.fromarray(picture).save(work / "in" / name)
         sources[name] = picture
 
-    for number, (_, title, way, scale, marks, data) in enumerate(jobs):
+    for number, job in enumerate(jobs):
+        meter.show(job[0], 0, 0, 0, upscaler, f". Getting {number + 1} of {len(jobs)} ready")
+        _, title, way, scale, marks, data = job
         rgba = np.asarray(Image.open(io.BytesIO(data)).convert("RGBA"))
         colour = fill_clear_parts(rgba)
         # Without edges there's nothing to make sharper, and the picture would only take up memory.
         if way == "graphics" and max((edges(colour) * (rgba[..., 3] > 8)).mean(), edges(rgba[..., 3:]).mean()) < 0.002:
             with (MOD / LEFT_ALONE).open("a", encoding="utf-8") as notes:
                 notes.writelines(f"{mark} {title}\n" for mark in marks)
-            pictures.append(None)
+            meter.finished(job)
             continue
         give(f"{number}-colour.png", colour)
         shaped = rgba[..., 3].min() != rgba[..., 3].max()
         if shaped:
             give(f"{number}-alpha.png", np.repeat(rgba[..., 3:], 3, 2))
-        pictures.append((rgba, colour, shaped))
-    if not any(pictures):
-        return 0
-    files = len(sources)
-    out = upscaler.upscale(work / "in", sources, lambda done: show(0.7 * done / files))  # the rest is for what comes after it
-    missed = 0
-    for number, ((_, title, way, scale, marks, _), picture) in enumerate(zip(jobs, pictures)):
-        if picture is None:
-            continue
-        rgba, colour, shaped = picture
-        if not all((out / f"{number}-{kind}.png").exists() for kind in (("colour", "alpha") if shaped else ("colour",))):
-            missed += 1
-            continue
+        pictures[number] = (job, rgba, colour, {f"{number}-colour.png"} | ({f"{number}-alpha.png"} if shaped else set()), {})
 
-        def result(scale):
-            size = (rgba.shape[1] * scale, rgba.shape[0] * scale)
+    def put_together(job, rgba, colour, files, scale):
+        size = (rgba.shape[1] * scale, rgba.shape[0] * scale)
 
-            def read(kind, mode):
-                return np.asarray(Image.open(out / f"{number}-{kind}.png").convert(mode).resize(size, Image.Resampling.LANCZOS))
+        def read(kind, mode):
+            path = next((path for name, path in files.items() if name.endswith(f"-{kind}.png")), None)
+            if path:
+                with Image.open(path) as picture:
+                    return np.asarray(picture.convert(mode).resize(size, Image.Resampling.LANCZOS))
 
-            alpha = read("alpha", "L")[..., None] if shaped else np.full((size[1], size[0], 1), rgba[0, 0, 3], np.uint8)
-            return finish(title, way, rgba, colour, read("colour", "RGB"), alpha, portraits)
+        alpha = read("alpha", "L")
+        alpha = np.full((size[1], size[0], 1), rgba[0, 0, 3], np.uint8) if alpha is None else alpha[..., None]
+        return finish(job[1], job[2], rgba, colour, read("colour", "RGB"), alpha, portraits)
 
+    def ready(name, path):
+        """A file from the upscaler. With both, the picture is finished and kept, whatever happens after that."""
+        nonlocal missed
+        number = int(name.partition("-")[0])
+        job, rgba, colour, needed, files = pictures[number]
+        kept = work / name  # out of the folder of this try, which goes when the try ends
+        try:
+            path.replace(kept)
+        except OSError:  # the upscaler or an antivirus still has it
+            shutil.copyfile(path, kept)
+        files[name] = kept
+        if set(files) != needed:
+            return
+        del pictures[number]
+        title, scale = job[1], job[3]
         try:
             try:
-                made = result(scale)
+                made = put_together(job, rgba, colour, files, scale)
             except MemoryError:
                 note(f"{title}: not enough memory for {scale} times, so 2 times")
-                made = result(2)
+                made = put_together(job, rgba, colour, files, 2)
+            with (MOD / MADE).open("a", encoding="utf-8") as names:
+                names.writelines(f"{mark}.dds\n" for mark in job[4])
+            for mark in job[4]:
+                write_dds(textures / f"{mark}.dds", own_size(made, taken))
         except MemoryError:  # the game's own shows, and the next start of this tries again
             note(f"{title}: not enough memory")
             missed += 1
-            continue
-        for mark in marks:
-            write_dds(textures / f"{mark}.dds", made)
-        show(0.7 + 0.3 * (number + 1) / len(jobs))
+        for file in files.values():
+            file.unlink(missing_ok=True)
+        meter.finished(job)
+
+    whole = {number: len(needed) for number, (*_, needed, _) in pictures.items()}
+
+    def show(percent, silent):
+        """percent: of the file that the upscaler is at"""
+        waiting = list(pictures.items())  # the second thread takes them out
+        halves = sum(effort(job) * len(files) / whole[number] for number, (job, _, _, _, files) in waiting if files)
+        now = waiting[0][1] if waiting else None
+        meter.show(jobs[0][0], halves + (percent * effort(now[0]) / len(now[3]) if now else 0), percent, silent, upscaler)
+
+    if pictures:
+        upscaler.upscale(work / "in", sources, ready, show)
+    for job, *_ in pictures.values():  # no way could do them
+        note(f"{job[1]} couldn't be made; the game's own one shows")
+        missed += 1
+        meter.finished(job)
     shutil.rmtree(work, ignore_errors=True)
     return missed
 
 
+def effort(job):
+    """How much work a picture is, in dots. Each one also takes a moment for itself."""
+    return dots_of(job) + 20_000
+
+
+class Meter:
+    """How far all of it is: for the menu every second, and for the log every minute, so that nobody has to guess whether it still works."""
+
+    def __init__(self, jobs, todo):
+        self.total, self.done = len(jobs), len(jobs) - len(todo)
+        self.whole = max(sum(map(effort, jobs)), 1)
+        self.did = self.whole - sum(map(effort, todo))
+        self.top, self.told, self.noted = 0.0, 0.0, time.monotonic()
+        self.seen = collections.deque()  # (when, how much), of the last minutes
+        self.way = None
+
+    def finished(self, job):
+        self.did += effort(job)
+        self.done += 1
+
+    def left(self, much, now):
+        """Seconds, or nothing when it's too early to tell."""
+        self.seen.append((now, much))
+        while now - self.seen[0][0] > 180:
+            self.seen.popleft()
+        when, before = self.seen[0]
+        return (self.whole - much) * (now - when) / (much - before) if now - when > 15 and much > before else None
+
+    @staticmethod
+    def words(seconds):
+        if seconds is None:
+            return "working out how long it takes"
+        minutes = seconds / 60
+        if minutes > 90:
+            return f"about {minutes / 60:.0f} hours left"
+        return "about 1 minute left" if minutes < 1.5 else f"about {minutes:.0f} minutes left"
+
+    def show(self, name, more, percent, silent, upscaler, waits=""):
+        now = time.monotonic()
+        if now - self.told < 1:
+            return
+        self.told = now
+        if upscaler.quicker != self.way:  # the speed from before says nothing any more
+            self.way = upscaler.quicker
+            self.seen.clear()
+        self.top = much = max(self.top, min(self.did + more, self.whole))
+        left = self.words(self.left(much, now))
+        at = f"picture {min(self.done + 1, self.total)} of {self.total} ({name}{f', {100 * percent:.0f}%' if percent else ''})"
+        if silent > 10:
+            waits = f". Waiting for the graphics card, {silent:.0f} seconds"
+        speed = f"{upscaler.speed / 1000:.0f} thousand dots a second, " if upscaler.speed else ""
+        tell("busy", self.done, self.total, f"Making {at}, {left}{waits}" + (f". {upscaler.news}" if upscaler.news else ""),
+             part=int(1000 * much / self.whole))
+        if now - self.noted > 50:
+            self.noted = now
+            note(f"{100 * much / self.whole:.1f}% of all, {at}, {speed}{left}{waits}")
+
+
 def batches(jobs):
-    """A few at a time, so that the upscaler's start isn't paid for each, and a stop in the middle loses little."""
+    """A few at a time, so that the upscaler's start isn't paid for each. A small one comes first and alone: it shows how fast the card is."""
+    if not jobs:
+        return
+    trial = min(jobs, key=lambda job: abs(dots_of(job) - 256 * 256))
+    yield [trial]
     batch, dots = [], 0
-    for job in jobs:
-        height, width = struct.unpack_from("<II", job[5], 12)
-        if batch and (job[0] != batch[0][0] or len(batch) == 40 or dots + width * height > 4_000_000):
+    for job in sorted((job for job in jobs if job is not trial), key=lambda job: ORDER.index(job[0])):
+        if batch and (job[0] != batch[0][0] or len(batch) == 40 or dots + dots_of(job) > 4_000_000):
             yield batch
             batch, dots = [], 0
         batch.append(job)
-        dots += width * height
+        dots += dots_of(job)
     if batch:
         yield batch
 
@@ -1310,6 +1581,7 @@ def main():
     if not (ROOT / "assets" / "zip" / SETS[0][1]).exists():  # before anything is downloaded
         stop("The game's files aren't in the assets folder yet. Run Setup.bat first.")
     get_packages()
+    note_packages()
     program = get_upscaler()
     dumps = read_dumps()
     MOD.mkdir(parents=True, exist_ok=True)
@@ -1319,63 +1591,67 @@ def main():
     textures.mkdir(exist_ok=True)
     print("Looking through the game's pictures...")
     tell("busy", text="Looking through the game's pictures")
-    jobs = look_through(dumps, args.only)
+    every, kept, wrong = look_through(dumps)
+    jobs = [job for job in every if not args.only or job[1] in args.only]
     if args.again:
         (MOD / LEFT_ALONE).unlink(missing_ok=True)
     left = set((MOD / LEFT_ALONE).read_text(encoding="utf-8").split()) if (MOD / LEFT_ALONE).exists() else set()
     stamp = MOD / "version.txt"
     before = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else ""
-    if before != str(VERSION) and before != "2":
-        for job in filter(outdated, jobs):
-            for mark in job[4]:
-                (textures / f"{mark}.dds").unlink(missing_ok=True)
-        if not args.only:
-            stamp.write_text("2\n", encoding="utf-8")
+    names = MOD / MADE
+    if before not in ("2", str(VERSION)) and not names.exists():
+        for was, now in wrong.items():
+            was, now = textures / f"{was}.dds", textures / f"{now}.dds"
+            if was != now and looks_like_ours(was) and not now.exists():
+                was.rename(now)
+    # Which of the pictures there are ours. Those from before there was a list are known by their names, and all by their look, as the player can have
+    # put one of their own there. In doubt it isn't ours: hands off.
+    ours = set(names.read_text(encoding="utf-8").split()) if names.exists() \
+        else {f"{mark}.dds" for mark in kept.union(*(job[4] for job in every))}
+    ours = {name for name in ours if looks_like_ours(textures / name)}
+    names.write_text("".join(f"{name}\n" for name in sorted(ours)), encoding="utf-8")
+    if before not in ("2", str(VERSION)):
+        for name in {f"{mark}.dds" for mark in kept.union(*(job[4] for job in filter(outdated, every)))} & ours:
+            (textures / name).unlink(missing_ok=True)
     note(f"{len(jobs)} pictures, made by version {before or 'none'}")
-    todo = [job for job in jobs if args.again or not all(mark in left or (textures / f"{mark}.dds").exists() for mark in job[4])]
-    print(f"{len(jobs)} pictures, {len(todo)} still to make." + (" You can close this and go on later." if todo else ""), flush=True)
-    need = sum(dots_of(job) * job[3] ** 2 * 4 * len(job[4]) for job in todo) + 500_000_000
-    free = shutil.disk_usage(MOD).free
-    note(f"graphics memory: {args.memory or 'not known'} MB")
-    note(f"{len(todo)} to make, {free / 1e9:.1f} GB free, {need / 1e9:.1f} GB needed")
-    if todo and free < need:
-        no_room(need)
-    tell("busy", 0, len(todo), "Making the pictures")
-    portraits = big_portraits() if any(job[1] in REDRAWN for job in todo) else {}
-    done, missed, begun, did = 0, 0, time.monotonic(), 0
-    upscaler = Upscaler(program, args.gpu, args.memory, args.best, args.quick)
-    whole = sum(map(dots_of, todo))
-    last = [0.0, 0.0]  # when the menu was told, and how much was done
-    for batch in batches(todo):
-        size = sum(map(dots_of, batch))
-        upscaler.left = 2 * (whole - did)  # colours, and how solid each dot is
-
-        def show(part, done=done, did=did, size=size, batch=batch):
-            now, much = time.monotonic(), did + part * size
-            if now - last[0] < 1 or much < last[1]:
-                return
-            last[:] = now, much
-            minutes = (now - begun) / much * (whole - much) / 60 if much else 0
-            text = f", about {minutes / 60:.0f} hours left" if minutes > 90 else f", about {max(1, minutes):.0f} minutes left"
-            text = text if now - begun > 60 and much > 0 else ""
-            tell("busy", done + int(part * len(batch)), len(todo), f"Making the pictures: {batch[0][0]}{text}")
-
-        missed += make(batch, upscaler, textures, portraits, show)
-        done += len(batch)
-        did += size
-        last[0] = 0
-        show(0, done, did)
-        print(f"  {done} of {len(todo)}  ({batch[0][0]}, {(time.monotonic() - begun) / 60:.0f} minutes so far)", flush=True)
-        note(f"{done} of {len(todo)}, {batch[0][0]}")
-    if missed * 2 > len(todo):
-        stop("Most pictures came out wrong. Update the graphics driver and try again. If it stops here again, press Copy report and send it.")
-    all_different(textures)
+    todo = [job for job in jobs
+            if not all(mark in left or (textures / f"{mark}.dds").exists() and not (args.again and f"{mark}.dds" in ours) for mark in job[4])]
+    if before != str(VERSION):
+        all_different([path for name in sorted(ours) if (path := textures / name).exists()])
     if not args.only:
+        # From here on every single picture is right as it is, so the game can show those that there are.
+        if todo:
+            (MOD / UNFINISHED).write_text(f"{len(todo)}\n", encoding="utf-8")
         stamp.write_text(f"{VERSION}\n", encoding="utf-8")
     # The engine reads the list of mods from this file only. It adds what's new in the folder by itself.
     listing = MOD.parent / "mods.toml"
     if not listing.exists():
         listing.write_text('[[mods]]\nid = "hd-menus"\nenabled = true\n', encoding="utf-8")
+    print(f"{len(jobs)} pictures, {len(todo)} still to make." + (" You can close this and go on later." if todo else ""), flush=True)
+    need = sum(dots_of(job) * job[3] ** 2 * 4 * len(job[4]) for job in todo) + 500_000_000
+    free = shutil.disk_usage(MOD).free
+    note(f"graphics memory: {args.memory or 'not known'} MB")
+    note(f"{len(todo)} to make, {len(jobs) - len(todo)} finished before, {free / 1e9:.1f} GB free, {need / 1e9:.1f} GB needed")
+    if todo and free < need:
+        no_room(need)
+    begun = time.monotonic()
+    meter = Meter(jobs, todo)
+    tell("busy", meter.done, meter.total, "Trying how fast the graphics card is", part=int(1000 * meter.did / meter.whole))
+    portraits = big_portraits() if any(job[1] in REDRAWN for job in todo) else {}
+    taken = {size_of(path) for path in textures.glob("*.dds")}
+    missed, whole = 0, sum(map(dots_of, todo))
+    upscaler = Upscaler(program, args.gpu, args.memory, args.best, args.quick)
+    note(f"way: {'best, as asked' if args.best else 'quick, as asked' if args.quick else 'by itself'}. First: {upscaler.words(upscaler.at)}")
+    for batch in batches(todo):
+        upscaler.left = 2 * whole  # colours, and how solid each dot is
+        whole -= sum(map(dots_of, batch))
+        missed += make(batch, upscaler, textures, taken, portraits, meter)
+        print(f"  {meter.done} of {meter.total}  ({batch[0][0]}, {(time.monotonic() - begun) / 60:.0f} minutes so far)", flush=True)
+        note(f"{meter.done} of {meter.total} finished, {batch[0][0]}")
+    if missed * 2 > len(todo):
+        stop("Most pictures came out wrong. Update the graphics driver and try again. If it stops here again, press Copy report and send it.")
+    if not args.only:
+        (MOD / UNFINISHED).unlink(missing_ok=True)
     print("\nStart the game to see them. For full sharpness: Esc, Display, Drawing size, 4K. Then start the game again.")
     note(f"DONE in {(time.monotonic() - begun) / 60:.0f} minutes" + (f"; {missed} left out" if missed else ""))
     tell("done", len(jobs), len(jobs))

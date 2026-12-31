@@ -17,6 +17,13 @@ struct FarSpeed {
     int32_t x = 0xC000, y = 0xE000;  // stage 13's own
     bool operator==(const FarSpeed&) const = default;
 };
+// How much further than stage 13's the far picture has to go, from where the near one is and where it began. A fight there begins at 512. All other screens
+// (who won, who lost, picking a fighter) have 0 there and still draw things on the far picture's layer, like the winner and what he says: those stay where they are.
+struct FarStep {
+    int across = 0, up = 0;
+    bool operator==(const FarStep&) const = default;
+};
+FarStep FarShift(FarSpeed speed, FarStep now, FarStep began);
 
 // The game stops reading a .ppg at "pEND" and never looks at what comes after it. These 16 bytes go right behind it: "oSTG", the speed across,
 // the speed up (both with the big end first), and four zeros.

@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <string>
+
 #include "check.h"
 #include "menu/hd_pictures.h"
 
@@ -22,11 +25,19 @@ int main()
     CHECK(PythonFromPlayBat("\"C:\\With space\\python3.13.exe\"") == "C:\\With space\\python3.13.exe");
     CHECK(PythonFromPlayBat("").empty() && PythonFromPlayBat("start \"a.exe").empty() && PythonFromPlayBat("\"%~dp0\"").empty());
 
-    CHECK(ShortLog("a\nb\n") == "a\nb\n");
+    // The part of all the work came later: an older script doesn't write it
+    CHECK(busy->part < 0 && done->part < 0 && ReadProgress("busy\n1\n2\nText\n\n345\n")->part == 0.345f);
+    CHECK(ReadProgress("busy\r\n1\r\n2\r\nText\r\n\r\n1000\r\n")->part == 1.0f && ReadProgress("busy\n1\n2\nText\n\n\n")->part < 0);
+
+    CHECK(ShortLog("18:00:00 a\n18:00:01 b\n") == "18:00:01 b\n18:00:00 a\n" && ShortLog("").empty() && ShortLog("a").size() == 2);
+    // What belongs together stays in its order
+    CHECK(ShortLog("18:00:00 a\n18:00:01 Traceback\n  line 1\nError\n18:00:02 end\n") == "18:00:02 end\n18:00:01 Traceback\n  line 1\nError\n18:00:00 a\n");
     std::string log;
-    for (int i = 0; i < 2000; ++i) log += "line " + std::to_string(i) + "\n";
+    for (int i = 0; i < 2000; ++i) log += "18:00:00 line " + std::to_string(i) + "\n";
     const std::string brief = ShortLog(log);
-    CHECK(brief.size() < 6100 && brief.starts_with("line 0\n") && brief.ends_with("line 1999\n") && brief.find("\n...\nline ") != std::string::npos);
+    CHECK(brief.starts_with("18:00:00 line 1999\n") && brief.find(" line 1970\n...\nThe start of the log:\n18:00:00 line 0\n") != std::string::npos);
+    CHECK(std::ranges::count(brief, '\n') == 30 + 2 + 14 && brief.ends_with(" line 13\n"));
+    CHECK(ShortLog("18:00:00 " + std::string(5000, 'x')).size() < 300);
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;
 }

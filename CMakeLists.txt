@@ -109,6 +109,7 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/clean_pictures.cpp
     src/menu/dlc_files.cpp
     src/menu/dlc_install.cpp
+    src/menu/hd_files.cpp
     src/menu/hd_pictures.cpp
     src/menu/hd_progress.cpp
     src/menu/menu_pad.cpp

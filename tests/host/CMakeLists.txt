@@ -21,6 +21,9 @@ function(add_host_test name)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
+# Two PCs that play each other over a bad line: what each shows of both players
+add_subdirectory(two_pcs)
+
 # Dip switch rules (Track B)
 add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rules.cpp)
 add_host_test(custom_combo_test custom_combo_test.cpp ${REPO_SRC}/rules/custom_combo.cpp)
@@ -60,6 +63,11 @@ add_host_test(graphics_card_test graphics_card_test.cpp)
 # Fighter colours (Track B)
 add_host_test(pick_look_test pick_look_test.cpp ${REPO_SRC}/colours/pick_look.cpp ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/moves/plates.cpp
               ${REPO_SRC}/moves/move_list.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/moves/versions.cpp ${REPO_SRC}/colours/redrawn.cpp ${REPO_SRC}/colours/fighter_picture.cpp)
+# The hook itself, with stand_in/ in place of the toolkit's headers
+add_host_test(first_match_test first_match_test.cpp ${REPO_SRC}/colours/colour_hook.cpp ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/colours/projectiles.cpp)
+target_include_directories(first_match_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stand_in)
+add_host_test(keep_file_test keep_file_test.cpp)
+add_host_test(version_note_test version_note_test.cpp ${REPO_SRC}/online/meeting.cpp)
 add_host_test(colour_set_test colour_set_test.cpp ${REPO_SRC}/colours/colour_set.cpp)
 add_host_test(colour_editor_test colour_editor_test.cpp ${REPO_SRC}/colours/colour_editor.cpp
               ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/colours/fighter_picture.cpp ${REPO_SRC}/colours/life_bars.cpp
@@ -81,6 +89,7 @@ if(EXISTS ${REPO_SRC}/menu/old_stages_list.cpp)
     target_sources(stage_choice_test PRIVATE ${REPO_SRC}/menu/old_stages_list.cpp)
 endif()
 add_host_test(hd_progress_test hd_progress_test.cpp ${REPO_SRC}/menu/hd_progress.cpp)
+add_host_test(hd_files_test hd_files_test.cpp ${REPO_SRC}/menu/hd_files.cpp)
 add_host_test(button_icons_test button_icons_test.cpp ${REPO_SRC}/menu/button_icons.cpp ${REPO_SRC}/colours/menu_row.cpp
               ${REPO_SRC}/lobby/game_font.cpp)
 

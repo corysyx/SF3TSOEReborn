@@ -24,6 +24,7 @@
 #include <rex/system/xmemory.h>
 
 #include "colours/colour_screen.h"
+#include "colours/effects.h"
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/projectiles.h"
@@ -57,6 +58,7 @@ constexpr uint32_t kTable = 0x833771A0, kRowSize = 0x80;
 constexpr int kFreeRows = 462, kFreeForPlayer = 14;
 constexpr int kNewRows = 2;  // the last ones, for a new move
 constexpr int kSwapRows = kFreeForPlayer - kNewRows;
+constexpr int kOwnRows = 2;  // the last ones of these, for a fighter with things in shared rows (OwnShared); his swaps never need all
 
 uint16_t Half(const uint8_t* base, uint32_t at) { return uint16_t(base[at] << 8 | base[at + 1]); }
 uint32_t Word(const uint8_t* base, uint32_t at) { return uint32_t(Half(base, at)) << 16 | Half(base, at + 2); }
@@ -194,6 +196,29 @@ std::optional<uint32_t> EndPicture(const uint8_t* base, uint32_t animation, uint
     return picture;
 }
 
+// The same for an object as it is now, when it's a projectile that ends.
+std::optional<uint32_t> EndOf(const uint8_t* base, uint32_t object, const ProjectileLook& look)
+{
+    const uint32_t record = Word(base, object + kRecord), looks_like = kRecords + kRecordSize * uint32_t(look.record);
+    for (int end = kRunsOut; end <= kLastEnd; ++end) {
+        if (base[record + uint32_t(end)] != Half(base, object + kAnimation)) continue;
+        const uint32_t size = Half(base, object + kStepSize), step = size ? uint32_t(std::max<int>(int16_t(Half(base, object + kStep)), 0)) / size : 0;
+        if (const auto picture = EndPicture(base, base[looks_like + uint32_t(EndShown(look, end))], step)) return picture;
+    }
+    return {};
+}
+
+// The shared rows that things of this fighter are drawn with, at most kOwnRows.
+std::vector<int> OwnShared(int fighter)
+{
+    std::vector<int> rows;
+    for (const Effect& effect : AllEffects())
+        if (effect.fighter == fighter && effect.row >= kFirstShared && std::ranges::find(rows, effect.row) == rows.end()) rows.push_back(effect.row);
+    return rows;
+}
+struct OwnRows { int fighter = -1; std::map<int, int> rows; };  // the shared row, and the one to draw with
+std::array<OwnRows, 2> g_own_rows;
+
 struct Drawing { uint32_t picture; int row, file, size; const Turn* turn = nullptr; };
 
 std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
@@ -214,12 +239,7 @@ std::optional<Drawing> DrawnAs(const uint8_t* base, uint32_t object)
         return Drawing{first + uint32_t(look.first) + now, swap->row - look.above, look.file, swap->size};
     }
     if (look.record < 0) return {};
-    for (uint32_t i = 9; i <= 12; ++i) {
-        if (base[record + i] != animation) continue;
-        const uint32_t size = Half(base, object + kStepSize), step = size ? uint32_t(std::max<int>(int16_t(Half(base, object + kStep)), 0)) / size : 0;
-        if (const auto picture = EndPicture(base, base[kRecords + kRecordSize * uint32_t(look.record) + i], step))
-            return Drawing{*picture, swap->row - look.above, look.file, swap->size};
-    }
+    if (const auto picture = EndOf(base, object, look)) return Drawing{*picture, swap->row - look.above, look.file, swap->size};
     return {};
 }
 
@@ -235,6 +255,29 @@ std::optional<Drawing> DrawnNew(const uint8_t* base, uint32_t object)
     // Ken's fire is in the row before, and the pictures add one.
     const bool fire = Half(base, object + kFighter) == kKen && moves::HasNewMoves(Half(base, object + kPlayer) & 1, moves::kSecondMove);
     return Drawing{Half(base, object + kPicture), fire ? ready.row - 1 : ready.row, ProjectileLooks()[size_t(ready.thrown->look)].file, 100};
+}
+
+// His sphere, junk or ball in rows of his own. A picture says in its squares how many rows further on its colours are, the same in all squares of
+// one that uses the shared rows (checked for all pictures of Oro, Sean and Urien).
+std::optional<Drawing> DrawnInOwnRow(uint8_t* base, uint32_t object)
+{
+    constexpr uint16_t kRowBits = 0x1FF, kAddBits = 0x3FFF;
+    const OwnRows& own = g_own_rows[Half(base, object + kPlayer) & 1];
+    if (own.rows.empty() || !base[object + kDrawn] || !Half(base, object + kPicture) ||
+        Half(base, object + kFlashRow) || Half(base, object + kOtherRow))
+        return {};
+    const int file = own.fighter + 1, picture = Half(base, object + kPicture) - Half(base, kFiles + kFileSize * uint32_t(file));
+    const uint32_t loaded = kLoaded + kLoadedSize * uint32_t(file), size = Word(base, kFiles + kFileSize * uint32_t(file) + 8);
+    if (!base[loaded] || picture < 0) return {};
+    const uint8_t* const pictures = rex::memory::GuestPtr<uint8_t*>(base, Word(base, loaded + 8));  // low byte first in there
+    const auto word = [&](uint32_t at) { return uint32_t(pictures[at]) | uint32_t(pictures[at + 1]) << 8 | uint32_t(pictures[at + 2]) << 16 | uint32_t(pictures[at + 3]) << 24; };
+    if (uint32_t(picture) >= word(0) / 4) return {};
+    const uint32_t at = word(4 * uint32_t(picture));
+    if (at + 10 > size || !(pictures[at] | pictures[at + 1])) return {};
+    const int adds = (pictures[at + 6] | pictures[at + 7] << 8) & kAddBits;
+    const auto found = own.rows.find((Half(base, object + kRow) & kRowBits) + adds);
+    if (found == own.rows.end()) return {};
+    return Drawing{Half(base, object + kPicture), found->second - adds, file, 100};
 }
 
 // Ryu's and Ken's air Hadoken with an open hand. By fighter, and whether it's Ryu with a belt of its own; nothing if they couldn't be made.
@@ -378,11 +421,7 @@ std::optional<Drawing> DrawnLively(uint8_t* base, uint32_t object)
         }
         return Drawing{Half(base, kFiles + kFileSize * uint32_t(look.file)) + uint32_t(look.first) + now, row, look.file, 100};
     }
-    for (uint32_t i = 9; i <= 12; ++i) {
-        if (base[own + i] != animation) continue;
-        const uint32_t size = Half(base, object + kStepSize), step = size ? uint32_t(std::max<int>(int16_t(Half(base, object + kStep)), 0)) / size : 0;
-        if (const auto picture = EndPicture(base, base[kRecords + kRecordSize * uint32_t(look.record) + i], step)) return Drawing{*picture, row, look.file, 100};
-    }
+    if (const auto picture = EndOf(base, object, look)) return Drawing{*picture, row, look.file, 100};
     return {};
 }
 
@@ -430,8 +469,25 @@ void PrepareBelt(uint8_t* base, int player, bool own)
     REXLOG_INFO("[colours] Ryu's belt has its own colour{}", g_ryu ? "" : ", but there's no memory for it");
 }
 
+void PrepareOwnRows(PPCContext& ctx, uint8_t* base, int player, int fighter, const Changes& rows)
+{
+    OwnRows& own = g_own_rows[size_t(player)];
+    own = {fighter, {}};
+    if (rows.empty()) return;
+    const auto shared = ReadGameFile("Colors/default.bin");
+    int to = kFreeRows + kFreeForPlayer * player + kSwapRows - kOwnRows;
+    for (const int row : OwnShared(fighter)) {
+        const auto changes = rows.find(row);
+        if (changes == rows.end()) continue;
+        PaintRow(ctx, base, to, shared, row - kFirstShared, &changes->second);
+        own.rows[row] = to++;
+    }
+    REXLOG_INFO("[projectiles] player {}: {} shared effects in colours of his own", player + 1, own.rows.size());
+}
+
 void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter, const Swaps& swaps)
 {
+    const int room = OwnShared(fighter).empty() ? kSwapRows : kSwapRows - kOwnRows;
     Ready& ready = g_ready[size_t(player)];
     ready = {fighter, {}};
     int used = 0;
@@ -440,7 +496,7 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
         // As it is anyway, so the new moves can still make lightning or fire of it.
         if (AllThrown()[size_t(thrown)].looks == which && !swaps.colours.contains(SwapRow(thrown, which)) && SizeOf(swaps.sizes, thrown, which) == 100) continue;
         const int needs = look.to_rows - look.rows + 1;
-        if (used + needs > kSwapRows) {
+        if (used + needs > room) {
             REXLOG_WARN("[projectiles] no room left for {} as {}", AllThrown()[size_t(thrown)].name, look.FullName());
             continue;
         }
@@ -467,7 +523,7 @@ void PrepareProjectiles(PPCContext& ctx, uint8_t* base, int player, int fighter,
     static const Thrown kGouhadou{14, "SUPER HADOKEN", 5, {0x6B}};
     const ProjectileLook& akumas = ProjectileLooks()[size_t(kGouhadou.looks)];
     const int needs = akumas.to_rows - akumas.rows + 1;
-    if ((fighter != 2 && fighter != 11 && fighter != 12) || used + needs > kSwapRows || !HavePictures(base, akumas.file)) return;
+    if ((fighter != 2 && fighter != 11 && fighter != 12) || used + needs > room || !HavePictures(base, akumas.file)) return;
     const int first = kFreeRows + kFreeForPlayer * player + used - akumas.rows;
     const auto file = ColoursOf(akumas.fighter);
     for (int i = akumas.rows; i <= akumas.to_rows; ++i) PaintRow(ctx, base, first + i, file, 19 + i, nullptr);
@@ -482,10 +538,12 @@ REX_HOOK_RAW(sub_822EF440)
     using namespace sf3tsoereborn::colours;
     const uint32_t object = ctx.r3.u32;
     KeepBelt(base);
+    if (constexpr uint32_t kFirstFighter = 0x82F073C0; object == kFirstFighter && Half(base, kFrames) % 64 == 0) SeeLateColours(base);
     if (DrewFighter(ctx, base, object)) return;
     auto as = Half(base, object + kType) == kProjectile ? DrawnAs(base, object) : std::nullopt;
     if (!as && Half(base, object + kType) == kProjectile) as = DrawnLively(base, object);
     if (!as && Half(base, object + kType) == kProjectile) as = DrawnNew(base, object);
+    if (!as) as = DrawnInOwnRow(base, object);
     if (!as) return __imp__sub_822EF440(ctx, base);
 
     // The pictures, for as long as this takes

@@ -44,6 +44,16 @@ std::mutex g_mutex;
 std::array<int, 2> g_fighters{-1, -1};
 std::vector<int> g_with;  // whose moves are in the lists
 
+void PrepareTakenBy(uint8_t* base, int fighter, const sf3tsoereborn::moves::Plan& plan)
+{
+    using namespace sf3tsoereborn;
+    for (const auto& change : plan.changes) {
+        const auto* taken = moves::TakenAt(fighter, change.place);
+        if (taken && std::ranges::any_of(colours::AllRedrawn(), [&](const auto& each) { return each.fighter == fighter && each.from == taken->donor; }))
+            colours::PrepareRedrawn(base, fighter, taken->donor);
+    }
+}
+
 // The fight's settings can be made before the fighters are there, so this is asked again each time that a fighter is set up. It only
 // does something when something is different.
 void Choose(uint8_t* base)
@@ -61,11 +71,9 @@ void Choose(uint8_t* base)
         if (auto plan = moves::PlanOf(fighters[i], custom); plan != g_plans[i]) {
             g_plans[i] = std::move(plan);
             for (const auto& change : g_plans[i].changes)
-                if (const auto* taken = moves::TakenAt(fighters[i], change.place)) {
+                if (const auto* taken = moves::TakenAt(fighters[i], change.place))
                     REXLOG_INFO("[moves] fighter {}: move {} of fighter {} at {}", fighters[i], taken->own, taken->donor, taken->place);
-                    if (std::ranges::any_of(colours::AllRedrawn(), [&](const auto& each) { return each.fighter == fighters[i] && each.from == taken->donor; }))
-                        colours::PrepareRedrawn(base, fighters[i], taken->donor);
-                }
+            PrepareTakenBy(base, fighters[i], g_plans[i]);
             for (const auto& super : g_plans[i].supers) {
                 const auto* taken = moves::TakenAt(fighters[i], super.place);
                 REXLOG_INFO("[moves] fighter {}: Super Art {} of fighter {} at {}, input {}{}{}", fighters[i], taken->own, taken->donor, super.place, super.input.motion, super.input.kick ? "K" : "P", taken->choice == moves::kShinSmash ? ", the new one" : "");
@@ -92,6 +100,14 @@ void Choose(uint8_t* base)
 }
 
 }  // namespace
+
+void sf3tsoereborn::moves::PrepareTaken(uint8_t* base)
+{
+    constexpr uint32_t kFighterOf = 0x83430FBC;  // as above
+    const std::lock_guard lock(g_mutex);
+    for (size_t i = 0; i < 2; ++i)
+        if (g_fighters[i] >= 0 && g_fighters[i] == base[kFighterOf + i]) PrepareTakenBy(base, g_fighters[i], g_plans[i]);
+}
 
 void sf3tsoereborn::moves::UseNewMoves(uint8_t* base, bool on)
 {

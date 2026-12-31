@@ -41,6 +41,20 @@ int main()
         CHECK(!ComboLeft(base, f) && flags(f) == kOff && base[kGauge + 0x19] == 33 && !base[kGauge + 0x13] && !base[kGauge + 0x0A]);
         ready(0);
         CHECK(PressCombo(base, f, 240) == Press::kNothing);
+        // The winner presses both after the round is decided: no combo, and nothing of him or his gauge changes.
+        const uint32_t loser = kFighters + (1 - player) * kFighterSize;
+        for (const bool by_time : {false, true}) {
+            ready(2);
+            if (by_time) base[0x833C3E50] = 1;
+            else half(loser + 0x9E, 0xFFFF);
+            for (const uint32_t state : {0u, 4u}) {
+                half(f + 0x26, state);
+                const std::vector<uint8_t> record(base + f, base + f + kFighterSize), gauge(base + kGauge, base + kGauge + 0x2C);
+                CHECK(PressCombo(base, f, 240) == Press::kNothing);
+                CHECK(std::equal(record.begin(), record.end(), base + f) && std::equal(gauge.begin(), gauge.end(), base + kGauge));
+            }
+            half(f + 0x26, 0), half(loser + 0x9E, 0), base[0x833C3E50] = 0;
+        }
         ready(2);
         half(f + 0x68, 40), half(f + 0x26, 4);
         CHECK(PressCombo(base, f, 240) == Press::kNothing);  // attacking in the air

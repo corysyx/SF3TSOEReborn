@@ -20,15 +20,15 @@ std::span<const ProjectileLook> ProjectileLooks()
         {"RYU", "SUPER", kSharedPictures, 2, 20, 56, 63, 58, 4, 122, 3110, 0, 0, 1},
         {"RYU", "ELECTRIC", kSharedPictures, 2, 20, 64, 71, 64, 8, 37, 1726, 0, 0, 1, false, 65},
         {"AKUMA", "FIRE", kSharedPictures, 14, 21, 30, 49, 30, 3, 34, 1897, 0, 0, 2},
-        {"AKUMA", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0, 1, 1, false, 850},
+        {"AKUMA", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0, 1, 1, false, 850, 0, 0, true},
         {"AKUMA", "SUPER", 15, 14, 20, 862, 877, 870, 105, 61, 3740, 0, 0, 1, false, 871},
         {"SEAN", "SUPER", kSharedPictures, 12, 20, 79, 90, 79, 53, 42, 2394, 0, 0, 1, false, 84},
-        {"CHUN-LI", "KIKOKEN", 16, 15, 19, 1581, 1598, 1584, 208, 42, 1088, 0, 0, 1, false, 1585, 1599, 1607},
+        {"CHUN-LI", "KIKOKEN", 16, 15, 19, 1581, 1598, 1584, 208, 42, 1088, 0, 0, 1, false, 1585, 1599, 1607, true},
         {"REMY", "PROJECTILE", 20, 19, 19, 928, 935, 930, 160, 16, 370, 0, 0, 0, false, 0, 449, 454},
         {"URIEN", "SPHERE", 14, 13, 52, 1344, 1373, 1360, -1, 45, 1988, 52, 0, 0},
-        {"ORO", "ORB", 10, 9, 19, 1288, 1299, 1294, 36, 55, 3001, 4, 0, 0, false, 1291, 1300, 1304},
+        {"ORO", "ORB", 10, 9, 19, 1288, 1299, 1294, 36, 55, 3001, 4, 0, 0, false, 1291, 1300, 1304, true},
         // The new air Hadoken: Akuma's, in blue
-        {"RYU", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0, 1, 1, true, 850},
+        {"RYU", "AIR", 15, 14, 20, 848, 855, 851, 114, 40, 1243, 0, 1, 1, true, 850, 0, 0, true},
     };
     return kLooks;
 }
@@ -137,6 +137,7 @@ int SizeOf(const std::map<int, int>& sizes, int thrown, int look)
 namespace {
 
 constexpr char kLookMessage = char(0x83);
+constexpr int kFirstSentSpark = 0x70;  // and the player; no row of effects has this number
 constexpr int kFirstSentSwap = 0x80;  // and the projectile's place in AllThrown; lower ones are rows of effects
 
 // A bit for each colour that's there, and those colours as the game's two bytes
@@ -173,8 +174,8 @@ std::optional<std::map<int, Colour>> TakeColours(std::string_view& packed)
 
 }  // namespace
 
-// The kind of message and the fighter. Then each projectile: its place, the look, the size, the colours. Then each effect: the row, the
-// colours. If it ever were too long, the last effects would stay behind.
+// The kind of message and the fighter. Then each projectile: its place, the look, the size, the colours. Then the hit sparks: which player,
+// the colours. Then each effect: the row, the colours. If it ever were too long, the last effects would stay behind.
 std::string PackLook(const SentLook& look)
 {
     std::string packed{kLookMessage, char(look.fighter)};
@@ -186,6 +187,8 @@ std::string PackLook(const SentLook& look)
         add(std::string{char(kFirstSentSwap + thrown), char(which), char(SizeOf(look.swaps.sizes, thrown, which))} +
             PackColours(colours == look.swaps.colours.end() ? std::map<int, Colour>{} : colours->second));
     }
+    for (const auto& [player, colours] : look.sparks)
+        if ((player == 0 || player == 1) && !colours.empty()) add(char(kFirstSentSpark + player) + PackColours(colours));
     for (const auto& [row, colours] : look.effects)
         if (IsEffectRow(row) && IsRow(row) && !colours.empty()) add(char(row) + PackColours(colours));
     return packed;
@@ -194,7 +197,7 @@ std::string PackLook(const SentLook& look)
 std::optional<SentLook> UnpackLook(std::string_view packed)
 {
     if (packed.size() < 2 || packed.size() > kMostSent || packed[0] != kLookMessage) return std::nullopt;
-    SentLook look{uint8_t(packed[1]), {}, {}};
+    SentLook look{uint8_t(packed[1]), {}, {}, {}};
     if (look.fighter < 0 || look.fighter >= kFighters) return std::nullopt;
     packed.remove_prefix(2);
     const auto take = [&] {
@@ -204,6 +207,11 @@ std::optional<SentLook> UnpackLook(std::string_view packed)
     };
     while (!packed.empty()) {
         const int what = take();
+        if (what == kFirstSentSpark || what == kFirstSentSpark + 1) {
+            auto colours = TakeColours(packed);
+            if (!colours || colours->empty() || !look.sparks.emplace(what - kFirstSentSpark, std::move(*colours)).second) return std::nullopt;
+            continue;
+        }
         if (what < kFirstSentSwap) {
             auto colours = TakeColours(packed);
             if (!colours || colours->empty() || !IsEffectRow(what) || !IsRow(what) || !look.effects.emplace(what, std::move(*colours)).second) return std::nullopt;
