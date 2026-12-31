@@ -386,6 +386,7 @@ REX_HOOK_RAW(__imp__XamInputGetState) {  // (user, flags, state*)
     original(again, base);
     if (again.r3.u32 == 0) keys = read(), count(), ctx.r3.u64 = 0;
   }
+  if (player == 0) menu::SeeFirstPress(uint16_t(raw.buttons | keys.buttons));
   if (ctx.r3.u32 != 0) return;
 
   if (player == 0) online::SeeWhatIsUsed(raw, keys);

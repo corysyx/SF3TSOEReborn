@@ -21,6 +21,13 @@ int main()
     Rebind(setup, kButtonX, kButtonX);
     CHECK(setup == PadSetup{});
 
+    // Whoever presses Start first is Player 1, unless Player 1 was there before.
+    FirstPress first;
+    CHECK(!first.Swap(0, 0) && !first.Swap(0, 0x0008) && !first.Done());  // a direction isn't enough
+    CHECK(first.Swap(0, 0x0010) && first.Done() && !first.Swap(0, 0x0010));
+    FirstPress owner;
+    CHECK(!owner.Swap(0x0001, 0x1000) && owner.Done() && !owner.Swap(0, 0x1000));
+
     // Triggers and buttons change places as well.
     Rebind(setup, kButtonRt, kButtonB);
     PadState out = Applied({0x2000}, setup);

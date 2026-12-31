@@ -94,6 +94,15 @@ PadState Applied(const PadState& pad, const PadSetup& setup)
     return out;
 }
 
+bool FirstPress::Swap(uint16_t player1, uint16_t player2)
+{
+    if (done_) return false;
+    constexpr uint16_t kStartOrA = 0x0010 | 0x1000;
+    if (!player1 && !(player2 & kStartOrA)) return false;
+    done_ = true;
+    return !player1;
+}
+
 PadState Together(const PadState& a, const PadState& b)
 {
     const auto further = [](int16_t x, int16_t y) { return std::abs(int(x)) >= std::abs(int(y)) ? x : y; };

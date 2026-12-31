@@ -24,7 +24,10 @@ constexpr const char* kSetups[kPlayers] = {"pad_setup_1", "pad_setup_2"};
 
 std::array<std::atomic<int>, kPlaces> g_players{0, 1, 0, 0};
 std::atomic<int> g_keyboard = 0;
-std::mutex g_mutex;
+std::atomic<rex::input::InputSystem*> g_input = nullptr;
+std::atomic<bool> g_first_done = false;
+std::mutex g_mutex, g_first_mutex;
+FirstPress g_first;
 std::array<PadSetup, kPlayers> g_setups;
 thread_local ReadOnly::What t_what = ReadOnly::What::kAll;
 
@@ -89,6 +92,8 @@ void ConnectPads(rex::input::InputSystem* input)
         const std::lock_guard lock(g_mutex);
         g_setups[size_t(i)] = setup.value_or(PadSetup{});
     }
+    g_first_done = demo::On();
+    g_input = input;
     if (input) input->SetDeviceAssignment(std::make_unique<Players>());
 }
 
@@ -117,6 +122,27 @@ void GiveKeyboard(int player)
     if (player < 0 || player >= kPlayers) return;
     g_keyboard = player;
     rex::cvar::SetFlagByName("keyboard_player", player ? "2" : "1", /*persist=*/true);
+}
+
+void SeeFirstPress(uint16_t held)
+{
+    rex::input::InputSystem* const input = g_input;
+    if (g_first_done || !input) return;
+    const auto second = [&](ReadOnly::What what) -> uint16_t {
+        const ReadOnly only(what);
+        rex::input::X_INPUT_STATE state{};
+        return input->GetState(1, &state) == 0 ? uint16_t(state.gamepad.buttons) : uint16_t(0);
+    };
+    const uint16_t pads = second(ReadOnly::What::kPads), keys = g_keyboard == 1 ? second(ReadOnly::What::kKeyboard) : uint16_t(0);
+    const std::lock_guard lock(g_first_mutex);
+    const bool swap = g_first.Swap(held, uint16_t(pads | keys));
+    if (g_first.Done()) g_first_done = true;
+    if (!swap) return;
+    if (pads)
+        for (auto& player : g_players)
+            if (player != kNobody) player = 1 - player;
+    if (keys) g_keyboard = 0;
+    REXLOG_INFO("[pads] Start was pressed on Player 2's {}: that's Player 1's for this time", pads ? "controller" : "keyboard");
 }
 
 PadSetup SetupOf(int player)

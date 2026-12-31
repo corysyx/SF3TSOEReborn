@@ -33,6 +33,9 @@ void GivePad(int place, int player);
 int KeyboardPlayer();
 void GiveKeyboard(int player);
 
+// With what Player 1 holds, on his controller or the keyboard: FirstPress. When the players change places it's for this time only, nothing is saved.
+void SeeFirstPress(uint16_t held);
+
 PadSetup SetupOf(int player);
 void ChangeSetup(int player, const PadSetup& setup);
 

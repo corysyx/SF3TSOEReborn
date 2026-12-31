@@ -46,6 +46,17 @@ uint32_t Held(const PadState& pad, const PadSetup& setup = {});
 void Rebind(PadSetup& setup, int wanted, int button);
 // With the setup in place: what the game sees.
 PadState Applied(const PadState& pad, const PadSetup& setup);
+// The title screen only listens to Player 1, and which controller that is goes by the order in which they came: one that shows up twice, or one
+// that's put down, can be Player 1 without a hand on it. So until Player 1 has pressed something, whoever presses Start or A becomes Player 1.
+class FirstPress {
+public:
+    // What's held by both players. True once, when they have to change places.
+    bool Swap(uint16_t player1, uint16_t player2);
+    bool Done() const { return done_; }
+
+private:
+    bool done_ = false;
+};
 // Two that one player uses at the same time.
 PadState Together(const PadState& a, const PadState& b);
 

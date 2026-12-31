@@ -466,3 +466,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2026-12-31 (Track A): **where the missing pieces of São Paulo and the Hong Kong street go**, measured from the player's own recordings, in
   [old-stages.md](../old-stages.md). The people have colours of their own, apart from the stage's. Notes only; the game hasn't changed.
 - 2026-12-31 (Track A): the same for the indoor stage and the Hidden Shrine, in [old-stages.md](../old-stages.md). Notes only.
+- 2026-12-31 (Track A): **the title screen no longer gets stuck when the wrong controller is Player 1.** A PC that showed one Xbox controller twice gave the
+  first copy to Player 1 and the second to Player 2, and the title screen only listens to Player 1. Until Player 1 has pressed something, whoever presses
+  Start or A on Player 2's controller or keyboard becomes Player 1, for that time only (`FirstPress` in `src/menu/pads.*`). `kOnlineVersion` stays 27.
