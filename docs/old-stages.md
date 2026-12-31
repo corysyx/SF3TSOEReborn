@@ -42,3 +42,8 @@ Number in the list, then the left and upper edge of the thing on the 1024 by 512
 - Hong Kong street (`B03`, colours from `0x1FA46C`; the people, rows 0 to 9, from `0x20CA6C`): 358 (421, 387), 332 (287, 396), 1 (140, 310), 351 (579, 378),
   75 (144, 401), 383 (210, 370), 5 (516, 320), 70 (513, 275), 74 (130, 406), 53 (679, 405), 71 (133, 449), 339 (523, 357), 407 (326, 381), 3 (352, 435),
   379 (730, 369), 4 (311, 347), 6 (641, 376). The old man (310), the woman in pink (390) and the shop sign (290) also belong to it.
+- Indoor stage (`B0B`, colours from `0x1FB96C`; the people, from 784 on, from `0x20CDEC`, right after the street's), from the back to the front: 7 (512, 352),
+  8 (673, 288), 6 (752, 365), 5 (129, 321), 764 (129, 337), 836 (554, 340), 23 (273, 416), 3 (313, 277), 784 (468, 383), 321 (583, 275), 2 (289, 346),
+  1 (737, 272), 0 (489, 272). Less sure: 6, 1 and 0. Still to place: the bamboo's stem, the fish.
+- Hidden Shrine (`B07`): no list. Pages 0 and 2 have the waterfall six times, 272 by 256 each: that's its movement. The first one goes at (141, 176).
+  Page 4 is the temple in the distance, at (578, 0), and page 6 the sky, 512 wide.

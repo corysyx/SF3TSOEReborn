@@ -465,3 +465,4 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   The other old stages have such lists too, still to be placed. `kOnlineVersion` stays 27.
 - 2026-12-31 (Track A): **where the missing pieces of São Paulo and the Hong Kong street go**, measured from the player's own recordings, in
   [old-stages.md](../old-stages.md). The people have colours of their own, apart from the stage's. Notes only; the game hasn't changed.
+- 2026-12-31 (Track A): the same for the indoor stage and the Hidden Shrine, in [old-stages.md](../old-stages.md). Notes only.
