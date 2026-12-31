@@ -487,3 +487,4 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   own loader takes all 62 tiles. Piers made before have 57 and still work as they were; "Make it again..." in Extras gives the new one.
   Also: where everything stands on all 15 stages of 2nd Impact, in [old-stages.md](../old-stages.md). `kOnlineVersion` stays 27. None of it seen in the real game yet.
 - 2026-12-31 (Track A): what changes between rounds on the old stages, from two playlists that the player found, in [old-stages.md](../old-stages.md). Notes only.
+- 2026-12-31 (Track A): where everything stands on all of New Generation's stages, and what each round has, in [old-stages.md](../old-stages.md). Notes and numbers only.

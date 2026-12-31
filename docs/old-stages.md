@@ -67,8 +67,7 @@ Seen in the "Fists Will Fly, at This Location" videos of the stages without figh
 - **Elena, both games.** Round 1 is on a hanging bridge over the valley with Kilimanjaro. At its end a big bird flies past, the bridge gives way, everybody falls out
   of the picture and it goes black. Round 2 is another place: the winner lands among trees, a waterfall and an elephant. New Generation has it by day with two wrestlers on a beam,
   people and a rider on the elephant; 2nd Impact by night with a fire and the elephant asleep. In 2nd Impact those pictures are `B09`, which isn't on the disc.
-- **Yang, New Generation.** The video goes from the antique shop to the street with the tram (blue sky, other people than in 2nd Impact) and fades between them. That
-  fade looks like the video maker's; whether the game changes places between rounds isn't seen.
+- **Yun and Yang, New Generation.** The game changes between the street with the tram and the antique shop after round 1. Yun starts in the street, Yang in the shop.
 - **Ibuki, New Generation.** After the K.O. the man in white, the big man and the child jump away, and others drop down from the trees.
 - The videos' maker says that these also differ and aren't shown: New Generation's Winter Street (more kinds), Onsen Town in round 2, Ninja Village in rounds 2 and 3.
 - 2nd Impact's others (rooftop, pier, London, resort, retreat, tram, shop, train, São Paulo, Egypt, shrine) stay the same for the whole video. They show single rounds, so that
@@ -76,3 +75,20 @@ Seen in the "Fists Will Fly, at This Location" videos of the stages without figh
 - What moves: London the boys at the post box and the traffic light; the resort its waterfall and bathers; the shop the big man, the girl and the tank;
   the train its windows and the big tube; São Paulo the flag; New Generation's alley the washing, its Christmas street the tree's lights and the flag, its
   village the people, Oro's cave the parrot, the pot's smoke and the sea, Gill's ruins a wide row of flames; Ibuki's the leaves, the flowers and the people. The pier's things stand still.
+
+### New Generation, all of it
+
+[old-stages-places-new-generation.json](old-stages-places-new-generation.json), read from the player's own disc like the 2nd Impact one. Nothing is missing from the disc. The arcade
+game's tables of speeds, camera limits and which picture goes with which round are identical, and 286 of the 363 things have the same line there. Drawn, looked at, and compared
+with the videos; none is in the game yet.
+
+- `B00` Gill, `B01` Alex, `B02` Sean, `B06` Necro, `B0A` Oro: the same in every round. `B03` Ryu and Ken: village with Fuji and hot spring; Ryu starts in the village, Ken at the spring.
+  `B04` Yun, `B0B` Yang: see above. `B05` Dudley: round 1 night with rain, then dusk. `B08` Ibuki: day, dusk, night, each with pictures and colours of its own. `B09` Elena: bridge, then
+  waterfall. `B07` a beer fair with a ship, for a place without a fighter. `B10` to `B13` are maps and clouds.
+- Some looks are thrown for as a stage starts (0 to 3): Sean's two men, Christmas tree or motorbike; people in the tram street, at Elena's waterfall and at the fair. `choices` in the
+  file. 2nd Impact throws too (`0x8C6AF30A`), so its file may miss some.
+- A `B*.PK` can hold several sets of pictures, each from a multiple of 2048 on, and "the same as square n" counts from the set's own start. It can also hold several lists of pieces.
+  Sean's far buildings have 256 colours and another packing: a byte of flags, then for each bit a new dot or the last one again. `boxes` in the file says how pages go onto the layers.
+- The program (`SFNG/SF3_1ST.BIN`, loaded at `0x8C010000`) first copies its data from `0x8C4C58A0` to `0x8C4D7CC0`; before that the table of things looks empty.
+- For 2nd Impact's missing `B09`: New Generation's waterfall in 2nd Impact's colours comes out mostly right (trees, cliffs, ground), but the sky is wrong, and the elephant and the
+  far trees were drawn anew for 2nd Impact.
