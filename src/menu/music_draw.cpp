@@ -205,7 +205,7 @@ void DrawHere(Canvas& canvas, const MusicMenu& menu, double seconds)
         // An old stage's own song has the stage's name: the packs have no titles.
         const bool stages = entry.places.empty() && entry.normal == used[0];
         Middle(canvas, 226, 30, kWhite, stages ? entry.name : Capitals(menu.TitleOf(used[0])), kRoom - 60);
-        Middle(canvas, 256, 17, kSetColours[used[0].set], SetName(used[0].set), kRoom - 60);
+        Middle(canvas, 256, 17, kSetColours[ShownSet(used[0])], SetName(ShownSet(used[0])), kRoom - 60);
         const std::string name = menu.NameOf(used[0]);
         const bool part = !entry.places.empty() && used[0].from == entry.places[0];
         if (at == count && used[0].set <= kSongSets)
@@ -517,12 +517,12 @@ void DrawPlaylists(Canvas& canvas, const MusicMenu& menu, double seconds)
         const Picked* const song = menu.Known(ref);
         canvas.Text(kIn + 22, middle, 16, kDim, std::to_string(i + 1), 1);
         Fit(canvas, kIn + 42, middle, 17, !song ? kDim : at ? kSelected : kText, song ? song->name : menu.LabelOf(ref), 250);
-        if (song) Fit(canvas, kIn + 310, middle, 15, kDim, (song->from.empty() ? "" : song->from + ", ") + SetLabel(ref.set), 270);
+        if (song) Fit(canvas, kIn + 310, middle, 15, kDim, (song->from.empty() ? "" : song->from + ", ") + SetLabel(ShownSet(ref)), 270);
         if (at && yours && i > 0) canvas.Triangle(1090, middle - 3, 1098, middle - 10, 1106, middle - 3, kSelected);
         if (at && yours && i < count - 1) canvas.Triangle(1090, middle + 3, 1106, middle + 3, 1098, middle + 10, kSelected);
         if (menu.Playing() == ref) Bars(canvas, kRight - 24, y + kHigh - 6, seconds);
         else if (song && !song->seconds.empty()) canvas.Text(kRight - 34, middle, 15, kDim, Length(song->seconds[0]), 1);
-        canvas.Box(kRight - 20, y + 7, kRight - 12, y + kHigh - 7, kSetColours[ref.set], kSetColours[ref.set]);
+        canvas.Box(kRight - 20, y + 7, kRight - 12, y + kHigh - 7, kSetColours[ShownSet(ref)], kSetColours[ShownSet(ref)]);
     }
     Fit(canvas, kFrom, 610, 16, kDim, yours ? "A change here counts everywhere the playlist is used." : AboutReady(id), kRight - kFrom);
     canvas.Text(kFrom, 634, 16, kDim, yours ? "Only you hear this. It's saved straight away." : "Ready-made ones can't be changed, but you can copy one and change the copy.");
@@ -614,12 +614,12 @@ void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
         Tick(canvas, kLeft + 20, middle, ticked);
         Fit(canvas, kLeft + 54, middle, 18, at ? kSelected : never ? kDim : ticked ? kChanged : kText, song.name, 224);
         Fit(canvas, kLeft + 294, middle, 16, kDim, song.from, 156);
-        canvas.Text(kLeft + 466, middle, 15, kSetColours[song.ref.set], SetLabel(song.ref.set));
+        canvas.Text(kLeft + 466, middle, 15, kSetColours[ShownSet(song.ref)], SetLabel(ShownSet(song.ref)));
         if (menu.Favourite(song.ref)) Heart(canvas, kLeft + 622, middle);
         if (never) Cross(canvas, kLeft + 622, middle);
         if (menu.Playing() == song.ref) Bars(canvas, kListEnd - 24, y + kListHigh - 7, seconds);
         else if (!song.seconds.empty()) canvas.Text(kListEnd - 34, middle, 16, kDim, Length(song.seconds[0]), 1);
-        canvas.Box(kListEnd - 20, y + 8, kListEnd - 12, y + 29, kSetColours[song.ref.set], kSetColours[song.ref.set]);
+        canvas.Box(kListEnd - 20, y + 8, kListEnd - 12, y + 29, kSetColours[ShownSet(song.ref)], kSetColours[ShownSet(song.ref)]);
     }
 
     SidePanel(canvas, kAside, kTop, kRight, kListBottom);
@@ -627,7 +627,7 @@ void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
     if (!rows.empty()) {
         const Picked& song = rows[size_t(menu.RowAt())];
         Fit(canvas, kAsideIn, 176, 24, kWhite, Capitals(song.name), kRoom);
-        canvas.Text(kAsideIn, 202, 16, kSetColours[song.ref.set], SetName(song.ref.set));
+        canvas.Text(kAsideIn, 202, 16, kSetColours[ShownSet(song.ref)], SetName(ShownSet(song.ref)));
         float y = 244;
         const auto line = [&](const char* name, const std::string& value) {
             if (value.empty()) return;

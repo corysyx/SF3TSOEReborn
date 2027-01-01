@@ -148,6 +148,9 @@ std::vector<SongRow> SongRows(const MusicPacksSongs& packs, int set);
 std::string SongName(const MusicPacksSongs& packs, const SongRef& ref);  // in short, with its set
 std::string SongTitle(const MusicPacksSongs& packs, const SongRef& ref);  // 3rd Strike's have titles; else the same as SongName
 const char* SetLabel(int set);                                            // "Arcade"
+// The set that a song is listed with. Its own, but what was made from the Double Impact disc (old_music.h) is kept with the other music, so that
+// nothing which goes by a whole set changes, and shown with its game.
+int ShownSet(const SongRef& ref);
 std::string SongLabel(const MusicPacksSongs& packs, const SongRef& ref);  // for a line of text: "Kobu, Arcade"
 
 // The same in the list of all songs

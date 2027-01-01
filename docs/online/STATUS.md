@@ -562,3 +562,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2027-01-01 (Track A): **the new name on the title screen** (ULTRA on top of the game's own logo, ONLINE on the plate; the user chose the look), made as the game starts from the player's own file, which isn't
   changed; Esc, Extras, "Title screen" puts the original back. How: [hd-menus.md](../hd-menus.md). **A K.O. by a custom combo plays the Super Art's burst of light, in purple**; a Super Art's own stays
   orange. How: [dip-switches.md](dip-switches.md). `kOnlineVersion` **34** (the burst is part of the fight). All host tests pass. **Not yet in the real game.**
+- 2027-01-01 (Track A): **the songs of New Generation and 2nd Impact that the music packs don't have** (40: endings, staff rolls, the bonus game, jingles), made on each player's PC from their own Double
+  Impact disc, with the old stages or by themselves (Esc, Extras, "Old songs"), and picked in the Music menu like any other. The game plays plain 16-bit sound under the `.xma` name without a hook: shown with its
+  own code in an emulator. Nothing of it is in the repository or goes to the other player. Also "Character Select 2", a song of the game's own that no row had. The Dreamcast disc of 3rd Strike has nothing that the
+  game lacks (67 songs, same names; 6 compared by sound). How: [add-ons.md](../add-ons.md). `kOnlineVersion` isn't touched. **Not yet in the real game.**

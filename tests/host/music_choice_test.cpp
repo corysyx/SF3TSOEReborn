@@ -10,6 +10,7 @@
 #include <set>
 
 #include "colours/colour_editor.h"
+#include "menu/old_music.h"
 
 using namespace sf3tsoereborn::menu;
 using P = sf3tsoereborn::colours::Presses;
@@ -488,6 +489,57 @@ int main(int count, char** words)
         CHECK(pick.Lengths() && pick.Rows()[size_t(pick.RowAt())].ref == was_on && press(pick, {P::kBack, P::kBack}) == Wish::kSave && pick.SortNow() == Sort::kLength);
         CHECK(pick.Rows()[0].ref == SongRef(2, 9, 1) && pick.Rows()[1].seconds == std::vector<int>{61} && pick.Rows().back().seconds.empty());
         CHECK(SongLabel(all, {kArranged, 0, 0}) == "Jazzy NYC '99, Arranged" && SongLabel(all, {2, 9, 2}) == "Brazil (Oro), 2nd Impact" && SongLabel(all, {kOtherSongs, 58, 0}) == "Game Over");
+    }
+
+    // What's made from the Double Impact disc (old_music.h), and the arranged set's second song for the character select
+    {
+        MusicPacksSongs with = all;
+        for (const OldSong& old : OldSongs()) with[kOtherSongs].push_back({OldSongFile(old), old.number == 0x1B ? 1u : 0u, OldSongPlace(old), 127, 1, 1, uint32_t(1000 + OldSongPlace(old))});
+        with[kOtherSongs].push_back({"p_se2", 1, 69, 64, 1, 1, 69});
+        CHECK(SongRows(all, kOtherSongs).size() == 1 && SongRows(with, kOtherSongs).size() == 42);
+        CHECK(SongLabel(with, {kOtherSongs, 120, 0}) == "Ending 1, New Generation" && SongLabel(with, {kOtherSongs, 167, 0}) == "Staff Roll, 2nd Impact");
+        CHECK(SongLabel(with, {kOtherSongs, 69, 0}) == "Character Select 2" && SongLabel(with, {kOtherSongs, 58, 0}) == "Game Over");
+        CHECK(ShownSet({kOtherSongs, 120, 0}) == kNewGeneration && ShownSet({kOtherSongs, 177, 0}) == kSecondImpact && ShownSet({kOtherSongs, 69, 0}) == kOtherSongs && ShownSet({2, 9, 0}) == 2);
+        // Without the files: as a song of a pack that's away
+        CHECK(SongLabel(all, {kOtherSongs, 120, 0}) == "Needs the old songs" && SongsOf(all, {kOtherSongs, 120, 0}).empty() && Playable(all, {{kOtherSongs, 120, 0}, {2, 9, 1}}) == SongList({{2, 9, 1}}));
+        // RANDOM gets the long ones and none of the jingles; nothing that was picked before changes
+        const SongList before = Library(all), after = Library(with);
+        SongList added;
+        std::ranges::copy_if(after, std::back_inserter(added), [&](const SongRef& ref) { return std::ranges::find(before, ref) == before.end(); });
+        CHECK(added.size() == 13 && std::ranges::all_of(added, [](const SongRef& ref) { return ShownSet(ref) != kOtherSongs && !OldSongAt(ref.from)->brief; }));
+        CHECK(std::ranges::find(added, SongRef(kOtherSongs, 127, 0)) != added.end() && std::ranges::find(added, SongRef(kOtherSongs, 177, 0)) != added.end());
+        CHECK(std::ranges::find(after, SongRef(kOtherSongs, 103, 0)) == after.end() && std::ranges::find(after, SongRef(kOtherSongs, 69, 0)) == after.end());
+        for (const char* ready : {"hidden", "arcade", "three-games", "bosses", "favourites"}) CHECK(PlaylistSongs(after, {}, ready) == PlaylistSongs(before, {}, ready));
+        MusicChoice one = MusicChoiceFrom("0=1 9=2"), other = one;
+        MusicOptions options, other_options;
+        UseSet(all, 1, one, options);
+        UseSet(with, 1, other, other_options);
+        CHECK(one == other && options == other_options);
+        // In a place, and in a playlist
+        const MusicChoice staff = MusicChoiceFrom("18=6:167,6:69 3=6:104");
+        CHECK(ToText(staff) == "3=6:104 18=6:167,6:69" && staff.places[18] == SongList({{kOtherSongs, 167, 0}, {kOtherSongs, 69, 0}}));
+        const auto chosen = ChosenSongs(game, with, staff);
+        CHECK(named(chosen, 51) == "OLD_2I_1B" && chosen[51].kind == 1 && chosen[51].first == 1 && chosen[51].id == 51 && chosen[51].place == 18 && chosen[51].volume == 127);
+        CHECK(named(chosen, 9) == "OLD_NG_04" && chosen[9].kind == 2 && chosen[9].id == 9);  // heard once: in a stage it begins again at its end
+        CHECK(ChosenSongs(game, all, staff) == game);  // the files aren't there: the game's own
+        const auto kept = *MusicOptionsFrom("music-options list.1=ENDS/6:167,6:120,2:9:1 use.4=1");
+        CHECK(PlaylistSongs(after, kept, "1").size() == 3 && Playable(all, PlaylistSongs(before, kept, "1")) == SongList({{2, 9, 1}}) && Playable(with, PlaylistSongs(after, kept, "1")).size() == 3);
+        // The song list: each game's tab has its own, "Other" has 3rd Strike's
+        MusicMenu list(with, {});
+        press(list, {P::kDown, P::kA});
+        CHECK(list.Shown() == I::Page::kSongs && list.AtTab() == I::kAll);
+        size_t made = 0;
+        for (const Picked& song : list.Rows()) made += song.ref.set == kOtherSongs && ShownSet(song.ref) != kOtherSongs;
+        CHECK(made == 40);
+        while (list.AtTab() != I::kNew) press(list, {P::kRB});
+        CHECK(std::ranges::all_of(list.Rows(), [](const Picked& song) { return ShownSet(song.ref) == kNewGeneration; }));
+        CHECK(std::ranges::count_if(list.Rows(), [](const Picked& song) { return song.ref.set == kOtherSongs; }) == 20);
+        const auto ending = std::ranges::find(list.Rows(), SongRef(kOtherSongs, 120, 0), &Picked::ref);
+        CHECK(ending != list.Rows().end() && ending->name == "Ending 1" && list.LabelOf(ending->ref) == "Ending 1, New Generation");
+        while (list.AtTab() != I::kSecond) press(list, {P::kLB});
+        CHECK(std::ranges::count_if(list.Rows(), [](const Picked& song) { return song.ref.set == kOtherSongs; }) == 20);
+        while (list.AtTab() != I::kOther) press(list, {P::kRB});
+        CHECK(list.Rows().size() == 2 && std::ranges::none_of(list.Rows(), [](const Picked& song) { return OldSongAt(song.ref.from) != nullptr; }));
     }
 
     // How long a song is: samples to be played by samples a second

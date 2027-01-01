@@ -18,11 +18,20 @@ struct DlcWork {
     std::vector<DlcResult> results;
     std::string problem;
     int round = 0;  // goes up when something was installed
-    bool stage = false;  // it's about the old stages, not DLC
+    bool stage = false;  // it's about the old stages or the old songs, not DLC
+    bool songs = false;  // and it's at the songs now, or only made those
+    std::string songs_problem;  // as `problem`, for the songs
 };
 DlcWork DlcProgress();
 void InstallDlcFromDownloads();
 void InstallDlcFromPickedFolder();  // asks which one, in Windows' own window
-void MakeStagesFromPickedFolder();  // old_stages.h; the same, for the folder of the player's Double Impact disc: all of them
+// old_stages.h and old_music.h; the same, for the folder of the player's Double Impact disc: all the stages, and then the songs that the music packs
+// don't have. A problem with the songs leaves the stages as they are, and the other way round.
+void MakeStagesFromPickedFolder();
+void MakeSongsFromPickedFolder();  // only the songs, for who has the stages
+void StopMakingSongs();            // nothing is changed then
+void RemoveOldSongs();
+size_t OldSongsHere();             // how many are made and whole
+bool OldSongsChanged();            // since the game started: it knows them after a restart
 
 }  // namespace sf3tsoereborn::menu

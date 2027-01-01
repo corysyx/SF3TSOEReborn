@@ -44,7 +44,7 @@ SongList PlaylistSongs(const SongList& library, const MusicOptions& options, std
         if (id == "arcade") return stage && ref.set == kArcade;
         if (id == "three-games") return stage && three;
         if (id == "bosses") return stage && three && (ref.from == 7 || ref.from == 13 || ref.from == 15);
-        return id == "hidden" && ref.set == kOtherSongs;
+        return id == "hidden" && ref.set == kOtherSongs && ShownSet(ref) == kOtherSongs;  // 3rd Strike's own: what's made from a disc isn't added to a list by itself
     });
     return songs;
 }

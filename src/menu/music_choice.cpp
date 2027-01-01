@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "colours/colour_editor.h"
+#include "menu/old_music.h"
 
 namespace sf3tsoereborn::menu {
 namespace {
@@ -54,6 +55,8 @@ constexpr Other kOthers[] = {
     {51, "OPENING", ""},        {56, "STAGE SELECT", kShort},   {53, "NAME ENTRY", ""},
     {54, "WINNER", kShort},    {55, "JUDGEMENT", ""},           {59, "GILL", kShort},
     {57, "CONTINUE", kShort},  {58, "GAME OVER", kShort},      {50, "BEFORE A MATCH", kShort},
+    // The arranged set's second song for the character select, 20 seconds that go round. The game has its files and never asks for it.
+    {69, "CHARACTER SELECT 2", kShort},
 };
 
 // Where a pack has a song for each of two fighters
@@ -531,6 +534,9 @@ std::vector<SongRow> SongRows(const MusicPacksSongs& packs, int set)
     if (set == kOtherSongs) {
         for (const Other& other : kOthers)
             if (HasMusic(packs, set, other.number)) rows.push_back({{uint8_t(set), uint8_t(other.number), 0}, other.name, other.about});
+        // And what was made from the Double Impact disc (old_music.h), when it's there
+        for (const OldSong& old : OldSongs())
+            if (HasMusic(packs, set, OldSongPlace(old))) rows.push_back({{uint8_t(set), uint8_t(OldSongPlace(old)), 0}, old.name, old.brief ? kShort : ""});
         return rows;
     }
     for (const Named& named : kNamed) {
@@ -565,6 +571,12 @@ std::string SongTitle(const MusicPacksSongs& packs, const SongRef& ref)
     return titled ? named->title : SongName(packs, ref);
 }
 
+int ShownSet(const SongRef& ref)
+{
+    const OldSong* const old = ref.set == kOtherSongs ? OldSongAt(ref.from) : nullptr;
+    return !old ? ref.set : old->game == 1 ? int(kNewGeneration) : int(kSecondImpact);
+}
+
 const char* SetLabel(int set)
 {
     constexpr const char* kNames[] = {"Mixed", "New Generation", "2nd Impact", "Arcade", "Arranged", "Online Edition", "Other music"};
@@ -575,9 +587,10 @@ std::string SongLabel(const MusicPacksSongs& packs, const SongRef& ref)
 {
     // A title is written as it is: "Jazzy NYC '99".
     std::string name = SongTitle(packs, ref);
-    if (name.empty()) return ref.set == kNewGeneration ? "Needs Music Pack 1" : ref.set == kSecondImpact ? "Needs Music Pack 2" : "Its file isn't there";
+    const bool made = ref.set == kOtherSongs && OldSongAt(ref.from);
+    if (name.empty()) return made ? "Needs the old songs" : ref.set == kNewGeneration ? "Needs Music Pack 1" : ref.set == kSecondImpact ? "Needs Music Pack 2" : "Its file isn't there";
     if (name == SongName(packs, ref)) name = Titled(std::move(name));
-    return ref.set == kOtherSongs ? name : name + ", " + SetLabel(ref.set);
+    return ref.set == kOtherSongs && !made ? name : name + ", " + SetLabel(ShownSet(ref));
 }
 
 namespace {
@@ -597,6 +610,7 @@ std::vector<Picked> AllSongs(const MusicPacksSongs& packs)
             Picked song{row.ref, third && title != SongName(packs, row.ref) ? title : Titled(row.name), row.about, "", "", 100 * game, {}};
             const auto named = std::ranges::find(kNamed, int(row.ref.from), &Named::place);
             if (set != kOtherSongs) song.place += int(named - std::begin(kNamed));
+            else if (const OldSong* const old = OldSongAt(row.ref.from)) song.place = 100 * (old->game == 2 ? 1 : 2) + 50 + int(i);  // after its game's stages
             else song.place += int(i);
             if (third) song.from = *named->title ? Titled(named->name) : "", song.who = named->fighters;
             for (const char c : song.name) song.key += c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
@@ -824,7 +838,7 @@ void MusicMenu::ShowSongs(const std::optional<SongRef>& at)
 {
     rows_.clear();
     std::ranges::copy_if(all_, std::back_inserter(rows_), [&](const Picked& song) {
-        const int set = song.ref.set;
+        const int set = ShownSet(song.ref);
         return tab_ == kAll || (tab_ == kFavourites && Favourite(song.ref)) || (tab_ == kThirdStrike && set >= kArcade && set <= kOnlineEdition) ||
                (tab_ == kSecond && set == kSecondImpact) || (tab_ == kNew && set == kNewGeneration) || (tab_ == kOther && set == kOtherSongs);
     });

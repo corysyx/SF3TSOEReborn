@@ -6,6 +6,8 @@
 #include <cstring>
 #include <fstream>
 
+#include "menu/plain_song.h"
+
 namespace sf3tsoereborn::menu {
 namespace {
 
@@ -45,7 +47,10 @@ std::optional<double> XmaSeconds(std::span<const uint8_t> head)
     if (head.size() < kXmaHead || std::memcmp(head.data(), "RIFF", 4) || std::memcmp(head.data() + 8, "WAVEfmt ", 8)) return {};
     // XMA2WAVEFORMATEX: samples a second, and how many are played
     const uint32_t kind = head[20] | head[21] << 8, rate = number(24), samples = number(56);
-    if (kind != 0x166 || rate < 8000 || rate > 192000) return {};
+    if (rate < 8000 || rate > 192000) return {};
+    // A song that this PC made from a disc is plain sound (menu/plain_song.h); it has its samples at the same place.
+    if (kind == 1 && PlainSamples(head)) return double(samples) / rate;
+    if (kind != 0x166) return {};
     return double(samples) / rate;
 }
 

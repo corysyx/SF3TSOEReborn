@@ -136,6 +136,8 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/music_rewind_hook.cpp
     src/menu/music_screen.cpp
     src/menu/pad_players.cpp
+    src/menu/plain_song.cpp
+    src/menu/old_music.cpp
     src/menu/red_moon.cpp
     src/menu/pads.cpp
     src/menu/stats_overlay.cpp

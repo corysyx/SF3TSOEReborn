@@ -1,5 +1,6 @@
 #include "menu/dlc_install.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <mutex>
 #include <optional>
@@ -10,6 +11,7 @@
 #include <rex/logging/macros.h>
 #include <rex/platform.h>
 
+#include "menu/old_music.h"
 #include "menu/old_stages.h"
 #include "menu/old_stages_here.h"
 
@@ -35,6 +37,9 @@ struct Work {
     DlcWork now;
     fs::path data;
     bool running = false;
+    std::atomic<bool> stop{false};        // the songs: the player doesn't want them after all
+    std::atomic<size_t> songs{0};         // how many are there
+    std::atomic<bool> songs_changed{false};
 };
 // Never taken down: its thread may still be at it when the game closes
 Work& TheWork()
@@ -130,7 +135,33 @@ void Install(const fs::path& folder)
     });
 }
 
-void MakeStages(const fs::path& folder)
+// The songs that the music packs don't have, from the same disc (old_music.h). All or none.
+std::string MakeSongs(const fs::path& folder, const fs::path& data)
+{
+    Work& work = TheWork();
+    work.stop = false;
+    Tell([](DlcWork& now) {
+        now.state = DlcWork::kLooking;
+        now.stage = now.songs = true;
+        now.done = now.total = 0;
+    });
+    const auto track = FindDisc(folder);
+    if (!track) return "No Double Impact disc in that folder. It needs the big file, Track 3, taken out of the zip.";
+    const std::string problem = AddOldMusic([&](std::string_view path) { return FromDisc(*track, path); }, data, [&](size_t done, size_t all) {
+        Tell([&](DlcWork& now) {
+            now.state = DlcWork::kInstalling;
+            now.done = done, now.total = all;
+        });
+        return !work.stop;
+    });
+    const size_t here = OldMusicHere(data).size();
+    if (problem.empty()) work.songs_changed = true;
+    work.songs = here;
+    REXLOG_INFO("[music] making the old songs: {}; {} are there", problem.empty() ? "done" : problem, here);
+    return problem;
+}
+
+void MakeStages(const fs::path& folder, bool stages, bool songs)
 {
     fs::path data;
     Tell([&](DlcWork& now) {
@@ -138,19 +169,26 @@ void MakeStages(const fs::path& folder)
         now.stage = true;
         data = TheWork().data;
     });
-    const std::string problem = AddStages(folder, data, [](size_t done, size_t all) {
-        Tell([&](DlcWork& now) {
-            now.state = DlcWork::kInstalling;
-            now.done = done, now.total = all;
+    std::string problem, songs_problem;
+    if (stages) {
+        problem = AddStages(folder, data, [](size_t done, size_t all) {
+            Tell([&](DlcWork& now) {
+                now.state = DlcWork::kInstalling;
+                now.done = done, now.total = all;
+            });
+            return true;
         });
-        return true;
-    });
-    LookForOldStages(data);
-    REXLOG_INFO("[stages] making them: {}", problem.empty() ? "done" : problem);
+        LookForOldStages(data);
+        REXLOG_INFO("[stages] making them: {}", problem.empty() ? "done" : problem);
+    }
+    // Without a disc there it's said once, by the stages
+    if (songs && (!stages || FindDisc(folder))) songs_problem = MakeSongs(folder, data);
     Tell([&](DlcWork& now) {
         now.state = DlcWork::kDone;
+        now.songs = songs && !stages;
         now.problem = problem;
-        if (problem.empty()) ++now.round;
+        now.songs_problem = songs_problem;
+        if (stages && problem.empty()) ++now.round;
     });
 }
 
@@ -190,6 +228,7 @@ void SetDlcFolder(const fs::path& data)
     Work& work = TheWork();
     const std::lock_guard lock(work.mutex);
     work.data = fs::absolute(data);
+    work.songs = OldMusicHere(work.data).size();
 }
 
 DlcWork DlcProgress()
@@ -217,18 +256,51 @@ void InstallDlcFromPickedFolder()
 #endif
 }
 
-void MakeStagesFromPickedFolder()
+namespace {
+
+void MakeFromPickedFolder(bool stages)
 {
 #if REX_PLATFORM_WIN32
     const HWND game = GetForegroundWindow();
-    Start(DlcWork::kPicking, [game] {
-        Tell([](DlcWork& now) { now.stage = true; });
-        if (const auto folder = AskFolder(game, L"Pick the folder with your Double Impact disc (Track 3)")) MakeStages(*folder);
+    Start(DlcWork::kPicking, [game, stages] {
+        Tell([&](DlcWork& now) { now.stage = true, now.songs = !stages; });
+        if (const auto folder = AskFolder(game, L"Pick the folder with your Double Impact disc (Track 3)")) MakeStages(*folder, stages, true);
         else Tell([](DlcWork& now) { now.state = DlcWork::kNothing; });
     });
 #else
-    Start(DlcWork::kLooking, [] { MakeStages(Downloads()); });
+    Start(DlcWork::kLooking, [stages] { MakeStages(Downloads(), stages, true); });
 #endif
 }
+
+}  // namespace
+
+void MakeStagesFromPickedFolder() { MakeFromPickedFolder(true); }
+void MakeSongsFromPickedFolder() { MakeFromPickedFolder(false); }
+
+void StopMakingSongs() { TheWork().stop = true; }
+
+void RemoveOldSongs()
+{
+    // Some hundred files: not on the thread that draws
+    Start(DlcWork::kLooking, [] {
+        Work& work = TheWork();
+        fs::path data;
+        Tell([&](DlcWork& now) {
+            now.stage = now.songs = true;
+            data = work.data;
+        });
+        const bool gone = DropOldMusic(data);
+        work.songs = OldMusicHere(data).size();
+        if (gone) work.songs_changed = true;
+        REXLOG_INFO("[music] the old songs: {}", gone ? "go as the game starts the next time" : "couldn't be deleted");
+        Tell([&](DlcWork& now) {
+            now.state = DlcWork::kDone;
+            now.songs_problem = gone ? "" : "They couldn't be deleted. Restart the game and try again.";
+        });
+    });
+}
+
+size_t OldSongsHere() { return TheWork().songs; }
+bool OldSongsChanged() { return TheWork().songs_changed; }
 
 }  // namespace sf3tsoereborn::menu

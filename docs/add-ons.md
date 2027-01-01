@@ -43,10 +43,10 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   ORDER, what will be heard and the next song, Y resets the place, and RT copies its songs and its order to the places that are ticked.
 - **ORDER, for each place.** SHUFFLE: every song once, in a mixed order, before any comes again, and never the same twice in a row. IN ORDER. RANDOM: any
   song of the game, whatever is chosen for the place. REPEAT ONE: always the first. In the simple view LT changes it where a place has several songs.
-  IN ORDER and SHUFFLE begin anew with each start of the game. RANDOM leaves out the six short songs, which would only go round and round.
+  IN ORDER and SHUFFLE begin anew with each start of the game. RANDOM leaves out the short songs (six of the game, Character Select 2, and the short ones made from a disc), which would only go round and round.
 - **The song picker** has favourites (LT) and "never play" (RT), which counts only in SHUFFLE and RANDOM, never for a song that's alone, and not when no
   song would be left. BACK sorts by name, place or length. The lengths come from the first 60 bytes of each file (`XmaSeconds`: samples that are played by
-  samples a second), read once by a thread of its own when the menu is first opened. A song with a file missing has no length.
+  samples a second), read once by a thread of its own when the menu is first opened. A song with a file missing has no length. Plain songs (below) have theirs at the same place.
 - **Playlists** (`music_lists.cpp`): songs with a name of up to 20 letters, for any number of places; up to 30 of them. START on the places opens them: make one,
   add, take out and move songs, then START again to use it in places, name, copy or delete it. While songs are picked for a place there's a tab with them, where a
   new one can begin with what the place has. A place has songs of its own or a playlist, never both, and a change to a playlist counts wherever it's used. Five
@@ -76,6 +76,101 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be
 chosen, and the log says so. Checked with the game's own loader in an emulator: all 116 songs are where we expect them, and a changed one gives the
 right file names. **The menu of 31 December 2026 (any song in any place, playlists with names, orders, the two views, the song picker, copying) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
+
+## Plain songs: sound that isn't XMA under an `.xma` name
+
+The game plays a song's file whatever kind of sound is in it, so a song that a player's PC makes from his own disc needs no XMA encoder and no
+change to the game. `src/menu/plain_song.*` writes such files from samples (any rate in, 44100 stereo out, a loop from and to given samples) and
+`XmaSeconds` reads their length. The old games' songs below are made with it. Found by reading the game and by running its own code in an emulator,
+**not yet heard in the real game**.
+
+- The loader `sub_824B77D8` copies 0x34 bytes of the `fmt ` chunk without looking at the kind and hands them to XAudio2's `CreateSourceVoice`
+  (`sub_824B7980`). The game's XAudio2 (`sub_829D4E00`) has its own voice for plain sound (`sub_829DC0F8`); only the XMA one makes XMA contexts.
+- The file: `RIFF`, size, `WAVE`, `fmt ` with 0x34 bytes (kind 1, 2 channels, 44100, 176400, 4, 16, then zeros; at +0x24 we put the number of
+  samples for the menu), `data`, and the samples **with the high byte first**. A `fmt ` of 16 bytes as in a normal WAV makes the game read outside
+  the file's memory, and the other byte order is noise.
+- A file is read whole and its sound copied whole once more (`XPhysicalAlloc`), and two pieces are in memory at a time. So a song is cut into pieces
+  of about 10 s (1.7 MB; the game's own biggest has 3.7 MB). There are only 27 names, `_00` to `_1A`.
+- A loop is made with the list, not in the file: kind 1 with the first and the last repeating piece. Pieces follow each other without a gap or click.
+  The end of a piece is noticed by XAudio2's OnBufferEnd (`sub_824B7598`), nothing reads a length. Pause, volume and fading go through the voice
+  and work the same.
+- The next piece is only asked for when one begins (`sub_821E0350`), so no piece is shorter than a second: a short loop is written out several times.
+
+## Old songs: what the music packs don't have of New Generation and 2nd Impact
+
+The Dreamcast disc Double Impact has 32 songs of New Generation and 36 of 2nd Impact. The two music packs have the stages' songs, the openings (as
+"main menu") and the character selects; 20 of each game are left: jingles, the endings, the staff rolls, 2nd Impact's Shin Akuma and bonus game.
+`src/menu/old_music.*` makes those 40 on the player's PC from their own disc, as the old stages are made. Nothing from the disc is in this repository or
+goes to another player. **Made and checked here with a real disc's files; not yet heard in the real game.**
+
+- **For the player.** Esc menu, Extras: "Old stages > Make them" makes the stages and then the songs; "Old songs > Make only the songs" for who has the
+  stages. The same folder with the disc's Track 3. It runs on a thread of its own with a progress bar and a Stop button, takes about 10 seconds and 210 MB,
+  and says so when the disk has less than 260 MB free. All or none: the songs are made in `data/music/old.new` and put in place of `data/music/old` at the end,
+  so stopping, a disc that can't be read or a full disk leave what was there. "Delete the songs" only marks them (`delete-me`): the running game may still ask for one; they go at its next start. The Music menu has them after a restart.
+- **On the disc** a song is `SFNG/M1NN.ADP` or `SFNG2/M2NN.ADP` (NN in hex): no header, one byte a stereo sample, the left channel in the high half,
+  Yamaha's 4-bit ADPCM. Both games play them at **37296** samples a second (the disc's programs set it at `0x8C10CA94` in 2nd Impact's; at that speed the packs'
+  songs fit the disc's in pitch and time).
+- **Where a song repeats from** is in the disc's programs (`SFNG/SF3_1ST.BIN`, `SFNG2/SF3_2ND.BIN`, loaded at 0x8C010000): a list with 36 bytes a song: +4 the
+  repeat's start in bytes, +8 the last byte, +12 0xFF when it repeats, +16 the name's address ("m114.adp"), +20 the decoder's step and value of both channels at
+  the start of the repeat. `LoopOnDisc` looks the song up by its name and takes nothing when the size isn't the file's. Decoding a file up to that start gives
+  exactly the stored step and value, which is how the format, the sides and the unit were proven.
+- **What the game gets** (`data/music/old/Sound/BGM`, plain songs as above, and `songs.bin`, the same kind of list as a pack's): a song that repeats is in
+  pieces of about 10 seconds, the start of the repeat on a cut (`OLD_2I_1B_00.xma` ...; kind 1). One that's heard once is one file of kind 0 when it's up to
+  20 seconds (3.5 MB, the size of the game's own biggest). The two longer ones (Ending 1 of each game, 48 and 43 s) are pieces that repeat as a whole:
+  the game reads a file whole and holds two of them, and a file of 8 MB was never tried; in a menu's or a stage's place such a song would begin again at its
+  end anyway. They're made twice as loud, the few loudest samples bent and not cut off (the disc's are -21 dB on
+  average, the packs' -15), and have volume 90, as the packs' (80 to 100).
+- **In the Music menu** they are ordinary songs: in the list of all songs and under their game's tab, with its name and colour ("Staff Roll, New Generation"),
+  for any place and any playlist. In the files they are set 6 (the other music) with the numbers below, so that nothing which goes by a whole set changes:
+  "Everything > New Generation", a place's own song, the ready-made playlists (also "hidden music") are as before. RANDOM draws the 13 that are 25 seconds
+  or longer and none of the short ones. A song in a playlist whose file isn't there is left out, as one of a pack that's away, and is called "Needs the old songs".
+- **The names** are ours, from who asks for each number in the disc's program and from the order of its sound test; nobody has listened yet. Where the
+  program doesn't say clearly, the name is only the number ("Short Tune 6"). `M202` and `M203` are in the program's list but not on the disc.
+- **Character Select 2** (`66_p_se2`, number 69): the arranged set's second song for the character select, 20 seconds that repeat. The game has its files and
+  never asks for it; it's now in "Other music", and like the other short ones RANDOM leaves it out.
+
+| In the menu | On the disc | Game | Number in set 6 | Length | Repeats | In RANDOM | Why that name |
+|---|---|---|---|---|---|---|---|
+| Short Tune 3 | `SFNG/M103.ADP` | New Generation | 103 | 0:05 | heard once | no | third in the sound test; maybe the VS screen |
+| Short Tune 7 | `SFNG/M107.ADP` | New Generation | 107 | 0:08 | heard once | no | not known |
+| Short Tune 6 | `SFNG/M106.ADP` | New Generation | 106 | 0:03 | heard once | no | not known |
+| Winner 1 | `SFNG/M104.ADP` | New Generation | 104 | 0:06 | heard once | no | one routine asks for 4 or 5 when a fight is over |
+| Winner 2 | `SFNG/M105.ADP` | New Generation | 105 | 0:06 | heard once | no | as Winner 1 |
+| Continue | `SFNG/M109.ADP` | New Generation | 109 | 0:24 | from 9.6 s | no | asked for right after a countdown of ten |
+| Ending 1 | `SFNG/M114.ADP` | New Generation | 120 | 0:48 | heard once | yes | the endings' part of the program; heard once |
+| Ending 2 | `SFNG/M115.ADP` | New Generation | 121 | 0:27 | from 2.1 s | yes | the endings' part |
+| Ending 3 | `SFNG/M116.ADP` | New Generation | 122 | 0:19 | from 1.6 s | no | the endings' part |
+| Ending 4 | `SFNG/M117.ADP` | New Generation | 123 | 2:23 | from 2.2 s | yes | the endings' part |
+| Ending 5 | `SFNG/M118.ADP` | New Generation | 124 | 0:22 | from 2.4 s | no | the endings' part |
+| Ending 6 | `SFNG/M119.ADP` | New Generation | 125 | 0:58 | from 2.7 s | yes | the endings' part |
+| Ending 7 | `SFNG/M11A.ADP` | New Generation | 126 | 0:18 | from 2.7 s | no | the endings' part |
+| Ending 8 | `SFNG/M11F.ADP` | New Generation | 131 | 0:28 | from 2.6 s | yes | the endings' part |
+| Staff Roll | `SFNG/M11B.ADP` | New Generation | 127 | 2:02 | from 105.7 s | yes | asked for after every ending |
+| Short Tune 10 | `SFNG/M10A.ADP` | New Generation | 110 | 0:05 | heard once | no | next number after Continue; maybe game over |
+| Short Tune 28 | `SFNG/M11C.ADP` | New Generation | 128 | 0:05 | from 1.6 s | no | short loop; maybe the name entry |
+| Short Tune 8 | `SFNG/M108.ADP` | New Generation | 108 | 0:04 | heard once | no | not known |
+| Short Tune 30 | `SFNG/M11E.ADP` | New Generation | 130 | 0:05 | heard once | no | asked for by something in a fight; maybe Gill rising |
+| Short Tune 32 | `SFNG/M120.ADP` | New Generation | 132 | 0:18 | heard once | no | not known |
+| Short Tune 7 | `SFNG2/M207.ADP` | 2nd Impact | 147 | 0:08 | heard once | no | not known |
+| Short Tune 6 | `SFNG2/M206.ADP` | 2nd Impact | 146 | 0:04 | heard once | no | not known |
+| Winner 1 | `SFNG2/M204.ADP` | 2nd Impact | 144 | 0:06 | heard once | no | one routine asks for 4 or 5 when a fight is over |
+| Winner 2 | `SFNG2/M205.ADP` | 2nd Impact | 145 | 0:07 | heard once | no | as Winner 1 |
+| Continue | `SFNG2/M209.ADP` | 2nd Impact | 149 | 0:09 | from 2.2 s | no | asked for right after a countdown of ten |
+| Shin Akuma | `SFNG2/M225.ADP` | 2nd Impact | 177 | 1:27 | from 9.0 s | yes | number 15 in the list of the stages' songs, after Akuma's |
+| Bonus Game | `SFNG2/M229.ADP` | 2nd Impact | 181 | 0:18 | from 3.6 s | no | number 16, the last, in that list |
+| Ending 1 | `SFNG2/M214.ADP` | 2nd Impact | 160 | 0:43 | heard once | yes | the endings' part of the program; heard once |
+| Ending 2 | `SFNG2/M215.ADP` | 2nd Impact | 161 | 0:28 | from 2.9 s | yes | the endings' part |
+| Ending 3 | `SFNG2/M216.ADP` | 2nd Impact | 162 | 0:20 | from 2.7 s | no | the endings' part |
+| Ending 4 | `SFNG2/M217.ADP` | 2nd Impact | 163 | 2:23 | from 4.0 s | yes | the endings' part |
+| Ending 5 | `SFNG2/M218.ADP` | 2nd Impact | 164 | 0:20 | from 1.2 s | no | the endings' part |
+| Ending 6 | `SFNG2/M219.ADP` | 2nd Impact | 165 | 0:57 | from 2.0 s | yes | the endings' part |
+| Ending 7 | `SFNG2/M21A.ADP` | 2nd Impact | 166 | 0:17 | from 1.5 s | no | the endings' part |
+| Ending 8 | `SFNG2/M21F.ADP` | 2nd Impact | 171 | 0:27 | from 1.8 s | yes | the endings' part |
+| Staff Roll | `SFNG2/M21B.ADP` | 2nd Impact | 167 | 2:03 | from 8.2 s | yes | asked for after every ending |
+| Short Tune 10 | `SFNG2/M20A.ADP` | 2nd Impact | 150 | 0:04 | heard once | no | next number after Continue; maybe game over |
+| Short Tune 28 | `SFNG2/M21C.ADP` | 2nd Impact | 168 | 0:09 | from 2.0 s | no | short loop; maybe the name entry |
+| Short Tune 8 | `SFNG2/M208.ADP` | 2nd Impact | 148 | 0:04 | heard once | no | not known |
+| Short Tune 30 | `SFNG2/M21E.ADP` | 2nd Impact | 170 | 0:05 | heard once | no | asked for by something in a fight; maybe Gill rising |
 
 ## Still to do
 

@@ -25,6 +25,7 @@
 #include "menu/music_choice.h"
 #include "menu/music_draw.h"
 #include "menu/music_rewind_hook.h"
+#include "menu/old_music.h"
 #include "menu/old_stages_here.h"
 #include "menu/old_stages_list.h"
 #include "menu/red_moon.h"
@@ -202,6 +203,14 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
             state.packs.emplace(kArranged, ArrangedSongs(state.game));
             state.packs.emplace(kOnlineEdition, OnlineEditionSongs(state.game));
             state.packs.emplace(kOtherSongs, OtherSongs(state.game));
+            if (OldMusicDropped(data)) RemoveOldMusic(data);
+            // With what the player made from a Double Impact disc (old_music.h). Without it this is as it was.
+            if (const auto made = OldMusicHere(data); !made.empty()) {
+                auto& others = state.packs[kOtherSongs];
+                others.insert(others.end(), made.begin(), made.end());
+                folders.push_back(std::filesystem::absolute(OldMusicFolder(data)));
+                REXLOG_INFO("[music] {} songs made from the Double Impact disc", made.size());
+            }
             if (auto songs = ArcadeSongs(game_files, data)) {
                 state.packs.emplace(kArcade, std::move(*songs));
                 if (std::error_code error; std::filesystem::is_directory(ArcadeFolder(data), error)) folders.push_back(std::filesystem::absolute(ArcadeFolder(data)));

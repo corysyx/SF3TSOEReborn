@@ -693,20 +693,67 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     if (here && here < all) ImGui::TextWrapped("%zu are missing. Press Make them again to get them all.", all - here);
     if (here && menu::OldStagesStill()) ImGui::TextWrapped("There's more to the stages now (they move, and some change between rounds), but yours were made before that. Press Make them again and pick the same folder.");
     ImGui::BeginDisabled(busy);
-    if (ImGui::Button(here ? "Make them again..." : "Make them from my disc...")) menu::MakeStagesFromPickedFolder();
+    if (ImGui::Button(here ? "Make them again..." : "Make them from my disc...")) menu::MakeStagesFromPickedFolder();  // and the old songs, below
     ImGui::EndDisabled();
-    if (work.stage && work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
-    if (work.stage && work.state == DlcWork::kLooking) ImGui::TextUnformatted("Looking for the disc...");
-    if (work.stage && work.state == DlcWork::kInstalling && work.total) {
+    const bool stages_now = work.stage && !work.songs;
+    if (stages_now && work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
+    if (stages_now && work.state == DlcWork::kLooking) ImGui::TextUnformatted("Looking for the disc...");
+    if (stages_now && work.state == DlcWork::kInstalling && work.total) {
       const std::string words = std::to_string(work.done) + " of " + std::to_string(work.total);
       ImGui::ProgressBar(float(work.done) / float(work.total), ImVec2(-FLT_MIN, 0), words.c_str());
     }
-    if (work.stage && work.state == DlcWork::kDone) {
+    if (stages_now && work.state == DlcWork::kDone) {
       if (work.problem.empty()) ImGui::TextUnformatted("Done. No restart needed.");
       else ImGui::TextWrapped("%s", work.problem.c_str());
     }
     if (here) Note("Online: player matches only, and only the stages that both of you have. If you make them while online, open or join the match again. A match with every switch normal and New Moves off counts as ranked, so it has none.");
     else Note("You need your own Street Fighter III: Double Impact disc for the Dreamcast as files. Unzip it first, then pick its folder.");
+  }
+
+  // The songs of the first two games that the music packs don't have: menu/old_music.h. Made with the stages, or by themselves here. They're picked
+  // in the game's own Music menu.
+  void DrawOldSongs() {
+    using menu::DlcWork;
+    const DlcWork work = menu::DlcProgress();
+    const bool busy = work.state != DlcWork::kNothing && work.state != DlcWork::kDone;
+    const bool songs_now = work.stage && work.songs;
+    const size_t here = menu::OldSongsHere();
+    ImGui::SeparatorText("Old songs");
+    if (here) {
+      ImGui::TextWrapped("%zu songs of New Generation and 2nd Impact that the music packs don't have are made: endings, staff rolls, jingles. Pick them in Content > Music, like any song.", here);
+    } else {
+      ImGui::TextWrapped("The songs of New Generation and 2nd Impact that the music packs don't have: endings, staff rolls, jingles. From the same disc as the old stages, and made with them. They take about 210 MB on the disk.");
+    }
+    ImGui::BeginDisabled(busy);
+    if (ImGui::Button(here ? "Make the songs again..." : "Make only the songs...")) menu::MakeSongsFromPickedFolder();
+    if (here) {
+      ImGui::SameLine();
+      if (ImGui::Button("Delete the songs")) ImGui::OpenPopup("Delete the old songs?");
+    }
+    ImGui::EndDisabled();
+    if (ImGui::BeginPopupModal("Delete the old songs?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+      ImGui::TextUnformatted("The songs made from your disc are deleted. You can make them again at any time.");
+      if (ImGui::Button("Delete them")) {
+        menu::RemoveOldSongs();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Keep them")) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
+    if (songs_now && work.state == DlcWork::kPicking) ImGui::TextUnformatted("Pick the folder in the window that opened.");
+    if (songs_now && work.state == DlcWork::kLooking) ImGui::TextUnformatted("Looking...");
+    if (songs_now && work.state == DlcWork::kInstalling && work.total) {
+      const std::string words = std::to_string(work.done) + " of " + std::to_string(work.total) + " songs";
+      ImGui::ProgressBar(float(work.done) / float(work.total), ImVec2(Px(300), 0), words.c_str());
+      ImGui::SameLine();
+      if (ImGui::Button("Stop##songs")) menu::StopMakingSongs();
+    }
+    if (work.stage && work.state == DlcWork::kDone && !work.songs_problem.empty()) ImGui::TextWrapped("%s", work.songs_problem.c_str());
+    if (menu::OldSongsChanged() && !busy) {
+      ImGui::TextUnformatted(here ? "Done. The Music menu has them after a restart." : "They are deleted when the game starts again.");
+      if (ImGui::Button("Restart now##songs") && rex::platform::process::Relaunch() && window_) window_->RequestClose();
+    }
   }
 
   // All of it at once. One stage at a time is in the game's own menu, under Content.
@@ -742,6 +789,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     DrawDlc();
     DrawMusic();
     DrawOldStages();
+    DrawOldSongs();
     DrawTitle();
     DrawHd();
   }
