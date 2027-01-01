@@ -9,6 +9,7 @@
 
 #include "colours/colour_editor.h"
 #include "colours/fighters.h"
+#include "menu/music_setups.h"
 #include "menu/old_music.h"
 
 namespace sf3tsoereborn::menu {
@@ -248,6 +249,11 @@ std::string ToText(const MusicOptions& options)
     }
     for (const std::string& place : options.no_themes) text += " theme-off." + place + "=1";
     for (const std::string& place : options.with_themes) text += " theme-on." + place + "=1";
+    if (options.theirs) text += " both=theirs";
+    if (std::string name = NameFrom(options.setup); !name.empty()) {
+        std::ranges::replace(name, ' ', '_');
+        text += " setup=" + name + "/";  // with an end of its own: it's the last word, and a file that was cut off ends in the middle of it
+    }
     return text;
 }
 
@@ -267,6 +273,12 @@ std::optional<MusicOptions> MusicOptionsFrom(std::string_view text)
         if (equals == std::string::npos) continue;
         const std::string key = word.substr(0, equals), value = word.substr(equals + 1);
         if (key == "view") options.advanced = value == "advanced";
+        if (key == "both") options.theirs = value == "theirs";
+        if (key == "setup" && value.ends_with('/')) {
+            std::string name = value.substr(0, value.size() - 1);
+            std::ranges::replace(name, '_', ' ');
+            options.setup = NameFrom(name);
+        }
         if (key == "sort")
             if (const auto sort = std::ranges::find(kSorts, value); sort != std::end(kSorts)) options.sort = Sort(sort - std::begin(kSorts));
         if (key == "favourites") songs(value, options.favourites);
@@ -721,6 +733,7 @@ MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const
     groups_[kMenus].entries.push_back({"TRAINING", "", {}, kTrainingMusic, {}, -1, {}, "Instead of the stage's music, in Training."});
     groups_[kMenus].entries.push_back({"WIN SCREEN", "", {}, kWinMusic, SongsOf(packs_, winner).empty() ? std::nullopt : std::optional(winner), -1, {}, "The page after a match."});
     std::erase_if(groups_, [](const Group& group) { return group.entries.empty(); });
+    KeepNow(setups_, choice_, options_);  // until SetSetups says otherwise there's the one that everybody has
 }
 
 std::optional<SongRef> MusicMenu::Normal(const Entry& entry) const
@@ -1127,15 +1140,29 @@ MusicMenu::Wish MusicMenu::Press(uint32_t buttons, uint32_t held)
     if (held & (P::kUp | P::kDown)) buttons &= ~kSides;
     else if (page_ != Page::kSongs && page_ != Page::kNaming) buttons &= ~(held & kSides);
     if (!buttons) return Wish::kNothing;
-    switch (page_) {
-    case Page::kPlaces: return PressPlaces(buttons);
-    case Page::kSongs: return PressSongs(buttons);
-    case Page::kSets: return PressSets(buttons);
-    case Page::kCopy: return PressCopy(buttons);
-    case Page::kLists: return do_at_ < 0 ? PressLists(buttons) : PressDoings(buttons);
-    case Page::kNaming: return PressNaming(buttons);
-    }
-    return Wish::kNothing;
+    not_saved_ = false;
+    const auto on_page = [&] {
+        switch (page_) {
+        case Page::kPlaces: return PressPlaces(buttons);
+        case Page::kSongs: return PressSongs(buttons);
+        case Page::kSets: return PressSets(buttons);
+        case Page::kCopy: return PressCopy(buttons);
+        case Page::kLists: return do_at_ < 0 ? PressLists(buttons) : PressDoings(buttons);
+        case Page::kNaming: return PressNaming(buttons);
+        case Page::kSetups: return setup_do_at_ < 0 ? PressSetups(buttons) : PressSetupDoings(buttons);
+        }
+        return Wish::kNothing;
+    };
+    const std::vector<Playlist> lists = options_.playlists;  // before the press
+    const Wish wish = on_page();
+    if (wish != Wish::kSave && wish != Wish::kUse) return wish;
+    // Whatever was changed is the setup's that's in use; and a playlist that went is gone from the other setups too.
+    KeepNow(setups_, choice_, options_, lists != options_.playlists);
+    // What plays says whose it is, so that a setups' file from before can't give it to another one. Not for who has only the one that everybody
+    // has and never had another, nor where the setups can't be written.
+    const bool only = setups_.setups.size() == 1 && setups_.current == kFirstSetup && options_.setup.empty();
+    if (!only && !setups_fixed_) options_.setup = setups_.current;
+    return wish;
 }
 
 // The songs for the place that the cursor is on, or the sets for everything
@@ -1181,7 +1208,10 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
         return Wish::kSave;
     }
     if (buttons & P::kStart) {
-        ToLists(ListOf(here), Page::kPlaces);
+        // The setups, with the playlists as one of their rows: the cursor is there the first time, so START and A lead where START used to.
+        page_ = Page::kSetups;
+        setup_do_at_ = -1;
+        setup_at_ = std::clamp(setup_at_, 0, int(setups_.setups.size()) - (setups_fixed_ ? 1 : 0));
         return Quiet(Wish::kNothing);
     }
     if (buttons & P::kA) {

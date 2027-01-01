@@ -69,10 +69,12 @@ struct MusicOptions {
     std::map<std::string, Theme, std::less<>> themes;      // by the fighter (FighterKey)
     std::set<std::string, std::less<>> no_themes;          // the places that keep their own music, whoever fights there; as in `orders`
     std::set<std::string, std::less<>> with_themes;        // of the places that keep it unless the player says otherwise (Q's), those where he did
+    bool theirs = false;                                   // both fighters have a theme: the other one's plays. Two on one PC: player 2's
+    std::string setup;                                     // the setup that all this is, for when the setups' file is older. Empty: not said
     bool operator==(const MusicOptions&) const = default;
 };
 std::string ToText(const MusicOptions& options);                         // "music-options view=advanced order.14=random never=4:13,2:0:1 list.1=RYU_MIX/3:4,5:4 use.4=1
-                                                                         //  theme.ryu=3:4,5:4 theme.ken=list:1 theme-order.ryu=in-order theme-off.14=1 theme-on.13=1"
+                                                                         //  theme.ryu=3:4,5:4 theme.ken=list:1 theme-order.ryu=in-order theme-off.14=1 theme-on.13=1 both=theirs setup=MY_MUSIC/"
 std::optional<MusicOptions> MusicOptionsFrom(std::string_view text);     // nothing when it doesn't begin with that word
 
 // The player's file. A new one is written next to it and takes its place when it's whole, and the one from before stays as "<file>.bak".
@@ -99,6 +101,23 @@ std::optional<SongRef> SongOfFighter(int set, std::string_view fighter, std::str
 
 // Every song that kRandom can pick: all but the short ones, which would only go round and round, and each of two that share a stage by itself
 SongList Library(const MusicPacksSongs& packs);
+
+// A setup: what plays where, under a name. The player has up to 20, and one of them is in use: every change in the menu is a change to that one.
+// The playlists themselves, the favourites, "never play", the view and the sorting belong to no setup: all share them. (music_setups.h)
+inline constexpr size_t kMostSetups = 20;
+inline constexpr const char* kFirstSetup = "MY MUSIC";  // what the one is called that everybody has
+struct MusicSetup {
+    std::string name;  // as a playlist's: capitals, digits and a few signs, up to 20
+    MusicChoice choice;
+    MusicOptions options;           // only a setup's part counts (SetupPart); a friend's file has all of it
+    std::vector<std::string> more;  // lines of a newer version: kept and written back as they are, never understood
+    bool operator==(const MusicSetup&) const = default;
+};
+struct MusicSetups {
+    std::vector<MusicSetup> setups;  // no two with one name
+    std::string current;             // the one in use; empty: none
+    bool operator==(const MusicSetups&) const = default;
+};
 
 // The playlists (music_lists.cpp)
 inline constexpr size_t kMostPlaylists = 30, kNameLength = 20;
@@ -224,7 +243,8 @@ public:
         std::vector<Entry> entries;
         bool themes = false;  // the fighters: only in the advanced view
     };
-    enum class Page { kPlaces, kSongs, kSets, kCopy, kLists, kNaming };  // kSongs: for a place, or for a playlist. kLists: the playlists themselves
+    // kSongs: for a place, or for a playlist. kLists: the playlists themselves. kSetups: the setups, and what's for all music (music_setups.cpp)
+    enum class Page { kPlaces, kSongs, kSets, kCopy, kLists, kNaming, kSetups };
     enum class Wish { kNothing, kClose, kSave, kUse, kPlay, kStop };  // kUse: save, and let it be heard
     enum Tab { kAll, kFavourites, kPlaylists, kThirdStrike, kSecond, kNew, kOther, kTabs };
     enum Row { kMusicRow, kOrderRow, kThemesRow, kRowsHere };  // next to a place, in the advanced view
@@ -326,10 +346,32 @@ public:
     static constexpr int kKeyRows = 4, kKeysInRow = 10;
     const std::string& Typed() const { return typed_; }
     std::string Suggested() const;                    // what it's called when nothing was typed
-    bool Renaming() const { return !naming_.empty(); }
+    bool Renaming() const { return named_ == NameFor::kList ? !naming_.empty() : named_ == NameFor::kSetup; }
     int KeyRow() const { return key_ / kKeysInRow; }
     int KeyColumn() const { return key_ % kKeysInRow; }
     bool Taken() const { return taken_; }             // another one has that name
+
+    // The setups (music_setups.cpp). The one in use always has what's chosen now.
+    enum Option { kListsOption, kBothOption, kResetOption, kOptions };  // next to them: for all music
+    enum class SetupDo { kName, kCopy, kDelete };
+    enum class NameFor { kList, kNewSetup, kSetup, kSetupCopy };        // what a name is typed for
+    // `fixed`: they're a newer version's, and can only be looked at. Without this there's one, kFirstSetup.
+    void SetSetups(const MusicSetups& setups, bool fixed = false);
+    const MusicSetups& Setups() const { return setups_; }
+    bool SetupsFixed() const { return setups_fixed_; }
+    bool SetupsFull() const { return setups_.setups.size() >= kMostSetups; }
+    int SetupAt() const { return setup_at_; }         // after the last one: the row that keeps the music of now as a new one
+    bool InOptions() const { return in_options_; }    // the cursor is on the right
+    Option OptionAt() const { return option_at_; }
+    int SetupDoAt() const { return setup_do_at_; }    // -1: Y hasn't been pressed
+    NameFor NamedNow() const { return named_; }
+    const std::string& SetupNamed() const { return setup_named_; }  // the one that gets a new name, or is copied
+    std::string UsedAfter(std::string_view name) const;          // the one that's in use once this one is deleted
+    std::vector<std::string> SetupsWith(std::string_view list) const;  // the other setups that use a playlist
+    bool Theirs() const { return options_.theirs; }
+    bool NotSaved() const { return not_saved_; }      // the last press couldn't be saved, and was taken back
+    // The files couldn't take the last press: all is as it was before it.
+    void TakeBack(const MusicChoice& choice, const MusicOptions& options, const MusicSetups& setups);
 
 private:
     SongList Chosen(const Entry& entry) const;  // as it was saved, with songs that aren't there now
@@ -356,6 +398,11 @@ private:
     Wish PressLists(uint32_t buttons);
     Wish PressDoings(uint32_t buttons);
     Wish PressNaming(uint32_t buttons);
+    Wish PressSetups(uint32_t buttons);
+    Wish PressSetupDoings(uint32_t buttons);
+    Wish NameSetup(std::string name);  // the typing is done
+    void UseSetup(const std::string& name);
+    std::string NewListId() const;
     Wish ListenTo(std::string_view id);
     void ToLists(std::string_view at, Page from);
     void ToRow(std::string_view id);
@@ -388,6 +435,12 @@ private:
     Page lists_from_ = Page::kPlaces, naming_from_ = Page::kLists;
     int list_at_ = 0, song_at_ = 0, do_at_ = -1, key_ = 0;
     bool in_songs_ = false, taken_ = false;
+    MusicSetups setups_;
+    NameFor named_ = NameFor::kList;
+    std::string setup_named_;
+    int setup_at_ = 0, setup_do_at_ = -1;
+    Option option_at_ = kListsOption;
+    bool in_options_ = true, setups_fixed_ = false, not_saved_ = false;  // the first time the cursor is where START used to lead: on the playlists
 };
 
 }  // namespace sf3tsoereborn::menu

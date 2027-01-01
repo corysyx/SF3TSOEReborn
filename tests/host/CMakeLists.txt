@@ -108,11 +108,16 @@ add_host_test(crt_filter_test crt_filter_test.cpp ${REPO_SRC}/video/filter_row.c
 
 # Add-ons, and the game's screens without what a PC has no use for (Track A)
 add_host_test(dlc_files_test dlc_files_test.cpp ${REPO_SRC}/menu/dlc_files.cpp)
-add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp
+add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_setups.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp
               ${REPO_SRC}/menu/old_music.cpp)
-add_host_test(music_match_test music_match_test.cpp ${REPO_SRC}/menu/music_match.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp
+add_host_test(music_match_test music_match_test.cpp ${REPO_SRC}/menu/music_match.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_setups.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp
               ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp ${REPO_SRC}/menu/old_music.cpp)
 add_host_test(music_rewind_test music_rewind_test.cpp ${REPO_SRC}/menu/music_rewind.cpp)
+add_host_test(music_setups_test music_setups_test.cpp ${REPO_SRC}/menu/music_setups.cpp ${REPO_SRC}/menu/music_match.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp
+              ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp ${REPO_SRC}/menu/old_music.cpp)
+# What a player's saved music must survive: the update, crashes between the writes, damaged files, an older version in between
+add_host_test(setups_break_test setups_break_test.cpp ${REPO_SRC}/menu/music_setups.cpp ${REPO_SRC}/menu/music_match.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_lists.cpp
+              ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp ${REPO_SRC}/menu/old_music.cpp)
 add_host_test(old_music_test old_music_test.cpp ${REPO_SRC}/menu/old_music.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(plain_song_test plain_song_test.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(old_stages_test old_stages_test.cpp ${REPO_SRC}/menu/old_stages.cpp ${REPO_SRC}/menu/old_stages_list.cpp ${REPO_SRC}/menu/old_stages_moving.cpp

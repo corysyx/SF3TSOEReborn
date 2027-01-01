@@ -5,6 +5,7 @@
 
 #include "colours/colour_editor.h"
 #include "menu/music_choice.h"
+#include "menu/music_setups.h"
 
 namespace sf3tsoereborn::menu {
 
@@ -329,6 +330,7 @@ MusicMenu::Wish MusicMenu::PressDoings(uint32_t buttons)
 
 void MusicMenu::Name(std::string id, std::string name, SongList songs, Page from)
 {
+    named_ = NameFor::kList;
     naming_ = std::move(id);
     typed_ = std::move(name);
     begin_ = std::move(songs);
@@ -340,6 +342,11 @@ void MusicMenu::Name(std::string id, std::string name, SongList songs, Page from
 
 std::string MusicMenu::Suggested() const
 {
+    if (named_ == NameFor::kSetup) return setup_named_;
+    if (named_ == NameFor::kSetupCopy) return FreeSetupName(setups_, setup_named_);
+    if (named_ == NameFor::kNewSetup)
+        for (int number = 1;; ++number)
+            if (std::string name = "SETUP " + std::to_string(number); !FindSetup(setups_, name)) return name;
     if (!naming_.empty()) return ListName(naming_);
     for (int number = 1;; ++number)
         if (std::string name = "PLAYLIST " + std::to_string(number); std::ranges::find(options_.playlists, name, &Playlist::name) == options_.playlists.end()) return name;
@@ -355,6 +362,12 @@ MusicMenu::Wish MusicMenu::PressNaming(uint32_t buttons)
     if (buttons & P::kStart) {
         std::string name = NameFrom(typed_);
         if (name.empty()) name = Suggested();
+        if (named_ != NameFor::kList) {
+            taken_ = FindSetup(setups_, name) && !(named_ == NameFor::kSetup && name == setup_named_);
+            if (taken_) return Wish::kNothing;
+            page_ = naming_from_;
+            return NameSetup(std::move(name));
+        }
         taken_ = std::ranges::any_of(options_.playlists, [&](const Playlist& list) { return list.name == name && list.id != naming_; }) ||
                  std::ranges::any_of(ReadyMades(), [&](const ReadyMade& ready) { return name == ready.name; });
         if (taken_) return Wish::kNothing;
@@ -364,9 +377,7 @@ MusicMenu::Wish MusicMenu::PressNaming(uint32_t buttons)
             list->name = std::move(name);
             return Wish::kSave;
         }
-        int number = 1;
-        while (Yours(std::to_string(number))) ++number;
-        const std::string id = std::to_string(number);
+        const std::string id = NewListId();
         options_.playlists.push_back({id, std::move(name), std::move(begin_)});
         ToRow(id);
         song_at_ = 0;

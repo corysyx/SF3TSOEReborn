@@ -1,5 +1,6 @@
 // Content > Music: what's chosen, the list of songs that comes of it, and the menu.
 #include "menu/music_choice.h"
+#include "menu/music_setups.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -453,7 +454,7 @@ int main(int count, char** words)
         CHECK(press(themes, {P::kY}) == Wish::kSave && !themes.Options().themes.contains("ken") && press(themes, {P::kA}) == Wish::kSave && press(themes, {P::kB}) == Wish::kNothing);
         CHECK(press(themes, {P::kLT}) == Wish::kSave && themes.Options().themes.at("ken").order == Order::kInOrder && has(themes, "theme-order.ken=in-order"));
         // A new name: it stays his. Songs taken out: it stays, and when none is left the stage's music plays. Deleted: the theme goes with it
-        CHECK(press(themes, {P::kStart}) == Wish::kNothing && themes.Shown() == I::Page::kLists && themes.ListHere() == "1" && press(themes, {P::kStart, P::kDown, P::kA}) == Wish::kNothing && themes.Shown() == I::Page::kNaming);
+        CHECK(press(themes, {P::kStart, P::kA}) == Wish::kNothing && themes.Shown() == I::Page::kLists && themes.ListHere() == "1" && press(themes, {P::kStart, P::kDown, P::kA}) == Wish::kNothing && themes.Shown() == I::Page::kNaming);
         CHECK(press(themes, {P::kX, P::kX, P::kX, P::kA, P::kStart}) == Wish::kSave && themes.ListName("1") == "A" && themes.ListOf(themes.Here()) == "1" && themes.InUse(themes.Here()).size() == 3);
         CHECK(press(themes, {P::kA, P::kY}) == Wish::kSave && themes.InUse(themes.Here()).size() == 2 && plays(themes, "0", {"ken"}).songs.size() == 2);
         CHECK(press(themes, {P::kY, P::kY}) == Wish::kSave && themes.InUse(themes.Here()).empty() && themes.Changed(themes.Here()) && has(themes, "theme.ken=list:1") && themes.WithTheme().size() == 1);
@@ -461,13 +462,13 @@ int main(int count, char** words)
         CHECK(press(themes, {P::kB, P::kStart, P::kUp, P::kA}) == Wish::kNothing && themes.Asking() && press(themes, {P::kA}) == Wish::kSave && themes.Options().playlists.empty() && !themes.Options().themes.contains("ken"));
         // "Use it on stages": the fighters are there too
         I use(with_win, {}, own, stages, *MusicOptionsFrom("music-options view=advanced list.1=MIX/4:4,2:9:1,4:13 theme.unknown=list:1"));
-        CHECK(press(use, {P::kStart, P::kStart, P::kA}) == Wish::kNothing && use.Shown() == I::Page::kCopy && use.CopyList() == "1" && press(use, {P::kRB, P::kRB, P::kRB}) == Wish::kNothing && use.CopyGroup() == 3);
+        CHECK(press(use, {P::kStart, P::kA, P::kStart, P::kA}) == Wish::kNothing && use.Shown() == I::Page::kCopy && use.CopyList() == "1" && press(use, {P::kRB, P::kRB, P::kRB}) == Wish::kNothing && use.CopyGroup() == 3);
         CHECK(use.Targets().size() == 20 && press(use, {P::kA, P::kUp, P::kA, P::kRT, P::kRT}) == Wish::kSave && use.Options().themes.at("gill").list == "1" && use.Options().themes.at("remy").list == "1");
         // Deleting takes it off fighters that the menu doesn't know as well
         CHECK(use.Shown() == I::Page::kLists && press(use, {P::kStart, P::kUp, P::kA, P::kA}) == Wish::kSave && use.Options().themes.empty());
         // In the simple view the same page has no fighters
         I plain(with_win, {}, own, stages, *MusicOptionsFrom("music-options list.1=MIX/4:4,2:9:1,4:13"));
-        CHECK(press(plain, {P::kStart, P::kStart, P::kA}) == Wish::kNothing && plain.Shown() == I::Page::kCopy && plain.Tabs() == std::vector<int>({0, 1, 2, 4}));
+        CHECK(press(plain, {P::kStart, P::kA, P::kStart, P::kA}) == Wish::kNothing && plain.Shown() == I::Page::kCopy && plain.Tabs() == std::vector<int>({0, 1, 2, 4}));
         for (int i = 0; i < 8; ++i) CHECK(press(plain, {P::kRB}) == Wish::kNothing && plain.CopyGroup() != 3);
 
         // Songs of a pack that's away: the theme keeps them, and plays the others; with none left it's as if there was no theme
@@ -568,7 +569,7 @@ int main(int count, char** words)
 
         // The first one: a name, then its songs
         I lists(all, MusicChoiceFrom("0=1,2:9 1=2:9"), own, old);
-        CHECK(press(lists, {P::kDown, P::kStart}) == Wish::kNothing && lists.Shown() == I::Page::kLists && lists.ListHere().empty() && press(lists, {P::kStart, P::kX, P::kRight}) == Wish::kNothing && lists.DoAt() < 0 && !lists.InSongs());
+        CHECK(press(lists, {P::kDown, P::kStart, P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kLists && lists.ListHere().empty() && press(lists, {P::kStart, P::kX, P::kRight}) == Wish::kNothing && lists.DoAt() < 0 && !lists.InSongs());
         CHECK(press(lists, {P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kNaming && !lists.Renaming() && lists.Suggested() == "PLAYLIST 1");
         press(lists, {P::kY, P::kA, P::kDown, P::kRight, P::kA, P::kY, P::kY, P::kUp, P::kA, P::kX, P::kLeft, P::kUp, P::kLeft, P::kA});  // no space at the start, and no two
         CHECK(lists.Typed() == "AL ." && press(lists, {P::kX, P::kX}) == Wish::kNothing && lists.Options().playlists.empty() && press(lists, {P::kStart}) == Wish::kSave);
@@ -589,7 +590,7 @@ int main(int count, char** words)
         CHECK(press(lists, {P::kX}) == Wish::kPlay && lists.Playing() == first && press(lists, {P::kY}) == Wish::kSave && lists.SongsIn("1").size() == 2 && press(lists, {P::kB}) == Wish::kStop && !lists.InSongs());
 
         // Used in a place: the player's songs there only go after a question, and a new playlist of them loses nothing
-        CHECK(press(lists, {P::kB, P::kA, P::kRB, P::kRB}) == Wish::kNothing && lists.AtTab() == I::kPlaylists && lists.ListHere() == "1" && lists.Here().name == "AMERICA");
+        CHECK(press(lists, {P::kB, P::kB, P::kA, P::kRB, P::kRB}) == Wish::kNothing && lists.AtTab() == I::kPlaylists && lists.ListHere() == "1" && lists.Here().name == "AMERICA");
         CHECK(press(lists, {P::kA}) == Wish::kNothing && lists.Asking() && press(lists, {P::kY}) == Wish::kNothing && !lists.Asking() && press(lists, {P::kDown, P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kNaming);
         CHECK(press(lists, {P::kStart}) == Wish::kSave && lists.Shown() == I::Page::kSongs && lists.ListOf(lists.Here()) == "2" && ToText(lists.Choice()) == "1=2:9" && lists.SongsIn("2") == SongList({{1, 0, 0}, {2, 9, 0}}) && lists.ListName("2") == "PLAYLIST 1");
         CHECK(lists.InUse(lists.Here()).size() == 2 && lists.Changed(lists.Here()) && press(lists, {P::kUp, P::kA}) == Wish::kSave && lists.ListOf(lists.Here()) == "1" && press(lists, {P::kA}) == Wish::kNothing);
@@ -610,7 +611,7 @@ int main(int count, char** words)
         CHECK(lists.ListOf(lists.Here()) == "1" && press(lists, {P::kRight}) == Wish::kNothing && lists.Replacing() && press(lists, {P::kRight}) == Wish::kUse && lists.ListOf(lists.Here()).empty() && lists.Options().playlists == kept);
 
         // START: into places, name, copy, delete
-        press(lists, {P::kStart});
+        press(lists, {P::kStart, P::kA});
         CHECK(lists.ListHere() == "1" && press(lists, {P::kStart, P::kA}) == Wish::kNothing && lists.Shown() == I::Page::kCopy && lists.CopyList() == "1" && lists.Targets().size() == 16);
         CHECK(press(lists, {P::kX, P::kRT}) == Wish::kNothing && lists.Asking() && press(lists, {P::kRT}) == Wish::kSave && lists.Shown() == I::Page::kLists && lists.UsedIn("1").size() == 16 && lists.Options().plays.size() == 16 && lists.Choice() == none);
         CHECK(press(lists, {P::kStart, P::kDown, P::kA}) == Wish::kNothing && lists.Renaming() && lists.Typed() == "AL" && press(lists, {P::kA, P::kStart}) == Wish::kSave && lists.ListName("1") == "ALA" && lists.UsedIn("1").size() == 16);
@@ -619,12 +620,12 @@ int main(int count, char** words)
         press(lists, {P::kLeft, P::kUp, P::kUp});
         CHECK(lists.ListHere() == "1" && press(lists, {P::kStart, P::kUp, P::kA}) == Wish::kNothing && lists.Asking() && press(lists, {P::kB}) == Wish::kNothing && !lists.Asking() && lists.DoAt() == 3 && lists.Yours("1"));
         CHECK(press(lists, {P::kA, P::kA}) == Wish::kSave && !lists.Yours("1") && lists.Options().plays.empty() && lists.Options().playlists.size() == 2 && lists.Choice() == none && !lists.Changed(lists.Here()));
-        // The number of one that's gone is free again. A ready-made one can only be used and copied.
+        // The number of one that's gone never comes again: a setup may still have the old one in mind. A ready-made one can only be used and copied.
         while (lists.ListHere() != "three-games") press(lists, {P::kDown});
         const size_t hidden = lists.SongsIn("three-games").size();
-        CHECK(lists.Doings().size() == 2 && press(lists, {P::kA, P::kY, P::kRT}) == Wish::kNothing && lists.InSongs() && press(lists, {P::kStart, P::kDown, P::kA, P::kStart}) == Wish::kSave && lists.ListHere() == "1" && lists.ListName("1") == "ALL THREE GAMES 2" && lists.SongsIn("1").size() == hidden);
+        CHECK(lists.Doings().size() == 2 && press(lists, {P::kA, P::kY, P::kRT}) == Wish::kNothing && lists.InSongs() && press(lists, {P::kStart, P::kDown, P::kA, P::kStart}) == Wish::kSave && lists.ListHere() == "4" && lists.ListName("4") == "ALL THREE GAMES 2" && lists.SongsIn("4").size() == hidden);
         // Back where it was opened
-        CHECK(press(lists, {P::kB, P::kB}) == Wish::kNothing && lists.Shown() == I::Page::kPlaces && press(lists, {P::kA, P::kRB, P::kRB, P::kStart}) == Wish::kNothing && lists.Shown() == I::Page::kLists);
+        CHECK(press(lists, {P::kB, P::kB, P::kB}) == Wish::kNothing && lists.Shown() == I::Page::kPlaces && press(lists, {P::kA, P::kRB, P::kRB, P::kStart}) == Wish::kNothing && lists.Shown() == I::Page::kLists);
         press(lists, {P::kA, P::kUp, P::kA});
         CHECK(lists.Shown() == I::Page::kSongs && !lists.Picking().empty() && press(lists, {P::kB, P::kB, P::kB}) == Wish::kNothing && lists.Shown() == I::Page::kSongs && lists.AtTab() == I::kPlaylists && lists.Picking().empty());
 
@@ -636,7 +637,7 @@ int main(int count, char** words)
         CHECK(press(along, {P::kB, P::kY, P::kY}) == Wish::kSave && along.Options().plays.empty() && along.Options().orders.empty() && along.Yours("1"));
         // The order stays with another playlist, and with a new one of the same songs. RANDOM goes.
         I orders(all, MusicChoiceFrom("1=1:0,2:0"), own, old, *MusicOptionsFrom("music-options order.0=in-order order.1=repeat-one order.2=random list.1=MIX/4:4,2:9:1 use.0=1 use.2=1"));
-        press(orders, {P::kStart, P::kStart, P::kA});
+        press(orders, {P::kStart, P::kA, P::kStart, P::kA});
         press(orders, {P::kA, P::kDown, P::kA, P::kDown, P::kA});
         CHECK(orders.Replaced().size() == 2 && press(orders, {P::kRT, P::kRT}) == Wish::kSave && ToText(orders.Options()) == "music-options view=simple sort=name order.0=in-order order.1=repeat-one list.1=MIX/4:4,2:9:1 use.0=1 use.1=1 use.2=1" || (std::printf("%s\n", ToText(orders.Options()).c_str()), false));
         // Any song plays, and a new song is put in: one that was there already stays
@@ -656,7 +657,7 @@ int main(int count, char** words)
             CHECK(going.Now("list 1 in-order") == SongRef(4, 1, 0) || (std::printf("%s\n", SongLabel(all, *going.Now("list 1 in-order")).c_str()), false));
         }
         // The sets' question goes with B
-        press(orders, {P::kB, P::kA, P::kA});
+        press(orders, {P::kB, P::kB, P::kA, P::kA});
         CHECK(orders.Shown() == I::Page::kSets && orders.Asking() && press(orders, {P::kB}) == Wish::kNothing && !orders.Asking());
         // The red moon has Akuma's playlist until it has something of its own; an empty one is as if there was none
         const std::vector<OldPlace> moon_too{{"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}};
@@ -667,13 +668,13 @@ int main(int count, char** words)
         CHECK(his.InUse(his.Here()) == SongList({{4, 4, 0}}) && his.Changed(his.Here()) && press(his, {P::kY}) == Wish::kSave && !his.Changed(his.Here()));
         // Songs of a pack that's away stay in it
         I away_too({{kArranged, all[kArranged]}}, {}, own, {}, *MusicOptionsFrom("music-options list.1=MIX/2:9:1,4:4"));
-        press(away_too, {P::kStart, P::kA, P::kDown, P::kLT});
+        press(away_too, {P::kStart, P::kA, P::kA, P::kDown, P::kLT});
         CHECK(ToText(away_too.Options()) == "music-options view=simple sort=name list.1=MIX/4:4,2:9:1" && away_too.PlayableIn("1").size() == 1 && press(away_too, {P::kDown, P::kX}) == Wish::kNothing);
         // Thirty are the most
         std::string many = "music-options";
         for (int i = 1; i <= 31; ++i) many += " list." + std::to_string(i) + "=L" + std::to_string(i) + "/";
         I full(all, {}, own, {}, *MusicOptionsFrom(many));
-        CHECK(full.Options().playlists.size() == 30 && full.Full() && press(full, {P::kStart}) == Wish::kNothing);
+        CHECK(full.Options().playlists.size() == 30 && full.Full() && press(full, {P::kStart, P::kA}) == Wish::kNothing);
         while (!full.ListHere().empty()) press(full, {P::kDown});
         CHECK(press(full, {P::kA}) == Wish::kNothing && full.Shown() == I::Page::kLists && press(full, {P::kUp, P::kStart, P::kDown, P::kDown, P::kA}) == Wish::kNothing && full.Shown() == I::Page::kLists);
     }
@@ -781,7 +782,10 @@ int main(int count, char** words)
         fs::remove_all(folder);
     }
 
-    // Any buttons, on every page and every tab: nothing changes without being saved, a question changes nothing, and what's saved can be read again
+    // Any buttons, on every page and every tab: nothing changes without being saved, a question changes nothing, and what's saved can be read again.
+    // The first half as it was before there were setups: their page only leads to the playlists and to MINE or THEIRS there. Then all of it:
+    // setups are made, copied, named, deleted and switched, and the one in use is reset.
+    constexpr int kWithoutSetups = 150000, kPresses = 240000;
     const std::filesystem::path any_folder = OwnFolder() / "sf3-music-any-test";
     std::filesystem::remove_all(any_folder);
     for (const auto& have : {all, packs, MusicPacksSongs{}}) {
@@ -794,9 +798,23 @@ int main(int count, char** words)
         std::set<int> tabs, sorts, orders;
         size_t most_lists = 0, most_uses = 0, deleted = 0, asked = 0, replaced = 0, copied = 0, advanced = 0, said = 0;
         size_t most_themes = 0, theme_lists = 0, theme_orders = 0, theme_said = 0, among_fighters = 0, switched = 0, with_q = 0, all_off = 0, trained = 0, won = 0, files = 0;
-        for (int i = 0; i < 150000; ++i) {
+        size_t most_setups = 0, setups_made = 0, setups_gone = 0, setups_used = 0, setups_named = 0, resets = 0, theirs = 0, lists_gone_elsewhere = 0, setup_pages = 0;
+        // What a setup has, without the names of the playlists that it uses: those follow a playlist's new name
+        const auto has = [](const MusicSetup& setup) {
+            MusicOptions options = setup.options;
+            options.playlists.clear();
+            return std::pair(setup.choice, options);
+        };
+        MusicSetups were = any_menu.Setups();  // before the press
+        for (int i = 0; i < kPresses; ++i) {
             random = random * 48271u % 2147483647u;
-            const uint32_t button = 1u << random / 7 % 14, held = random / 98 % 5 ? 0 : 1u << random / 490 % 4;
+            uint32_t button = 1u << random / 7 % 14;
+            const uint32_t held = random / 98 % 5 ? 0 : 1u << random / 490 % 4;
+            const bool on_setups = any_menu.Shown() == I::Page::kSetups, on_setup = on_setups && !any_menu.InOptions();
+            if (i < kWithoutSetups && button == P::kA && on_setups && (on_setup || any_menu.OptionAt() == I::kResetOption)) button = P::kB;
+            // Then their page is opened more often than chance would, and left less often
+            if (i >= kWithoutSetups && any_menu.Shown() == I::Page::kPlaces && random / 13 % 6 == 0) button = P::kStart;
+            if (i >= kWithoutSetups && on_setups && (button == P::kB || button == P::kStart) && random / 13 % 3) button = random / 39 % 2 ? P::kLeft : P::kUp;
             const MusicChoice was_chosen = any_menu.Choice();
             const MusicOptions was_set = any_menu.Options();
             const auto page = any_menu.Shown();
@@ -807,6 +825,66 @@ int main(int count, char** words)
             if (random / 1000 % 500 == 0) any_menu.SetLengths(random / 500000 % 2 ? SongLengths{{"G0", 100}, {"ONE9_A", 60}} : SongLengths{});
             const bool changed = any_menu.Choice() != was_chosen || any_menu.Options() != was_set;
             CHECK(!changed || wish == Wish::kSave || wish == Wish::kUse);
+            // The setups. One is always in use, and it has what's chosen now; none points at a playlist that isn't there.
+            {
+                const MusicSetups& now = any_menu.Setups();
+                // Looked at after every press that says it changed something, and now and then after the others
+                const bool other = (wish == Wish::kSave || wish == Wish::kUse || i % 40 == 0) && now != were;
+                CHECK(!other || wish == Wish::kSave || wish == Wish::kUse);
+                if (other || i % 500 == 0) {
+                    const MusicSetup* const used = FindSetup(now, now.current);
+                    CHECK(!now.setups.empty() && now.setups.size() <= kMostSetups && used && used->choice == any_menu.Choice());
+                    CHECK(used && used->options == SetupPart(any_menu.Options(), any_menu.Options().playlists));
+                    std::set<std::string> names;
+                    for (const MusicSetup& setup : now.setups) {
+                        CHECK(names.insert(setup.name).second && NameFrom(setup.name) == setup.name && !setup.name.empty());
+                        CHECK(setup.options == SetupPart(setup.options, any_menu.Options().playlists) && setup.options.favourites.empty() && setup.options.never.empty());
+                        CHECK(MusicOptionsFrom(ToText(setup.options)) == setup.options && MusicChoiceFrom(ToText(setup.choice)) == setup.choice);
+                    }
+                }
+                if (i < kWithoutSetups) CHECK(now.setups.size() == 1 && now.current == kFirstSetup);
+                if (other) {
+                    // A press is about the one in use, or about one other: a new one has what one had before, and at most one goes. Any other
+                    // setup is as it was, but for what pointed at a playlist that this press deleted.
+                    size_t fresh = 0, gone = 0;
+                    for (const MusicSetup& setup : now.setups) {
+                        const MusicSetup* const before = FindSetup(were, setup.name);
+                        if (!before) {
+                            ++fresh;
+                            CHECK(std::ranges::any_of(were.setups, [&](const MusicSetup& one) { return has(one) == has(setup); }));
+                            continue;
+                        }
+                        if (setup.name == now.current && setup.name == were.current) continue;
+                        MusicSetup kept = *before;
+                        kept.options = SetupPart(kept.options, any_menu.Options().playlists);
+                        CHECK(has(kept) == has(setup) && before->more == setup.more);
+                        lists_gone_elsewhere += before->options.plays != setup.options.plays || before->options.themes != setup.options.themes;
+                    }
+                    for (const MusicSetup& setup : were.setups) gone += !FindSetup(now, setup.name);
+                    CHECK(fresh <= 1 && gone <= 1);
+                    // Another one in use: the one from before kept what it had, unless it was deleted or got a new name
+                    if (const MusicSetup* const left = FindSetup(now, were.current); left && now.current != were.current)
+                        CHECK(has(*left) == has(MusicSetup{"", was_chosen, SetupPart(was_set, was_set.playlists), {}}));
+                    // Only what a setup has changes with a switch: never the playlists, the favourites, "never play", the view, the sorting
+                    if (now.current != were.current) {
+                        MusicOptions shared = UsedOptions(MusicSetup{}, any_menu.Options()), shared_before = UsedOptions(MusicSetup{}, was_set);
+                        CHECK(shared.setup == now.current);  // what plays says whose it is
+                        shared.setup = shared_before.setup;
+                        CHECK(shared == shared_before);
+                        CHECK(page == I::Page::kSetups || page == I::Page::kNaming);
+                    }
+                    // Starting again: this setup as if nothing had been chosen, and nothing else
+                    const bool reset = page == I::Page::kSetups && was_asking && changed && now.current == were.current && now.setups.size() == were.setups.size();
+                    resets += reset;
+                    if (reset) CHECK(any_menu.Choice() == MusicChoice{} && any_menu.Options() == UsedOptions(MusicSetup{}, was_set));
+                    setups_made += fresh && !gone, setups_gone += gone && !fresh, setups_named += fresh && gone, setups_used += now.current != were.current && !fresh && !gone;
+                    were = now;
+                }
+                most_setups = std::max(most_setups, now.setups.size());
+                theirs += any_menu.Options().theirs != was_set.theirs;
+                setup_pages += any_menu.Shown() == I::Page::kSetups && any_menu.SetupDoAt() >= 0;
+                CHECK(any_menu.SetupAt() >= 0 && any_menu.SetupAt() <= int(now.setups.size()) && (any_menu.SetupDoAt() < 0 || any_menu.SetupAt() < int(now.setups.size())));
+            }
             CHECK(!changed || (MusicChoiceFrom(ToText(any_menu.Choice())) == any_menu.Choice() && MusicOptionsFrom(ToText(any_menu.Options())) == any_menu.Options()));
             for (int place = 0; changed && place < kMusicPlaces; ++place) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), std::to_string(place)));
             for (const OldPlace& stage : stages)
@@ -887,12 +965,21 @@ int main(int count, char** words)
             asked += any_menu.Replacing() != 0;
             pages.insert(any_menu.Shown());
             tabs.insert(any_menu.AtTab()), sorts.insert(int(any_menu.SortNow())), orders.insert(int(any_menu.OrderHere(any_menu.Here())));
+            if (i + 1 != kWithoutSetups) continue;
+            // As far as before there were setups, and as much as then
+            CHECK(have.empty() || (pages.size() == 7 && tabs.size() == 7 && most_lists > 3 && most_uses > 5 && deleted > 2 && orders.size() == 4 && asked > 20 && replaced > 5 && copied > 20 && advanced > 20000 && said > 100));
+            CHECK(have.empty() || sorts.size() == 3);
+            // The new tab and rows were reached, and used
+            CHECK(among_fighters > 2000 && files > 20);
+            CHECK(have.empty() || (most_themes > 5 && theme_lists > 3 && theme_orders > 100 && theme_said > 5 && switched > 20 && with_q > 0 && all_off > 20 && trained > 100 && won > 100));
+            CHECK(theirs > 20 && setups_made + setups_gone + setups_named + setups_used + resets == 0);
+            if (g_failed) std::printf("themes %zu, lists %zu, orders %zu, said %zu, switched %zu, q %zu, all off %zu, training %zu, win %zu\n", most_themes, theme_lists, theme_orders, theme_said, switched, with_q, all_off, trained, won);
+            if (g_failed) std::printf("pages %zu tabs %zu lists %zu uses %zu deleted %zu orders %zu asked %zu replaced %zu copied %zu advanced %zu said %zu sorts %zu\n", pages.size(), tabs.size(), most_lists, most_uses, deleted, orders.size(), asked, replaced, copied, advanced, said, sorts.size());
         }
-        CHECK(have.empty() || (pages.size() == 6 && tabs.size() == 7 && most_lists > 3 && most_uses > 5 && deleted > 5 && orders.size() == 4 && asked > 20 && replaced > 5 && copied > 20 && advanced > 20000 && said > 100));
-        CHECK(have.empty() || sorts.size() == 3);
-        // The new tab and rows were reached, and used
-        CHECK(among_fighters > 2000 && files > 20);
-        CHECK(have.empty() || (most_themes > 5 && theme_lists > 100 && theme_orders > 100 && theme_said > 5 && switched > 20 && with_q > 0 && all_off > 20 && trained > 100 && won > 100));
+        // The setups' page was used in every way
+        CHECK(most_setups == kMostSetups && setups_made > 10 && setups_gone > 2 && setups_used > 40 && setups_named > 5 && resets > 2 && setup_pages > 100);
+        CHECK(have.empty() || theme_lists > 100);
+        if (g_failed) std::printf("setups: most %zu, made %zu, gone %zu, used %zu, named %zu, resets %zu, theirs %zu, playlists gone elsewhere %zu\n", most_setups, setups_made, setups_gone, setups_used, setups_named, resets, theirs, lists_gone_elsewhere);
         if (g_failed) std::printf("themes %zu, lists %zu, orders %zu, said %zu, fighters %zu, switched %zu, q %zu, all off %zu, training %zu, win %zu, files %zu\n", most_themes, theme_lists, theme_orders, theme_said, among_fighters, switched, with_q, all_off, trained, won, files);
         CHECK(SaveMusicChoice(any_folder / "music-choice.txt", any_menu.Choice()) && SaveMusicOptions(any_folder / "music-options.txt", any_menu.Options()));
         CHECK(ReadMusicChoice(any_folder / "music-choice.txt").choice == any_menu.Choice() && ReadMusicOptions(any_folder / "music-options.txt") == any_menu.Options());

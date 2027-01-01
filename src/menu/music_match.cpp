@@ -24,7 +24,10 @@ Plan MatchPlan(const MusicPacksSongs& packs, const SongList& library, const Musi
 {
     if (match.training)
         if (Plan plan = PlanOf(packs, library, choice, options, kTrainingMusic); !plan.songs.empty()) return plan;
-    return PlanOf(packs, library, choice, options, match.key, match.like, match.fighters);
+    // Both have a theme that can be heard: mine, or with the player's option the other one's. Two on one PC: player 1's, or player 2's.
+    std::vector<std::string> fighters = match.fighters;
+    if (options.theirs) std::ranges::reverse(fighters);
+    return PlanOf(packs, library, choice, options, match.key, match.like, fighters);
 }
 
 Plan WinPlan(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options)

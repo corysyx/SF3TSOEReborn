@@ -569,3 +569,8 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
 - 2027-01-01 (Track A): **stage 4 of the music menu: character themes, training, win screen.** The Advanced view has a CHARACTERS tab (a song, songs or a playlist for each fighter) and CHARACTER THEMES HERE for each
   stage; TRAINING and WIN SCREEN are places in the MENUS tab. One's own fighter's theme comes before the other's; songs chosen for training before both; Q in arcade mode keeps his song unless it's turned on.
   Nothing plays differently until something is chosen, and only this PC hears it. How: [add-ons.md](../add-ons.md). `kOnlineVersion` isn't touched. **Not yet in the real game.**
+- 2027-01-01 (Track A): **stage 5, the last, of the music menu: setups.** START opens SETUPS AND OPTIONS: the whole music kept under names and switched (playlists, favourites and "never play" are shared by all),
+  whose theme plays when both fighters have one (MINE/THEIRS), RESET ALL MUSIC, and the playlists. What there is becomes MY MUSIC. Kept in `music-setups.txt` beside the other two files, which stay what plays
+  now; built so that a file that's cut off or a crash between two writes loses no setup (a helper who hadn't made it tried for an hour: `setups_break_test`). How: [add-ons.md](../add-ons.md).
+  `kOnlineVersion` isn't touched. **Not yet in the real game.**
+  Known and left: power lost in the middle of a switch, then an older version started and a song changed there: the setup that was being switched to keeps the other's music.

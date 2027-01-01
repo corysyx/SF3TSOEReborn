@@ -144,6 +144,54 @@ int main()
             const Plan plan = MatchPlan(packs, library, *c.choice, *options, match);
             CHECK((plan.songs.empty() ? std::string() : plan.turns) == c.turns || (std::printf("plan: %s: %s, %zu songs\n", c.name, plan.turns.c_str(), plan.songs.size()), false));
         }
+        // PLAY: MINE or THEIRS when both fighters have a theme. Ryu's is "theme ryu", Ken's a playlist; Necro has none, and Q's can't be heard.
+        {
+            const std::string mine = themes, theirs = mine + " both=theirs";
+            CHECK(!MusicOptionsFrom(mine)->theirs && MusicOptionsFrom(theirs)->theirs && MusicOptionsFrom(ToText(*MusicOptionsFrom(theirs)))->theirs);
+            CHECK(ToText(*MusicOptionsFrom(mine)).find("both") == std::string::npos && !MusicOptionsFrom(mine + " both=mine both=nonsense")->theirs);
+            constexpr const char *kRyus = "theme ryu", *kKens = "list 1 shuffle";
+            struct Both {
+                const char* name;
+                MatchFacts facts;
+                int place;
+                const char *mine, *theirs;  // what plays with each
+            };
+            const Both both[] = {
+                {"online, I'm Ryu as player 1", Facts(kOnlineMode, kRyu, kKen, 0), 0, kRyus, kKens},
+                {"online, I'm Ken as player 2", Facts(kOnlineMode, kRyu, kKen, 1), 0, kKens, kRyus},
+                {"online, I'm Ryu as player 2", Facts(kOnlineMode, kKen, kRyu, 1), 0, kRyus, kKens},
+                {"online, watching: player 1's, or player 2's", Facts(kOnlineMode, kKen, kRyu), 0, kKens, kRyus},
+                {"arcade, the human is player 1", Facts(kArcadeMode, kKen, kRyu, {}, 0, 1, false), 0, kKens, kRyus},
+                {"arcade, the human is player 2", Facts(kArcadeMode, kKen, kRyu, {}, 1, 0, false), 0, kRyus, kKens},
+                {"arcade, somebody joined: as two on one PC", Facts(kArcadeMode, kKen, kRyu, {}, 1, 0, true), 0, kKens, kRyus},
+                {"two on one PC: player 1's, or player 2's", Facts(kVersusMode, kKen, kRyu), 0, kKens, kRyus},
+                {"two on one PC, the other way round", Facts(kVersusMode, kRyu, kKen), 0, kRyus, kKens},
+                {"replay: player 1's, or player 2's", Facts(kReplayMode, kRyu, kKen), 0, kRyus, kKens},
+                {"training: player 1's, or player 2's", Facts(kTrainingMode, kRyu, kKen), 0, kRyus, kKens},
+                // Only one of them has a theme: that one's, whatever the option says
+                {"only mine has one", Facts(kOnlineMode, kRyu, kNecro, 0), 0, kRyus, kRyus},
+                {"only theirs has one", Facts(kOnlineMode, kNecro, kRyu, 0), 0, kRyus, kRyus},
+                {"theirs can't be heard: mine", Facts(kVersusMode, kQ, kRyu), 0, kRyus, kRyus},
+                {"mine can't be heard: theirs", Facts(kVersusMode, kKen, kQ), 0, kKens, kKens},
+                {"both play the same fighter", Facts(kOnlineMode, kRyu, kRyu, 1), 0, kRyus, kRyus},
+                // No theme counts: the place's, with either
+                {"neither has one", Facts(kOnlineMode, kNecro, 8, 0), 8, "8", "8"},
+                {"themes off on the stage", Facts(kVersusMode, kRyu, kKen), 3, "", ""},
+                {"arcade against Q", Facts(kArcadeMode, kRyu, kQ, {}, 0, 1, false), 13, "", ""},
+            };
+            const MusicChoice training_too = chosen, no_training = lists;
+            for (const Both& c : both)
+                for (const bool other : {false, true}) {
+                    const auto options = MusicOptionsFrom(other ? theirs : mine);
+                    const Plan plan = MatchPlan(packs, library, no_training, *options, MusicOf(c.facts, c.place, std::to_string(c.place)));
+                    const char* const wanted = other ? c.theirs : c.mine;
+                    CHECK((plan.songs.empty() ? std::string() : plan.turns) == wanted || (std::printf("both: %s, %s: %s\n", c.name, other ? "theirs" : "mine", plan.turns.c_str()), false));
+                }
+            // What the match was told at its start stays as it is: the option is looked at when a song is picked, so it counts from the next one
+            CHECK(MusicOf(Facts(kOnlineMode, kRyu, kKen, 1), 0, "0").fighters == std::vector<std::string>({"ken", "ryu"}));
+            // Training's own songs come before either
+            CHECK(MatchPlan(packs, library, training_too, *MusicOptionsFrom(theirs), MusicOf(Facts(kTrainingMode, kRyu, kKen), 0, "0")).turns == "training");
+        }
         // RANDOM for training is any song
         MusicOptions any = *MusicOptionsFrom("music-options order.training=random");
         CHECK(MatchPlan(packs, library, none, any, MusicOf(Facts(kTrainingMode, kRyu, kKen), 0, "0")).songs == library);

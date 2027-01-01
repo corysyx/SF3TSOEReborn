@@ -27,6 +27,7 @@
 #include "menu/music_draw.h"
 #include "menu/music_match.h"
 #include "menu/music_rewind_hook.h"
+#include "menu/music_setups.h"
 #include "menu/old_music.h"
 #include "menu/old_stages_here.h"
 #include "menu/old_stages_list.h"
@@ -44,7 +45,7 @@ constexpr int PlaceOfOld(std::string_view id) { return id == kRedMoon ? 7 : 14; 
 
 struct State {
     std::mutex mutex;
-    std::filesystem::path file, options_file;
+    MusicFiles files;                       // what plays now in two of them, and the setups
     std::vector<Song> game;
     MusicPacksSongs packs;
     SongList library;                       // what RANDOM picks from
@@ -53,6 +54,9 @@ struct State {
     bool measuring = false;
     MusicChoice choice;
     MusicOptions options;
+    MusicSetups setups;                     // the one in use has what `choice` and `options` say
+    bool setups_fixed = false;              // a newer version's: never written
+    bool setups_stale = false;              // their file couldn't be written, and is due
     std::string old_stage;                  // the id of the old stage that the match is on; empty: it isn't on one
     std::string old_song;                   // and its fighter's song (old_stages_here.h)
     std::optional<MatchMusic> match;        // the match that's on, or was last: its place has the fighters' themes, or training's songs
@@ -95,14 +99,25 @@ void SyncTurns(State& state)
     state.changed |= state.turns.Sync(WinPlanHere(state));
 }
 
-void Use(State& state, const MusicChoice& choice, const MusicOptions& options)
+// False: the setups couldn't be written, and nothing was changed: not in the files, and not here.
+bool Use(State& state, const MusicChoice& choice, const MusicOptions& options, MusicSetups setups)
 {
+    KeepNow(setups, choice, options);
+    const MusicNow before{state.choice, state.options, state.setups}, after{choice, options, std::move(setups)};
+    const StoredMusic stored = StoreMusic(state.files, before, after, state.setups_fixed, state.setups_stale);
+    if (stored.refused) {
+        REXLOG_WARN("[music] the setups couldn't be saved: nothing was changed");
+        return false;
+    }
+    if (after.setups.current != state.setups.current) REXLOG_INFO("[music] the setup in use: {}", after.setups.current);
+    if (!stored.setups) REXLOG_WARN("[music] the setups couldn't be saved; what plays now is");
+    state.setups_stale = !stored.setups;
+    state.setups = after.setups;
     if (choice != state.choice) {
         state.choice = choice;
         state.changed = true;
-        const bool saved = SaveMusicChoice(state.file, choice);
         const std::string text = ToText(choice);
-        REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, saved ? "" : " (couldn't be saved)");
+        REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, stored.choice ? "" : " (couldn't be saved)");
     }
     if (options != state.options) {
         // All of them but how the menu looks and the favourites (those count through their playlist, which SyncTurns sees): themes too, and
@@ -111,9 +126,10 @@ void Use(State& state, const MusicChoice& choice, const MusicOptions& options)
         heard.advanced = state.options.advanced, heard.sort = state.options.sort, heard.favourites = state.options.favourites;
         state.changed |= heard != state.options;
         state.options = options;
-        if (!SaveMusicOptions(state.options_file, options)) REXLOG_WARN("[music] favourites, orders and playlists couldn't be saved");
+        if (!stored.options) REXLOG_WARN("[music] favourites, orders and playlists couldn't be saved");
     }
     SyncTurns(state);
+    return true;
 }
 
 void UseForAll(State& state, int pack)
@@ -121,7 +137,7 @@ void UseForAll(State& state, int pack)
     MusicChoice choice = state.choice;
     MusicOptions options = state.options;
     UseSet(state.packs, pack, choice, options);
-    Use(state, choice, options);
+    Use(state, choice, options, state.setups);
 }
 
 bool AllHave(const State& state, int pack)
@@ -207,8 +223,7 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
 {
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    state.file = std::filesystem::absolute(data) / "music-choice.txt";
-    state.options_file = std::filesystem::absolute(data) / "music-options.txt";
+    state.files = MusicFilesIn(std::filesystem::absolute(data));
     std::vector<std::filesystem::path> folders;
     try {
         state.game = GameSongs(game_files);
@@ -251,19 +266,23 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
     state.library = Library(state.packs);
     state.folders = folders;
     state.folders.push_back(std::filesystem::absolute(game_files));
-    if (auto options = ReadMusicOptions(state.options_file)) state.options = std::move(*options);
-    auto read = ReadMusicChoice(state.file);
-    if (read.from != SavedMusic::kNone) {
-        state.choice = std::move(read.choice);
-        if (read.from == SavedMusic::kBackup) REXLOG_WARN("[music] the player's choice couldn't be read; the one from before counts");
-        if (read.from == SavedMusic::kBroken) REXLOG_WARN("[music] the player's choice couldn't be read, and there's none from before");
-    } else if (const std::string before = REXCVAR_GET(music_pack); before == "1" || before == "2") {
-        UseForAll(state, before == "1" ? 1 : 2);
-    }
+    // What plays is what the two files of before say; the setups are around that, and never in its way.
+    ReadMusicNow read = ReadMusic(state.files);
+    state.choice = std::move(read.now.choice);
+    state.options = std::move(read.now.options);
+    state.setups = std::move(read.now.setups);
+    state.setups_fixed = read.fixed;
+    state.setups_stale = read.stale;
+    if (!read.said.empty()) REXLOG_WARN("[music] {}", read.said);
+    if (read.choice_from == SavedMusic::kBackup) REXLOG_WARN("[music] the player's choice couldn't be read; the one from before counts");
+    if (read.choice_from == SavedMusic::kBroken) REXLOG_WARN("[music] the player's choice couldn't be read, and there's none from before");
+    if (read.choice_from == SavedMusic::kNone)
+        if (const std::string before = REXCVAR_GET(music_pack); before == "1" || before == "2") UseForAll(state, before == "1" ? 1 : 2);
     state.changed = true;
     SyncTurns(state);
     const std::string text = ToText(state.choice);
-    REXLOG_INFO("[music] {} sets of songs can play; stage=pack: {}", state.packs.size(), text.empty() ? "the game's own songs" : text);
+    REXLOG_INFO("[music] {} sets of songs can play; setup {} of {}; stage=pack: {}", state.packs.size(), state.setups.current,
+                state.setups.setups.size(), text.empty() ? "the game's own songs" : text);
     return folders;
 }
 
@@ -304,6 +323,7 @@ bool OnMusicMessage(std::string_view name)
     if (state.menu) return true;
     state.menu.emplace(state.packs, state.choice, std::array<uint8_t, kMusicPlaces>{}, OldPlaces(state), state.options, &state.turns);
     state.menu->SetLengths(state.lengths);
+    state.menu->SetSetups(state.setups, state.setups_fixed);
     state.ask_own = true;
     Measure(state);
     return true;
@@ -324,15 +344,21 @@ bool TakeMusicPad(const lobby::Pad& pad)
         if (!menu.Playing()) return;
         if (const auto songs = SongsOf(state.packs, *menu.Playing()); !songs.empty()) state.preview = songs[0];
     };
+    // What the files can't take didn't happen: the menu shows what was, and says so.
+    const auto use = [&] {
+        const bool saved = Use(state, menu.Choice(), menu.Options(), menu.Setups());
+        if (!saved) menu.TakeBack(state.choice, state.options, state.setups);
+        return saved;
+    };
     switch (menu.Press(pressed, held)) {
     case MusicMenu::Wish::kNothing: break;
     case MusicMenu::Wish::kSave:
-        Use(state, menu.Choice(), menu.Options());
+        use();
         if (!menu.Playing()) state.quiet = true;
         break;
     case MusicMenu::Wish::kUse:
-        Use(state, menu.Choice(), menu.Options());
-        play();
+        if (use()) play();
+        else state.quiet = true;
         break;
     case MusicMenu::Wish::kPlay: play(); break;
     case MusicMenu::Wish::kStop: state.quiet = true; break;

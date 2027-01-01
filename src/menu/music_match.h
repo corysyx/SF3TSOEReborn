@@ -35,12 +35,13 @@ struct MatchMusic {
     std::string key;  // that place as the choice knows it: its number, or the id of the old stage that the match is on
     int like = -1;    // as in PlanOf
     bool training = false;              // training and parry training: the songs chosen for training come first
-    std::vector<std::string> fighters;  // whose themes count, the first one first (ThemesOf)
+    std::vector<std::string> fighters;  // whose themes count, mine first (ThemesOf); with MusicOptions::theirs MatchPlan turns them round
     bool operator==(const MatchMusic&) const = default;
 };
 MatchMusic MusicOf(const MatchFacts& facts, int place, std::string_view key, int like = -1);
 
-// In this order: training's songs in training, the first fighter's theme that can be heard where the place lets themes in, the place's songs or
+// In this order: training's songs in training, the first fighter's theme that can be heard where the place lets themes in (mine, or with the
+// player's option PLAY: THEIRS the other one's; two on one PC: player 1's, or player 2's), the place's songs or
 // playlist. No songs: its normal song.
 Plan MatchPlan(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options,
                const MatchMusic& match);

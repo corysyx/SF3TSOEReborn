@@ -48,7 +48,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 - **The song picker** has favourites (LT) and "never play" (RT), which counts only in SHUFFLE and RANDOM, never for a song that's alone, and not when no
   song would be left. BACK sorts by name, place or length. The lengths come from the first 60 bytes of each file (`XmaSeconds`: samples that are played by
   samples a second), read once by a thread of its own when the menu is first opened. A song with a file missing has no length. Plain songs (below) have theirs at the same place.
-- **Playlists** (`music_lists.cpp`): songs with a name of up to 20 letters, for any number of places; up to 30 of them. START on the places opens them: make one,
+- **Playlists** (`music_lists.cpp`): songs with a name of up to 20 letters, for any number of places; up to 30 of them. START on the places and then A opens them (START opens SETUPS AND OPTIONS, with the cursor on its row MAKE AND CHANGE PLAYLISTS): make one,
   add, take out and move songs, then START again to use it in places, name, copy or delete it. While songs are picked for a place there's a tab with them, where a
   new one can begin with what the place has. A place has songs of its own or a playlist, never both, and a change to a playlist counts wherever it's used. Five
   are ready-made (favourites, 3rd Strike Arcade, all three games, bosses, hidden music): they're put together from the songs that are there, and can't be changed.
@@ -72,7 +72,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   (`sub_8231E928` is the same in all modes; fighters `0x83430FBC`, mode `0x83435412`, the page after a match asks for song 54 in `sub_82387F30`).
 - **What a match plays by** (`src/menu/music_match.*`, pure, and the hooks in `music_screen.cpp`). Decided once a match, at round 0 in the hook of
   `sub_8231E928`, and kept until the next match: in training (mode 3) and parry training (4) the songs chosen for `training`, if any; else the first
-  theme that can be heard, mine before the other's, unless the place keeps its own music; else the place's songs or playlist; else its normal song.
+  theme that can be heard, mine before the other's (the other's first with PLAY: THEIRS), unless the place keeps its own music; else the place's songs or playlist; else its normal song.
   The songs go where the place's are in the game's list, as before, so the game asks as it always did. Mine (`MineOf`): online my own side
   (`colours::OwnPlayer`; nothing when watching), in arcade the human (`0x83430FAF`, with the computer at `0x834350C0`; not when somebody joined,
   `0x83430FD5`), else nobody, and then player 1's theme comes first: two on one PC, replays, training. The fighters are the two bytes at `0x83430FBC`,
@@ -93,6 +93,57 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   song when the scene says it's over, if it's still the page's song and nothing else was asked for: straight at the sound player
   (`sub_82487678`), from `OnMusicFrame`, which isn't in the frames that online play takes back. Nothing that online play saves is written, and
   nothing is sent. Not yet heard in the real game.
+- **Setups, for the player.** START on the music menu opens SETUPS AND OPTIONS, in both views. On the left are the music setups: a setup is what plays
+  where (each place's songs, orders and playlists, the fighters' themes, where themes count, training, the win screen, and MINE or THEIRS). One is always
+  IN USE, and every change in the music menu belongs to that one at once; who never makes another has one, MY MUSIC, and nothing is different from before.
+  The playlists themselves, the favourites, "never play", the sorting and Simple/Advanced belong to no setup: all share them. A on another setup: USE THIS
+  SETUP (the one in use stays as it is; the other one's music counts from the next song that starts, the menus' song at once). "+ SAVE AS A NEW SETUP"
+  asks for a name, typed as a playlist's, and keeps the music of now under it; that one is then in use. Y on a setup: CHANGE THE NAME, MAKE A COPY, DELETE.
+  Delete asks; the last one can't be deleted; for the one in use the question says which one is used then. 20 setups are the most. On the right:
+  MAKE AND CHANGE PLAYLISTS (what START used to open, so START and A is what START was); PLAY: MINE or THEIRS, for when both fighters have a theme (MINE: my
+  fighter's, THEIRS: the opponent's; with two players on one PC MINE is player 1's and THEIRS player 2's; when only one of the two has a theme, that one plays
+  either way); RESET ALL MUSIC, which asks first and puts only the setup in use back to the game's own music: playlists, favourites and the other setups
+  stay. A playlist that other setups use: the question before deleting it names them, and there the places and themes that had it go back to normal; a
+  playlist's new name goes along by itself. Setups can't be sent to a friend yet. When something can't be saved (disk full) the press is taken back and the page says so.
+- **Setups, how they're kept** (`src/menu/music_setups.*`, the structs in `music_choice.h`; tests `tests/host/music_setups_test.cpp`, and the random presses in
+  `music_choice_test.cpp`). `data/music-choice.txt` and `data/music-options.txt` stay the truth of what plays now, so an older version goes on reading and
+  writing them; the new words there are `both=theirs` and, last, `setup=NAME/` (which setup this music is; older versions pass over both and drop them when
+  they save). `data/music-setups.txt` has all setups: `music-setups 1`, `current NAME`, then for each `setup NAME`, `choice` + the text of a choice, `options`
+  + the text of a setup's part of the options (`SetupPart`: orders, `use.`, themes, `theme-off/on`, `both`, and the playlists that it uses as they were then,
+  name and songs), lines with a first word that we don't know (kept and written back as they are), `end`; and as the very last line `setups N`, how many
+  there are. A setup without its `end` was cut off and is left out, never taken by halves; a file without the last line, or with another number in it, isn't
+  whole either, also when it ends neatly between two setups: then the backup counts if that one is whole, else what can be read, with one log line, and a
+  file that isn't whole never takes the backup's place. The file is written whole or not at all, read back before it takes the old one's place, with the one
+  from before as `.bak`. The setup in use is in it as it was when the file was last written; on reading, what the two files say always counts for it
+  (`ReadMusic`, `KeepNow`). Who has only MY MUSIC and never changes songs and options in one press never gets the file.
+  - **Never another playlist under an old number.** A new playlist gets the number above every number that a playlist has or that a place, a theme or any
+    setup names (`NewListId`), so none comes again here. An older version still gives the first free one, and so a number can come again; therefore a setup
+    notes the playlists that it uses, and its use only counts while the playlist with that number still has the noted name or the noted songs (a new name or
+    new songs alone are the same list; both at once is another one). Else that place or theme is back to normal there.
+  - **A change that is begun** (`SetupChange`, `WritesFor`, `StoreMusic`). When another setup comes into use, or when one press changes both the songs and the
+    options (RESET ALL MUSIC, a playlist put in a place), the setups' file is written first with `next NAME`, `was-choice`, `was-options` and `new-options`
+    (what played before, and the options of after; the setup NAME has the songs of after), then the choice, then the options, then the setups' file without
+    those lines. A crash after any of them leaves either all as before or, after the next start, all as after: `ReadMusic` finishes the change when each of
+    the two files still is as before or as after. If not, the change had been made, the last write had failed and the player went on: what plays stays, and
+    is the setup NAME's. If the first write can't be made and another setup would come into use, or only the setups change, nothing is changed and the menu takes the
+    press back (`TakeBack`); a change to the setup that stays in use goes on without it, as before this stage. A setups' file that couldn't follow is
+    written with the next change.
+  - **What plays is never given to a setup that it isn't known to belong to.** When the setups come from the backup, or from a file that isn't whole, and
+    `setup=NAME/` in the options names another one than they say is in use, what plays is NAME's: that setup if it's there, else a new one of that name;
+    the others stay as they are. A whole setups' file knows better than the word (the options may be from their own backup).
+  - Not as it should be, one log line each, and what plays always stays: cut off (see above); nothing of ours in it (one setup with what plays; the file
+    is kept as `music-setups.txt.unread`); a number after `music-setups` higher than ours, or more than 4 MB (never written, the page shows only the one
+    in use); the options can't be read while setups use playlists (the same: the playlists aren't known, which isn't none); the choice or the options
+    gone or unreadable (the setup in use plays as it was last kept).
+  - Known limits: one press that changes one file is one write, and needs nothing. A file of what plays that is cut off can still read as less than it was
+    (as before this stage; the setups beside it stay). An older version that deletes a playlist and makes a new one with the same name, or the same songs, is
+    taken for the same list.
+  - Tests: `music_setups_test` (the text, the files, every press with the files under it and a crash after each write), `setups_break_test` (a player's
+    files from before, an older version started in between, power cuts, damaged files, a full disk).
+  - `WithPlaylists`, `TakeInSetup`, `SharedText`, `ReadShared`: a friend's file with one setup and its playlists fitted among the player's own. Tested, and
+    used by nothing yet.
+  - MINE/THEIRS in a match: `MatchMusic::fighters` stays mine first, and `MatchPlan` turns the two round when `MusicOptions::theirs` is set, each time a song
+    is picked; so it counts from the next song, like any change. Only this PC; nothing of it is sent, and the fight doesn't know.
 - Orders, favourites, "never play", the view and the sorting are in `data/music-options.txt`, not in `music-choice.txt`: older versions would take such
   words for stages, and lose them with the next change. So an older version still reads and writes the choice as before, and knows no orders: it shuffles.
 - A place's next song is picked one match ahead (`Turns`), so that the menu can say it, with random numbers of our own. `sub_8231E928` (stage, round) asks
