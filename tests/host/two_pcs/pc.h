@@ -45,6 +45,7 @@ struct Order {
         kHostAs, kJoinAs, kReplyAs, kStateAs,  // the link alone, as version `a`; `b`: with an address server
         kMatch,         // an online match is made: `a` our side, `b` and `c` the packs set in the two profiles
         kMatchOver,
+        kNobody,        // offline: nobody is signed in for side `a` (player 2 in training); `b`: 1 somebody is again
         kSelect,        // the character select, afresh; `a`: 1 with the game's waits (kSlow)
         kPick,          // one frame of it: `a` and `b` the two controllers, `c` the fighters under the cursors, and kTimeIsUp, kAgain
         kKeep, kBack,   // what the game saves for winding back, into and out of place `a`

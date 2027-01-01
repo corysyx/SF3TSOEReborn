@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include "colours/colour_set.h"
 
@@ -44,5 +45,17 @@ struct PickView {
     uint32_t start = 0;  // goes up each time that the menu comes
 };
 std::array<PickView, 2> PickViews();  // pick_look_hook.cpp
+
+// True from a person's pick of a fighter until his look is taken: he isn't done before that, whatever else there is or isn't to pick. It
+// goes only by what the game keeps for winding back (who is a person, the pick, the step, the row), so every PC of a match says the same.
+bool LookIsToCome(const uint8_t* base, uint32_t player);  // pick_look_hook.cpp
+
+// The look that was taken for a side without a signed-in player (player 2 in training), while it's his: still that fighter and outfit.
+// `set` is his full set, four bytes a colour as the game has them, for a pack's or a custom look; an original one has none.
+struct LookWithoutPlayer {
+    int fighter = 0, outfit = 0, look = 0;
+    std::array<uint8_t, 256> set{};
+};
+std::optional<LookWithoutPlayer> LookOfSideWithoutPlayer(uint8_t* base, uint32_t player);  // pick_look_hook.cpp
 
 }  // namespace sf3tsoereborn::colours

@@ -248,10 +248,16 @@ void StartGame(int packs)
 void GamePicks(uint32_t side, uint32_t button)
 {
     const uint32_t own = PlayerOn(side), other = PlayerOn(side ^ 1), fighter = g_base[kFighterOf + side];
+    if (!own) {  // 0x8222D838 gives -1 for a side that nobody is signed in for: one of the original outfits by the button, and no set
+        uint32_t plain = button == 0x10 ? 0 : button == 0x20 ? 1 : button == 0x40 ? 2 : button == 0x100 ? 3 : button == 0x200 ? 4 : 5;
+        if (fighter == 0) plain = button == 0x10 || button == 0x20 || button == 0x40 ? 0 : 1;
+        g_base[kOutfitOf + side] = uint8_t(plain);
+        return;
+    }
     const uint32_t slot = g_base[own + kPackOf + fighter], count = g_base[own + kCounts + 10 * fighter + slot];
     uint32_t want = button == 0x10 ? 0 : button == 0x20 ? 1 : button == 0x40 ? 2 : button == 0x100 ? 3 : button == 0x200 ? 4 : 5;
     if (fighter == 0) want = button == 0x10 || button == 0x20 || button == 0x40 ? 0 : 1;
-    const bool same = Half(kPickedOf + 2 * (side ^ 1)) && g_base[kFighterOf + (side ^ 1)] == fighter && g_base[other + kPackOf + fighter] == slot && g_base[other + kOutfit] == want;
+    const bool same = other && Half(kPickedOf + 2 * (side ^ 1)) && g_base[kFighterOf + (side ^ 1)] == fighter && g_base[other + kPackOf + fighter] == slot && g_base[other + kOutfit] == want;
     if (same) want = fighter == 0 ? want ^ 1 : want == count - 1 && count % 2 ? 0 : (count / 2 + want) % (count & ~1u);
     g_base[own + kOutfit] = uint8_t(want);
     g_base[kOutfitOf + side] = uint8_t(want + (slot == 1 ? 7 : 0));  // the second set of the game's own has rows of its own
@@ -622,6 +628,7 @@ void two_pcs::RunPc(int pipe, int place, const std::filesystem::path& folder, in
         case What::kStateAs: state(alone.Status()); break;
         case What::kMatch: NewMatch(order.a, order.b, order.c); break;
         case What::kMatchOver: g_online = false, Put(kMatchOn, 0), Put(kConnections + 4, 0); break;
+        case What::kNobody: Put(PlayerObject(order.a) + kSide, order.b ? uint32_t(order.a) : 7); break;  // found by the side, so he's as good as gone
         case What::kSelect:
             g_slow = order.a != 0, g_base[kTimeUp] = 0;
             for (uint32_t p = 0; p < 2; ++p) {

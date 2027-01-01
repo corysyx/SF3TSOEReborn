@@ -29,6 +29,7 @@
 #include "colours/fighter_picture.h"
 #include "colours/fighters.h"
 #include "colours/pack_looks.h"
+#include "colours/pick_look.h"
 #include "colours/projectile_hook.h"
 #include "colours/projectiles.h"
 #include "menu/red_moon.h"
@@ -92,6 +93,11 @@ bool ReadFullSet(uint8_t* base, uint32_t side, std::span<uint8_t> out)
         std::copy_n(rex::memory::GuestPtr<uint8_t*>(base, player + 0x2AC), out.size(), out.begin());
         return true;
     }
+    // Nobody is signed in for him (player 2 in training): a pack's or a custom look's set is kept by the menu that it was picked in
+    if (const auto kept = LookOfSideWithoutPlayer(base, side); kept && kept->look >= kLooksEach) {
+        std::copy_n(kept->set.begin(), std::min(out.size(), kept->set.size()), out.begin());
+        return true;
+    }
     return false;
 }
 
@@ -132,6 +138,7 @@ int LookWorn(const uint8_t* base, uint32_t side, int fighter, int outfit)
         if (!player || Read(base, player + 4) != side) continue;
         if (const auto found = g_set_for.find(player); found != g_set_for.end() && found->second.fighter == fighter && found->second.outfit == outfit) return found->second.look;
     }
+    if (const auto kept = LookOfSideWithoutPlayer(const_cast<uint8_t*>(base), side); kept && kept->fighter == fighter && kept->outfit == outfit) return kept->look;
     return outfit < kLooksEach ? outfit : -1;
 }
 
@@ -465,6 +472,14 @@ REX_HOOK_RAW(sub_8222D8E8)
 {
     const uint32_t set = ctx.r4.u32, player = ctx.r5.u32;
     __imp__sub_8222D8E8(ctx, base);
+    // The game has none for a side that nobody is signed in for, and paints him from his file: the seven original outfits. With a pack's or a
+    // custom look picked for him (player 2 in training), his set is given from here, and the game goes on as for anybody who has one.
+    if (player <= 1 && set && uint8_t(ctx.r3.u32) == 0 && base[kFighterOf + player] != kGill) {
+        if (const auto kept = LookOfSideWithoutPlayer(base, player); kept && kept->look >= kLooksEach) {
+            std::ranges::copy(kept->set, rex::memory::GuestPtr<uint8_t*>(base, set));
+            ctx.r3.u64 = 1;
+        }
+    }
     if (player > 1 || !set || uint8_t(ctx.r3.u32) != 1) return;
 
     const std::lock_guard lock(g_mutex);

@@ -1,5 +1,7 @@
 // Choosing one of a fighter's looks right after he's picked, before the Super Art. Picking goes in steps for each player (0x83436520): 2 a
 // fighter, 3 waiting, 4 a Super Art, 5 ready. While the menu is there step 4 isn't run, so the game waits for it as it does for a Super Art.
+// Where no Super Art is picked ("All Super Arts", "Super Arts" off, Gill) the game doesn't wait for step 4 at all: the plates have a count of
+// their own that says he's done. plates_hook.cpp holds that one back for as long as LookIsToCome() says so.
 // Every PC in an online match goes through the same steps with the same buttons, so nothing here may go by what only one of them knows.
 // It also winds frames back and plays them again, up to a dozen at a time and many times a second. What the game saves for that comes back by
 // itself; the players themselves (0x83358608) and everything of ours don't.
@@ -33,6 +35,7 @@ REX_EXTERN(sub_82219EF8);         // (player, fighter) fills in his full set of 
 REX_EXTERN(sub_82221AB0);         // (player, fighter) the same, offline
 REX_EXTERN(sub_822AAF50);         // (sound, 8 bytes) whether it can be played
 REX_EXTERN(sub_822AA2A0);         // (8 bytes, 0) plays it
+REX_EXTERN(sub_821E66B0);         // (all the full sets, fighter, colour pack or 0, outfit, 64 colours out) a full set; colour_hook.cpp puts ours in
 
 namespace {
 
@@ -40,7 +43,7 @@ using namespace sf3tsoereborn::colours;
 using Clock = std::chrono::steady_clock;
 
 constexpr uint32_t kPlayerNow = 0x83430F58, kStepOf = 0x83436520, kRowOf = 0x834357FC, kFighterOf = 0x83430FBC, kOutfitOf = 0x8343630C, kPickedOf = 0x834310A0,
-                   kTimeIsUp = 0x83431011, kPlayed = 0x8343594E, kHumanOf = 0x82F073C3, kEachFighter = 0x474, kList = 0x83358608;
+                   kTimeIsUp = 0x83431011, kPlayed = 0x8343594E, kHumanOf = 0x82F073C3, kEachFighter = 0x474, kList = 0x83358608, kLeaving = 0x83435DA0, kMode = 0x83435412;
 constexpr std::array<uint32_t, 2> kPads{0x8343FDDC, 0x834404D0}, kPadsBefore{0x83437C32, 0x8343FDC8};
 constexpr uint8_t kPicksFighter = 2, kPicksArt = 4;
 constexpr uint32_t kTheirs = 0x18, kSide = 0x04, kUser = 0x28, kPackOf = 0x294, kOutfit = 0x3AC, kTableOf = 0x2E6B10;  // of a player
@@ -55,6 +58,10 @@ uint32_t Read(uint8_t* base, uint32_t at)
 }
 
 std::array<int, 2> g_chose{-1, -1};  // the look that each took last; only the game's own thread uses it. It goes by the steps above, too
+// The look of a side that nobody is signed in for: player 2 in training, who is picked with player 1's controller. The game keeps a pack's
+// colours with the player who's signed in, so for him they're kept here. Only the game's own thread uses it.
+std::array<std::optional<LookWithoutPlayer>, 2> g_without_player;
+std::array<uint8_t, 2> g_without_player_mode{};  // and the mode that it was picked in: not for whoever stands there in another one
 std::mutex g_mutex;
 std::array<PickView, 2> g_views;
 std::array<Clock::time_point, 2> g_seen;
@@ -131,6 +138,30 @@ void OutfitOfThisFrame(uint8_t* base, uint32_t player)
     if (who) *rex::memory::GuestPtr<uint8_t*>(base, who + kOutfit) = outfit >= kSecondSet ? uint8_t(outfit - kSecondSet) : outfit;
 }
 
+// A pack's or a custom look's full set for a side without a player, from the game's own function as it makes a player's. Never into anybody's
+// settings: the player who is signed in keeps his own.
+void TakeWithoutPlayer(const PPCContext& ctx, uint8_t* base, uint32_t player, const PickingLook& now, uint8_t outfit)
+{
+    const uint32_t fighter = base[kFighterOf + player], table = TableHere(base);
+    std::optional<LookWithoutPlayer>& kept = g_without_player[player];
+    kept.reset();
+    g_without_player_mode[player] = base[kMode];
+    const auto slot = now.pack == kCustomPack ? std::optional(kCustomSlot + uint32_t(now.column)) : SlotOfPack(base, table, int(fighter), now.pack);
+    if (now.pack != 0 && table && slot) {
+        PPCContext call = ctx;
+        call.r1.u64 = ctx.r1.u32 - 0x300;  // room of our own below what the game's function has, and below the sounds'
+        const uint32_t set = call.r1.u32 + 0x100;
+        call.r3.u64 = table, call.r4.u64 = fighter, call.r5.u64 = *slot, call.r6.u64 = outfit, call.r7.u64 = set;
+        sub_821E66B0(call, base);
+        kept.emplace(LookWithoutPlayer{int(fighter), int(outfit), now.Look(), {}});
+        std::copy_n(rex::memory::GuestPtr<const uint8_t*>(base, set), kept->set.size(), kept->set.begin());
+    } else if (now.pack == 0) {
+        kept.emplace(LookWithoutPlayer{int(fighter), int(outfit), now.Look(), {}});  // an original one: the outfit says it all
+    }
+    REXLOG_INFO("[colours] player {}, who isn't signed in, chose {} of fighter {}{}", player + 1, LookName(int(fighter), now.Look()), fighter,
+                kept ? "" : "; that pack isn't on this PC, so it's the original one");
+}
+
 // The game keeps the look as the outfit, and the pack for each fighter as the player's setting. That one is only lent: the setting stays his.
 void Take(const PPCContext& ctx, uint8_t* base, uint32_t player, const PickingLook& now)
 {
@@ -138,10 +169,8 @@ void Take(const PPCContext& ctx, uint8_t* base, uint32_t player, const PickingLo
     const auto outfit = uint8_t(OutfitOf(int(fighter), now.Look()));
     base[kOutfitOf + player] = outfit;
     g_chose[player] = now.Look();
-    if (!who) {
-        REXLOG_WARN("[colours] player {} isn't in the game's list; only the outfit is changed", player + 1);
-        return;
-    }
+    if (!who) return TakeWithoutPlayer(ctx, base, player, now, outfit);
+    g_without_player[player].reset();
     *rex::memory::GuestPtr<uint8_t*>(base, who + kOutfit) = outfit;
 
     PPCContext call = ctx;
@@ -192,6 +221,23 @@ void Hide(uint32_t player)
 
 }  // namespace
 
+bool sf3tsoereborn::colours::LookIsToCome(const uint8_t* base, uint32_t player)
+{
+    if (player > 1 || !base[kPlayed] || !base[kHumanOf + kEachFighter * player] || !Half(base, kPickedOf + 2 * player)) return false;
+    // Picked and sliding in (the menu comes at the end of that), or the menu is there
+    return base[kStepOf + 4 * player] == kPicksFighter || IsPickingLook(uint16_t(Half(base, kRowOf + 2 * player)));
+}
+
+std::optional<LookWithoutPlayer> sf3tsoereborn::colours::LookOfSideWithoutPlayer(uint8_t* base, uint32_t player)
+{
+    // Not online, where both are signed in; not the computer's fighter, whom nobody picked a look for
+    if (player > 1 || !g_without_player[player] || OwnPlayer(base) || !base[kHumanOf + kEachFighter * player] || PlayerOn(base, player)) return {};
+    if (g_without_player_mode[player] != base[kMode]) return {};
+    const LookWithoutPlayer& kept = *g_without_player[player];
+    if (kept.fighter != base[kFighterOf + player] || kept.outfit != base[kOutfitOf + player]) return {};
+    return kept;
+}
+
 std::array<PickView, 2> sf3tsoereborn::colours::PickViews()
 {
     const std::lock_guard lock(g_mutex);
@@ -209,6 +255,7 @@ REX_HOOK_RAW(sub_822DC5C0)
     const uint32_t step_at = kStepOf + 4 * player, row_at = kRowOf + 2 * player;
     const uint8_t step = base[step_at];
     if (step == kPicksFighter) sf3tsoereborn::moves::PicksAgain(int(player)), OutfitOfThisFrame(base, player ^ 1);
+    if (step == kPicksFighter && !Half(base, kPickedOf + 2 * player)) g_without_player[player].reset();  // he picks anew
     if (!base[kPlayed] || !base[kHumanOf + kEachFighter * player] || step < kPicksFighter || !IsPickingLook(uint16_t(Half(base, row_at)))) {
         __imp__sub_822DC5C0(ctx, base);
         if (base[kPlayed] && base[kHumanOf + kEachFighter * player] && step == kPicksFighter && base[step_at] == kPicksFighter + 1) Start(base, player, row_at);
@@ -225,7 +272,8 @@ REX_HOOK_RAW(sub_822DC5C0)
     const int taken = TakenBy(base, player ^ 1);
     MovePick(now, pressed, there);
     if (now != was) Sound(before, base, kMoveSound + player);
-    const bool time_is_up = base[kTimeIsUp] != 0;
+    // The screen is on its way out (the VS part is still this screen): nothing should be left open then, so it's as when the time is up.
+    const bool time_is_up = base[kTimeIsUp] != 0 || base[kLeaving] != 0;
     if (time_is_up) now = FreeLook(now, taken, there);
     if ((time_is_up || (pressed & (kPickAttack | kPickStart))) && now.Look() != taken) {
         PutHalf(base, row_at, uint32_t(now.art));
@@ -243,5 +291,7 @@ REX_HOOK_RAW(sub_822DC5C0)
 #include "colours/pick_look.h"
 
 std::array<sf3tsoereborn::colours::PickView, 2> sf3tsoereborn::colours::PickViews() { return {}; }
+bool sf3tsoereborn::colours::LookIsToCome(const uint8_t*, uint32_t) { return false; }
+std::optional<sf3tsoereborn::colours::LookWithoutPlayer> sf3tsoereborn::colours::LookOfSideWithoutPlayer(uint8_t*, uint32_t) { return {}; }
 
 #endif

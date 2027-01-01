@@ -64,6 +64,10 @@ add_host_test(graphics_card_test graphics_card_test.cpp)
 # Fighter colours (Track B)
 add_host_test(pick_look_test pick_look_test.cpp ${REPO_SRC}/colours/pick_look.cpp ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/moves/plates.cpp
               ${REPO_SRC}/moves/move_list.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/moves/versions.cpp ${REPO_SRC}/colours/redrawn.cpp ${REPO_SRC}/colours/fighter_picture.cpp)
+# The real hooks of the colour menu and the plates around a model of the game's select screen: it waits, and a press counts once
+add_host_test(select_waits_test select_waits_test.cpp ${REPO_SRC}/colours/pick_look_hook.cpp ${REPO_SRC}/colours/pick_look.cpp ${REPO_SRC}/colours/colour_set.cpp
+              ${REPO_SRC}/moves/plates_hook.cpp ${REPO_SRC}/moves/plates.cpp)
+target_include_directories(select_waits_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stand_in)
 # The hook itself, with stand_in/ in place of the toolkit's headers
 add_host_test(first_match_test first_match_test.cpp ${REPO_SRC}/colours/colour_hook.cpp ${REPO_SRC}/colours/colour_set.cpp ${REPO_SRC}/colours/projectiles.cpp)
 target_include_directories(first_match_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stand_in)

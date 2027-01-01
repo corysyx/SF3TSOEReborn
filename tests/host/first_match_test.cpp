@@ -10,6 +10,7 @@
 #include <rex/system/kernel_state.h>
 
 #include "check.h"
+#include "colours/pick_look.h"
 #include "colours/colour_screen.h"
 #include "colours/colour_set.h"
 #include "colours/fighters.h"
@@ -269,6 +270,7 @@ bool ShowsOther() { return g_shows; }
 void SaidHidden() { ++g_hidden; }
 uint32_t TableHere(uint8_t*) { return 0; }
 int LookOfSlot(uint8_t*, uint32_t, int, uint32_t, int outfit) { return outfit; }
+std::optional<LookWithoutPlayer> LookOfSideWithoutPlayer(uint8_t*, uint32_t) { return {}; }  // everybody here is signed in
 Palette TablePalette(uint8_t*, uint32_t, int, uint32_t, int) { return {}; }
 void PrepareBelt(uint8_t*, int, bool) {}
 void PrepareOwnRows(PPCContext&, uint8_t*, int player, int, const Changes& rows) { g_own_rows[size_t(player)] = rows; }

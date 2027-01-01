@@ -1,6 +1,7 @@
 // Choosing a version of the fighter (Move Edit) where a Super Art is picked, on the same plates (plates.h). The game's own steps carry on as they are: its
 // arrows, its plates that go round, its timer and its way of saying that a player is done. Only what the plates say is ours, and what
 // a button does there. With "All Super Arts" the game leaves that screen out; for a fighter with versions of his own it's shown again.
+// Left out, the game counts a player as done from his fighter's pick: that waits here for his colour menu (pick_look_hook.cpp).
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
@@ -17,6 +18,7 @@
 #include <rex/logging.h>
 
 #include "colours/colour_screen.h"
+#include "colours/pick_look.h"
 #include "demo/demo.h"
 #include "moves/move_screen.h"
 #include "moves/new_moves_hook.h"
@@ -124,7 +126,13 @@ REX_HOOK_RAW(sub_822DC0F0)
 {
     const uint32_t player = base[kPlatesPlayer];
     t_asked_by_plates = player < 2 && !PlatesFor(base, player).empty();
-    __imp__sub_822DC0F0(ctx, base);
+    // With no Super Art to pick (all of them, none, or Gill) the game goes by the fighter's pick alone: 40 frames later the player is done
+    // (0x822DC2A8), colour menu or not, and in training the controller goes to the other side at once, so that one stick moved the menu and
+    // the other side's cursor, and one button took the look and picked the other fighter. Both wait until his look is taken.
+    constexpr uint32_t kPlatesStepOf = 0x83436521, kPlatesPartOf = 0x83436523;
+    const bool waits = player < 2 && base[kPlatesStepOf + 4 * player] == 1 && base[kPlatesPartOf + 4 * player] == 0 &&
+                       sf3tsoereborn::colours::LookIsToCome(base, player) && (base[kFighterOf + player] == 0 || NoArtToPick(ctx, base));
+    if (!waits) __imp__sub_822DC0F0(ctx, base);
     t_asked_by_plates = false;
 }
 

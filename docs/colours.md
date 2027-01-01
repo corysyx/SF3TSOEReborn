@@ -99,13 +99,47 @@ part is picked again, `FindDye` finds the chart's colour and both sliders from t
   goes in the first free place, **in the order they were opened**. So a pack is found by its name at `+0xA04`: `DLC_CP1`, `DLC_CP2` (`pack_looks.cpp`). The table hangs on who's signed in, at `+0x2E6B10`.
 - In a pack's text file `Default` is the heavy kick (`0x82A8C478` has the names in order).
 - Picking goes in steps for each player, `0x83436520 + 4 * player`: 2 a fighter, 3 waiting, 4 a Super Art, 5 ready; `0x822DC5C0` runs one frame of them. `pick_look_hook.cpp` doesn't let step 4 run while
-  the menu is there. The choice is in the row of the Super Art (`0x834357FC`), as the versions of Move Edit are afterwards, with other marks (`pick_look.h`).
+  the menu is there. That alone doesn't make the game wait when no Super Art is picked: see "When the screen goes on" below. The choice is in the row of the Super Art (`0x834357FC`), as the versions of Move Edit are afterwards, with other marks (`pick_look.h`).
 - Taking a look sets the outfit, lends the game the pack's place in the player's setting (`+0x294` + fighter), and has the full set filled in again, online sent again (`0x82219EF8`).
 - A custom look isn't in the game's table: while the set is filled in, the player's setting is `0xC0` + column, which only our hook of `0x821E66B0` sees. The row is always there, empty ones too, because the
   other PC can't know which are; an empty one is the original outfit.
 - Online both PCs go through the menu with the same buttons, so each must know which packs the other has: a byte in the greeting (`Greeting::packs`, `kOnlineVersion` 19). The other player's box only says that he's choosing.
 - **Checked** with this code itself on the game's own steps in an emulator: both players, packs in any order, the same fighter twice, time running out; the colours in the fight; and as two PCs of which one has no
   packs. **Not yet seen in the running game.**
+
+### When the screen goes on, and whose controller it is (2 January 2027)
+
+Read from the game and run with its own select code in an emulator (`0x822DA7E8` and what it calls), with our hooks in it; the player's video and log of 1 January agree to the frame.
+
+- **The steps don't decide when the screen goes on.** `0x822DE2A8` (phase 0 of `0x83435DA0`, each frame from `0x822DAA30`) lets it go on when every person's "done" word, `0x834361C0 + 2 * player`,
+  is negative. The phases after it are the VS part, still the same screen: `0x822DC5C0` keeps running for both players, and an attack button skips its wait (`0x822D4CD0`).
+- With a Super Art to pick, step 4 sets done to 1 (`0x822DDF18`) and the picked plate makes it negative when it has turned (`0x822D90B0`). Holding step 4 back for the menu is enough then.
+- **With none to pick** (switch 63 "All Super Arts available", switch 35 "Super Arts" off, or Gill) the plates' own steps (`0x822DC0F0`, each player's at `0x83436521 + 4 * player`; `0x822DC2A8`)
+  go by the fighter's pick alone: a count of 40 frames (`0x83436204`), then done is `0xFFFF`, whatever step 4 does. Until 2 January the screen therefore went on 40 frames after the pick with the menu
+  open, in every mode; the menu stayed over the VS part, and the button for the look skipped that and was taken after the match had been set up.
+- **Training and parry training** (modes 3 and 4) have one controller for both sides. `0x822DA8E8` goes by `0x8343647B`: 0 the other side's controller is emptied, 1 it's handed over now (with "last
+  frame" set to the same, so that a button that's down doesn't count again), 2 it's copied every frame. It becomes 1 when the first side's Super Art is picked (`0x822DCF18`) or, with none to pick, at
+  once with the count above (`0x822DC488`). So one stick moved player 1's menu and player 2's cursor, and the button that took player 1's look picked player 2's fighter in the same frame.
+- **The fix** is one place: our hook of `0x822DC0F0` (`plates_hook.cpp`) doesn't run the plates' step of a player for whom there is no Super Art to pick while `LookIsToCome()` says that his look isn't
+  taken yet (`pick_look_hook.cpp`: a person, fighter picked, step 2 or the menu's mark in the row; all of it is among what the game saves, so both PCs of a match say the same). The count of 40 frames and
+  the controller's handing over start when the look is taken. Somebody with versions of Move Edit gets the plates anyway (`PlatesAsk`), which wait as a Super Art does.
+  And should the screen ever be on its way out with a menu open (`0x83435DA0` not 0), the menu closes at once with the look under its cursor, as when the time runs out.
+- It changes when an online match's select screen goes on (with "All Super Arts", "Super Arts" off or Gill), so both PCs need it: `kOnlineVersion` 36.
+- **Left as it is:** two quick presses on a look also take the first plate (the version ORIGINAL or the Super Art under the cursor): each press is one step, but a double tap goes through both.
+
+### A side that nobody is signed in for (player 2 in training)
+
+- The list of players has only who's signed in. For the other side `0x8222D838` gives -1 and the game takes one of the seven original outfits by the button (`0x82327D78`); `0x8222D8E8` has no full
+  set for it, so `0x8230B690` paints the fighter from his file. A pack or a custom look can't be kept in a player's setting there: there is no player. Until 2 January the menu offered them and only the
+  button's column came out (Pack 1 Medium Kick as the original Medium Kick).
+- Now `pick_look_hook.cpp` keeps that side's look itself (`LookOfSideWithoutPlayer`): as it's taken, the full set is made by the game's own `0x821E66B0` from the table, the fighter, the pack's place (or
+  `0xC0` + column for a custom look) and the outfit, exactly as `0x82221AB0` makes a player's, and kept on our side. Our hook of `0x8222D8E8` gives it when the game has none, and the game goes on as
+  for anybody with a set; `LookWorn` and `ReadFullSet` in `colour_hook.cpp` answer from it too, so the file's rows, Ryu's belt, effects and projectiles follow that look, and the fight is painted again
+  for it as for player 1 (`LoadAgain`).
+- Nothing of it is written into the signed-in player's record, settings or save. It's his only while it fits: the same mode, fighter and outfit, a person on that side, nobody signed in for it, not
+  online. Picking a fighter anew forgets it. A rematch keeps it.
+- **Checked:** `tests/host/two_pcs` ("nobody signed in": packs, custom looks, the same fighter twice, Gill, rematches; fails on the code before) and `tests/host/select_waits_test.cpp` (the order in
+  training, versus and arcade with and without a Super Art to pick, versions, the timer; fails before). **Not yet seen in the running game**; `0x8230B690` with a set from us was read, not run.
 
 ### Online the menu's frames are played again
 

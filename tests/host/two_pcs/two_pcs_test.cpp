@@ -1243,6 +1243,42 @@ void WoundBack(Trio& pcs, int rounds)
     Leave(pcs.b), Leave(pcs.a);
 }
 
+// Training: player 2 is picked with player 1's controller, and nobody is signed in for him. The game keeps a pack's colours with the player
+// who's signed in, so for him our menu has to: every kind of look has to come out in the fight as it does for player 1, at once and in the
+// rematch, and player 1 keeps his own.
+void NobodySignedIn(Trio& pcs)
+{
+    Play play(pcs.a, pcs.b);
+    for (Pc* pc : {&pcs.a, &pcs.b}) pc->Clear(), MakeAll(*pc, 7), MakeAll(*pc, 13), MakeAll(*pc, 2), MakeAll(*pc, kGill);
+    play.NewMatch(0);
+    play.Both({What::kMatchOver});
+    play.Both({What::kNobody, 1});
+    const int pack = kLooksEach, custom = kCustomPack * kLooksEach;
+    const std::vector<std::array<Choice, 2>> all{
+        {{{13, 2 * pack + 1}, {7, pack + 4}}},      // his video: Urien in pack 2, Ibuki in pack 1, medium kick
+        {{{13, 0}, {7, 2 * pack + 6}}},             // the other pack, the seventh
+        {{{7, pack + 2}, {13, custom + 3}}},        // a custom look
+        {{{2, custom + 1}, {2, pack + 5}}},         // the same fighter for both, Ryu with his belt
+        {{{2, pack + 5}, {2, custom + 1}}},
+        {{{7, pack + 4}, {7, 4}}},                  // the same button, with and without the pack
+        {{{kGill, 1}, {kGill, custom + 2}}},        // Gill has no packs
+        {{{13, custom}, {7, 3}}},                   // and an original one after all that: nothing of the pack before may stay
+    };
+    for (const auto& wanted : all) {
+        const std::string about = "nobody signed in for player 2: fighters " + std::to_string(wanted[0].fighter) + " and " + std::to_string(wanted[1].fighter) + ", looks " +
+                                  std::to_string(wanted[0].look) + " and " + std::to_string(wanted[1].look);
+        g_when = about;
+        play.Select(wanted);
+        for (const char* when : {"", ", rematch"}) {
+            play.Both({What::kFight});
+            // Both looks are that PC's own: what the player made for a look shows on whoever wears it
+            for (Pc* pc : {&play.host, &play.guest}) Judge(pc->Do({What::kSee}).seen, *pc, {{{pc, play.worn[0].choice}, {pc, play.worn[1].choice}}}, about + when);
+            play.Both({What::kLoad, 0}), play.Both({What::kLoad, 1});
+        }
+    }
+    play.Both({What::kNobody, 1, 1});
+}
+
 }  // namespace
 
 int main(int count, char** words)
@@ -1300,6 +1336,7 @@ int main(int count, char** words)
     scene("two Uriens", [&] { TwoUriens(pcs); });
     scene("damaged", [&] { Damaged(pcs); });
     scene("late", [&] { Late(pcs); });
+    scene("nobody signed in", [&] { NobodySignedIn(pcs); });
     scene("real files", [&] { RealFiles(pcs); });
     scene("versions", [&] { Versions(pcs); });
     const char* const rounds = std::getenv("SF3_SELECTS");
