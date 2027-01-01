@@ -429,6 +429,8 @@ REX_EXTERN(__imp__sub_822CC590);
 REX_EXTERN(__imp__sub_822F95E0);
 REX_EXTERN(__imp__sub_82357B78);
 REX_EXTERN(__imp__sub_82358110);
+REX_EXTERN(__imp__sub_822C1378);
+REX_EXTERN(sub_8233FAE0);  // (1 for the Raging Demon): the burst of light behind a K.O. by a Super Art
 REX_EXTERN(__imp__sub_822C0E38);
 REX_EXTERN(__imp__sub_822CC430);
 REX_EXTERN(__imp__sub_823B3020);  // (who throws it, its record): makes a fireball
@@ -569,6 +571,19 @@ REX_HOOK_RAW(sub_822C0E38)
             __imp__sub_823B3020(call, base);
             if (int32_t(call.r3.u32) >= 0) at.Made();
         }
+}
+
+// Looks whether somebody is down, and decides the round. Right after it the game makes the burst if it was by a Super Art; by a custom combo it's made here.
+REX_HOOK_RAW(sub_822C1378)
+{
+    const PPCContext before = ctx;
+    __imp__sub_822C1378(ctx, base);
+    if (!g_combo_frames || !sf3tsoereborn::rules::FinishedByCombo(base)) return;
+    PPCContext call = before;  // as in StopFight
+    call.r1.u64 = (before.r1.u32 - 0x200) & ~0xFu;
+    call.r3.u64 = 0;
+    sub_8233FAE0(call, base);
+    if (sf3tsoereborn::rules::MarkBurst(base)) Say(sf3tsoereborn::rules::kFighters + sf3tsoereborn::rules::kFighterSize * base[0x83435DB2], "the K.O. by the custom combo has the purple burst");
 }
 
 REX_HOOK_RAW(sub_823598B8)

@@ -95,3 +95,31 @@ Esc, Display (`src/video/window_mode.*`): Window, Borderless or Fullscreen, at o
   and `last_window_height`. The engine's own `window_width` would also change the console's screen, and with it the picture's shape, so it's only set while the window opens. The
   picture keeps its shape, with black bars where it doesn't fit. The old `resolution` setting is no longer in the menu.
 - **Not yet tried on a real PC.**
+
+
+## The new name on the title screen
+
+Esc, Extras, "Title screen": New name (the default) or The original, shown at the next start. `src/menu/title_name.cpp`, with a host test
+(`tests/host/title_name_test.cpp`; give it `assets/zip/startscreen.wad.zip` and it checks the real file too).
+
+- **What changes:** as the game starts, a copy of the player's `startscreen.wad.zip` goes to `data/colour_edit/zip`, where the PlayStation
+  icons' copy already went. In it only the Flash file `startscreen.gfx` is changed, and two pictures of ours are added. The player's own
+  files are never written.
+- **The game's logo and "Fight for the Future" stay the game's own pictures, byte for byte.** The Flash file only places them anew: the
+  logo's clip shows the logo at 0.84 of its size with TM and (R) still beside it, and a new shape shows rows 79 to 119 of the old ONLINE
+  EDITION picture, which are those words. So the sharp pictures of `mods/hd-menus` still count for both: the engine knows them by what is on them.
+- **ULTRA and ONLINE are ours:** drawn by `scripts/title_name.py` with the open font Anton (`third_party/README.md`) and kept in
+  `src/menu/title_art.h` as finished DXT5 files, deflated, 3 dots for a unit, so they are sharp at 4K without `mods/hd-menus`. ULTRA is in the
+  logo's clip, under the logo, so it flies in and flashes white with it. What the logo hides of it is cut away: the logo fades in, and it
+  would show through.
+  ONLINE is in the small plate's clip and slides down with it, under the game's own shade over the lower screen, as ONLINE EDITION was.
+- **Our pictures count one stage dot for each of theirs** (1024 by 512 in the Flash file, 1024 by 512 in the DDS) and the shape's place makes
+  them small. The game's own pictures count smaller than they are (583 by 289 for 1024 by 512), stretched over the whole picture; with one for
+  one it can't matter how the game divides.
+- **Another look** is another run of the script: the table at the end of `title_art.h` (`kLook`) has every place and size, in twips.
+- **"Press START button"** stood 10 units right of the middle and is moved. With PlayStation icons the line is "Press (START) to begin", in a
+  clip with a frame for each language; that one is left as it was.
+- **If anything isn't as expected** (another Flash file, other pictures, a zip with a note at its end) nothing is changed, and the log says
+  `[title] the title screen isn't as expected (why)`.
+- **Not yet seen in the real game.** Checked with a small renderer of our own against the player's recording. To look at on a PC: the fly-in,
+  New name with and without PlayStation icons, with and without `mods/hd-menus`, and The original again.

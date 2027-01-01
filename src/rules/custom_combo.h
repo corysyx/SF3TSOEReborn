@@ -63,6 +63,11 @@ void StopShots(uint8_t* base, uint32_t fighter, uint32_t frames);
 struct Shots { int own, shadows; };
 Shots ShotsOf(const uint8_t* base, uint32_t fighter);
 
+// The game has just looked whether somebody is down (0x822C1378). True: it's a K.O. by a fighter whose combo runs, and not by a Super Art, which has a
+// finish already. The same burst of light is for this one, in purple: MarkBurst right after the game has made its object, if it had one left.
+bool FinishedByCombo(const uint8_t* base);
+bool MarkBurst(uint8_t* base);
+
 // The game asks whether both mediums make an overhead now, or, in the air, what a jumping fighter does. kStarted: a combo starts, and the caller has the game stop the fight for it.
 // kSwallowed: one just did, by the same press. Neither makes an overhead.
 enum class Press { kNothing, kSwallowed, kStarted };

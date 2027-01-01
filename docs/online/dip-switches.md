@@ -130,6 +130,23 @@ stock was gone for the next round. `PressCombo` now asks `0x833C3E50` and the ot
 `0x822C1378` puts the loser's into `0x83431098` at the K.O.: `0x80` or `0x100` for a Super Art, `0x800` for the Raging Demon. A custom combo's hits, its shadows' and their fireballs have the class of the move. The
 burst is `Stage/Ake3rd.ppg`, orange, with colours of its own in the file: no row of the list, so neither the old stages, the red moon nor Colour Edit reach it. Genei Jin and the like count as a Super Art, as always.
 
+**A custom combo's K.O. has it too, in purple** (2027-01-01, as the user chose from a picture). `0x822C1378` decides the round once a frame, and right after it the game makes the burst if it was by a Super
+Art. Our hook of it makes the same object (`0x8233FAE0`, 0) when somebody is down (`[0x834305C0]` is 2, and `+2` is 0: 1 is a K.O. of both), the loser's class of hit is none of `0x980`, and the winner's combo still runs: also by a shadow's
+hit or a fireball. Not for a K.O. of both, the time, or a combo of the one who loses. The game's own flag for a Super Art's finish stays off, so the mark of the win and the voice are those of the move.
+In the emulator it goes through the same steps as the game's own, 120 frames, and puts the stage back. It's in the fight's memory, so both need it: `kOnlineVersion` 34.
+
+**Its colours** (`src/rules/combo_finish_look.*`, the look alone; pictures only). The fight marks the burst's object with a 1 at `+0x6F1` when it's a custom combo's, and then the burst is purple; without the
+mark it's the game's own orange. The file has three rows of 64 colours (`pPAL`: 1 bit and three times 5, the big end first, not packed). `0x822E68D8` makes a texture of each as the match is loaded
+(`0x823714A0`, the same as for the stage's rows: 256 by 1, four bytes a colour, each part times 255 / 31; it fills all 256 from whatever follows in the file, and the tiles use numbers up to 54) and keeps
+their numbers at `[0x83376DE4] + 4`. `0x822CF620` draws the burst, called only from `0x822CE294`. There the game's thread notes the three numbers and whether an object `0x85` that's in use has the mark.
+The thread that draws looks at that after each shown picture, finds the textures (as the old stages do for theirs, now shared in `src/menu/colour_rows.h`) and writes them if they aren't what they should be.
+It knows nothing beforehand: what's there and isn't the purple that it wrote last is the game's own, which it keeps to put back, and purple is made from it (red to blue, `0.66 red + 0.34 blue +
+0.12 (green - blue)` to red, `0.38 green + 0.62 blue` to green). So a Super Art's K.O. in the next round is orange again, and a new match's textures are never taken for ours. `0x82371618` lets go of a row's
+texture: before it does, a write is waited for and the note is dropped. The change comes a picture late at most, behind the white that the object puts over the screen for its first five frames
+(`0x822E47F0` at depth `0x45`, the burst's is `0x46`; colours at `0x820F7F50`, each for as long as `0x820F7E24` says: 4 + 1 frames of `0xFFFFFFFF`). When the textures aren't as expected it stays orange,
+with one line in the log. Nothing that the rollback saves is written, and the file in memory isn't touched. Not chosen: other textures' numbers for the time of the draw, which would need three more
+textures made and let go of in the game's own lists for each match. `tests/host/combo_finish_look_test.cpp` checks the colours, with the game's file as an argument its real rows too.
+
 **What touched whom.** `0x822C9250` runs when an attack got to somebody (hit, blocked, parried, or two fireballs that meet). Right after it a hit or block is noted
 in the attacker's record. `+0x2E3` isn't good enough: throwing a fireball sets it as well. A fireball counts for the special move that its thrower is in.
 

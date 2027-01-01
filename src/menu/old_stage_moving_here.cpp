@@ -46,6 +46,7 @@
 #include <rex/system/xmemory.h>
 #include <rex/thread/mutex.h>
 
+#include "menu/colour_rows.h"
 #include "menu/old_stage_moving_file.h"
 
 namespace sf3tsoereborn::menu {
@@ -56,8 +57,8 @@ using Clock = std::chrono::steady_clock;
 // Of the stage's pictures, the far one first: where what there is about it is, 8 bytes apart. In that: its table of tiles, and the number of the first one there.
 constexpr uint32_t kPictures = 0x83376C00, kTable = 0x08, kFirst = 0x0C, kFirstTile = 0x84, kTilesApart = 0x40;
 // The game's list of textures: 0xB8 bytes each. There, what it made; in that, the texture; and in that, how the graphics card is told about it.
-constexpr uint32_t kTextures = 0x83310C00, kTexture = 0xB8, kMade = 0x90, kMostTextures = 0x300, kHow = 0x1C;
-constexpr uint32_t kPitch = 256, kPage = 0x1000;  // 16 lines are just a page
+constexpr uint32_t kTextures = 0x83310C00, kTexture = 0xB8, kMade = 0x90, kMostTextures = 0x300;
+constexpr uint32_t kPitch = 256;                  // 16 lines are just a page
 constexpr uint32_t kPaused = 0x834363D0;          // the top bit
 constexpr uint32_t kRound = 0x83436208;           // from 0 on
 // How far the round has come: 2 while they fight, 3 for one frame when it's decided, 4 to a draw as time is over, 5 when both are down, 6 to the winner, then to the next round (1)
@@ -72,8 +73,8 @@ constexpr uint8_t kPicturesKind = 0x12;
 constexpr uint32_t kPieces = 0x10, kStarts = 0x14, kInMemory = 0x18;
 // All rows of colours, 64 of 2 bytes. The number after them says whether they'd have to be changed for the graphics card, which the game never does.
 constexpr uint32_t kColours = 0x833771A0, kColoursEnd = 0x833871A0, kStageRow = 300, kRows = 64, kColoursOfRow = 64;
-// Of the graphics card's rows: the list of their textures' numbers, and by number what the game made
-constexpr uint32_t kRowTextures = 0x83376E98, kRowsMade = 0x83333460, kRowMade = 0x4C;
+// Of the graphics card's rows: the list of their textures' numbers
+constexpr uint32_t kRowTextures = 0x83376E98;
 constexpr size_t kTiles = size_t(kLayers) * kTilesOfLayer;
 
 constexpr int kStillGoingOn = 4;   // for so many shown pictures without a step of the fight, which can be late
@@ -92,22 +93,6 @@ void Put(uint8_t* at, uint32_t value)
     for (int i = 0; i < 4; ++i) at[i] = uint8_t(value >> (24 - 8 * i));
 }
 uint8_t* At(uint8_t* base, uint32_t address) { return rex::memory::GuestPtr<uint8_t*>(base, address); }
-
-// How the graphics card is told about a texture. The dots' address has the format below it.
-struct Told {
-    uint32_t dots, format, lines, size;
-};
-Told HowTold(const uint8_t* base, uint32_t texture)
-{
-    const uint32_t place = Read(base, texture + kHow + 4);
-    return {place & ~(kPage - 1), place & 0xFF, Read(base, texture + kHow), Read(base, texture + kHow + 8)};
-}
-uint8_t* WithoutGuard(uint32_t address)
-{
-    auto* memory = REX_KERNEL_MEMORY();
-    const uint32_t physical = memory->GetPhysicalAddress(address);
-    return physical == UINT32_MAX ? nullptr : memory->TranslatePhysical(physical);
-}
 
 struct Tile {
     uint32_t number = 0, made = 0, texture = 0, dots = 0;  // the last as the game writes to it
@@ -133,10 +118,6 @@ std::optional<Tile> TileOf(const uint8_t* base, uint32_t number)
 }
 
 // The stage's rows of colours on the graphics card: where the 64 dots of each are. Nothing unless all are as the game makes them.
-struct Row {
-    uint32_t dots = 0;
-    uint8_t* memory = nullptr;
-};
 std::optional<std::array<Row, kRows>> RowsOfStage(const uint8_t* base)
 {
     std::array<Row, kRows> rows;
@@ -144,13 +125,9 @@ std::optional<std::array<Row, kRows>> RowsOfStage(const uint8_t* base)
     if (!numbers) return {};
     for (uint32_t i = 0; i < kRows; ++i) {
         const auto* number = rex::memory::GuestPtr<const uint8_t*>(const_cast<uint8_t*>(base), numbers + 2 * (kStageRow + i));
-        const uint32_t made = Read(base, kRowsMade + kRowMade * uint32_t(number[0] << 8 | number[1])), texture = made ? Read(base, made) : 0;
-        if (!texture) return {};
-        const Told how = HowTold(base, texture);
-        // 8 bits each of see-through, red, green, blue, the big end first; 256 by 1, and the game only fills the first 64
-        if ((how.lines & 0xFFC00003) != (8u << 22 | 2) || how.format != 0x86 || how.size != 255) return {};
-        rows[i] = {how.dots, WithoutGuard(how.dots)};
-        if (!rows[i].memory) return {};
+        const auto row = RowOfColours(base, uint32_t(number[0] << 8 | number[1]));
+        if (!row) return {};
+        rows[i] = *row;
     }
     return rows;
 }
@@ -379,11 +356,6 @@ bool AsMade(const Shown& all)
             if (std::memcmp(all.tiles[i]->memory + y * kPitch, &wanted[y * kTileSide], kTileSide)) return false;
     }
     return true;
-}
-
-void TellOfWrite(uint32_t address, uint32_t length)
-{
-    REX_KERNEL_MEMORY()->TriggerPhysicalMemoryCallbacks(rex::thread::global_critical_region::AcquireDirect(), address, length, true, true);
 }
 
 bool Write(Shown& all)

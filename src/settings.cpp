@@ -67,6 +67,9 @@
 REXCVAR_DEFINE_STRING(button_icons, "xbox", "Game", "The buttons that the menus show")
     .allowed({"xbox", "playstation"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_STRING(title_screen, "new", "Game", "The title screen: with the new name on it, or the game's own")
+    .allowed({"new", "original"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 namespace sf3tsoereborn {
 
@@ -140,12 +143,13 @@ constexpr std::array kGameDefaults = {
 // the generic DrawCvarWidget path, but are still listed here so the generic
 // Reset-All / restart-tracking loops cover them; GetFlagInfo/ResetToDefault
 // etc. no-op harmlessly for "vulkan_device" on a build without Vulkan.
-constexpr std::array<const char*, 24> kBasicCvarNames = {
+constexpr std::array<const char*, 25> kBasicCvarNames = {
     "fullscreen",    "resolution",  "resolution_scale",  "user_name",     "user_language", "gpu_backend",
     "vulkan_device", "gpu_plugin",  "audio_mute",    "audio_volume",
     "swap_post_effect", "present_effect", "vulkan_allow_present_mode_immediate", "mnk_mode",
     "show_game_fps", "button_icons", "show_online_ping", "online_friends",
-    "online_friends_only", "draw_filter", "crt_filter", "crt_strength", "screen_curve", "fullscreen_in_front"};
+    "online_friends_only", "draw_filter", "crt_filter", "crt_strength", "screen_curve", "fullscreen_in_front",
+    "title_screen"};
 
 
 // audio_volume is stored (and applied to samples by the SDL audio driver) as
@@ -738,7 +742,16 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     DrawDlc();
     DrawMusic();
     DrawOldStages();
+    DrawTitle();
     DrawHd();
+  }
+
+  // The game's files are changed as it starts (menu/title_name.h), so this counts from the next start.
+  void DrawTitle() {
+    ImGui::SeparatorText("Title screen");
+    static constexpr std::pair<const char*, const char*> kTitles[] = {{"new", "New name"}, {"original", "The original"}};
+    DrawChoice("title_screen", "Title screen", kTitles);
+    Note("ULTRA over the game's logo and ONLINE under it, or the title screen as the game came. Shown at the next start.");
   }
 
   void DrawHd() {

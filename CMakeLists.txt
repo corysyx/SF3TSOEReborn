@@ -140,6 +140,7 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/pads.cpp
     src/menu/stats_overlay.cpp
     src/menu/tidy_screens.cpp
+    src/menu/title_name.cpp
     src/video/crt_filter.cpp
     src/video/filter_row.cpp
     src/video/window_mode.cpp
@@ -157,6 +158,7 @@ set(SF3TSOEREBORN_SOURCES
     src/rules/match_rules.cpp
     src/rules/rules_hook.cpp
     src/rules/custom_combo.cpp
+    src/rules/combo_finish_look.cpp
     src/rules/full_gauge.cpp
     src/rules/gauge_numbers.cpp
     src/xbox_live.cpp

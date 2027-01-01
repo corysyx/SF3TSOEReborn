@@ -27,6 +27,7 @@ add_subdirectory(two_pcs)
 # Dip switch rules (Track B)
 add_host_test(match_rules_test match_rules_test.cpp ${REPO_SRC}/rules/match_rules.cpp)
 add_host_test(custom_combo_test custom_combo_test.cpp ${REPO_SRC}/rules/custom_combo.cpp)
+add_host_test(combo_finish_look_test combo_finish_look_test.cpp)
 add_host_test(button_release_test button_release_test.cpp ${REPO_SRC}/moves/button_release.cpp)
 add_host_test(full_gauge_test full_gauge_test.cpp ${REPO_SRC}/rules/full_gauge.cpp ${REPO_SRC}/rules/gauge_numbers.cpp ${REPO_SRC}/rules/custom_combo.cpp)
 add_host_test(demo_test demo_test.cpp ${REPO_SRC}/demo/scenes.cpp ${REPO_SRC}/moves/move_list.cpp ${REPO_SRC}/moves/new_moves.cpp ${REPO_SRC}/moves/versions.cpp ${REPO_SRC}/colours/redrawn.cpp ${REPO_SRC}/colours/fighter_picture.cpp)
@@ -117,4 +118,7 @@ target_include_directories(old_stage_look PRIVATE ${REPO_SRC})
 add_host_test(old_stage_file_test old_stage_file_test.cpp ${REPO_SRC}/menu/old_stage_file.cpp)
 add_host_test(tidy_screens_test tidy_screens_test.cpp ${REPO_SRC}/menu/tidy_screens.cpp ${REPO_SRC}/menu/menu_pages.cpp ${REPO_SRC}/menu/menu_pad.cpp
               ${REPO_SRC}/colours/menu_row.cpp ${REPO_SRC}/lobby/game_font.cpp)
+# The new name on the title screen
+add_host_test(title_name_test title_name_test.cpp ${REPO_SRC}/menu/title_name.cpp ${REPO_SRC}/menu/button_icons.cpp ${REPO_SRC}/colours/menu_row.cpp
+              ${REPO_SRC}/lobby/game_font.cpp)
 add_host_test(old_stage_moving_test old_stage_moving_test.cpp ${REPO_SRC}/menu/old_stage_moving_file.cpp ${REPO_SRC}/lobby/game_font.cpp)

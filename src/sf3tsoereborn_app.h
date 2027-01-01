@@ -45,8 +45,10 @@
 #include "menu/music_screen.h"
 #include "menu/old_stage_moving_here.h"
 #include "menu/old_stages_here.h"
+#include "menu/title_name.h"
 #include "name.h"
 #include "menu/pad_players.h"
+#include "rules/combo_finish_look.h"
 #include "settings.h"
 #include "video/crt_filter.h"
 #include "video/window_mode.h"
@@ -137,6 +139,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     sf3tsoereborn::menu::ConnectPads(static_cast<rex::input::InputSystem*>(runtime()->input_system()));
 
     sf3tsoereborn::menu::ShowPlayStationButtons(rex::cvar::GetFlagByName("button_icons") == "playstation");
+    sf3tsoereborn::menu::ShowNewName(rex::cvar::GetFlagByName("title_screen") != "original");
 
     // Before the row below, which changes the options screen too when the filters can work
     sf3tsoereborn::video::Prepare(user_settings_path());
@@ -163,6 +166,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
         [this] { guest_frame_count_.fetch_add(1, std::memory_order_relaxed); });
     // What moves on the old stages, between two pictures
     runtime()->mod_registry()->RegisterTick([] { sf3tsoereborn::menu::OnShownPicture(); });
+    // The K.O. burst after a custom combo, in its own colours
+    runtime()->mod_registry()->RegisterTick([] { sf3tsoereborn::rules::ShowComboFinishLook(); });
     SetGuestFrameStats([this]() -> rex::ui::FrameStats {
       rex::ui::FrameStats stats;
       uint64_t count = guest_frame_count_.load(std::memory_order_relaxed);

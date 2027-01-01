@@ -39,6 +39,7 @@
 #include "lobby/lobby_overlay.h"
 #include "menu/button_icons.h"
 #include "menu/tidy_screens.h"
+#include "menu/title_name.h"
 #include "video/crt_filter.h"
 
 namespace sf3tsoereborn::colours {
@@ -613,14 +614,27 @@ void MountMenuRow(rex::Runtime& runtime, const std::filesystem::path& game_files
         REXLOG_INFO("[colours] life bars: {}", whole ? "the player's own colours" : "the picture isn't as expected; the normal colours");
     }
 
-    // The start screen and the messages, only for their PlayStation icons
+    // The start screen: our name on the title, and the PlayStation icons there and in the messages. Those first: they know a file by its
+    // length. Without either there is no copy, and the game takes the player's own file.
     std::filesystem::remove(copies / "zip" / kStartZip, error);
-    if (menu::PlayStationButtons()) {
-        const Bytes whole = WithPlayStationIcons(ReadFile(game_files / "zip" / kStartZip), menu::StartMenusWithIcons());
-        std::ofstream copy(copies / "zip" / kStartZip, std::ios::binary);
-        copy.write(reinterpret_cast<const char*>(whole.data()), std::streamsize(whole.size()));
-        copy.close();
-        if (!copy || whole.empty()) std::filesystem::remove(copies / "zip" / kStartZip, error);
+    if (menu::PlayStationButtons() || menu::NewNameShown()) {
+        Bytes whole = ReadFile(game_files / "zip" / kStartZip);
+        if (menu::PlayStationButtons()) whole = WithPlayStationIcons(std::move(whole), menu::StartMenusWithIcons());
+        bool named = false;
+        if (menu::NewNameShown()) {
+            const char* why = "";
+            auto with_name = menu::ZipWithNewName(whole, why);
+            named = with_name.has_value();
+            if (named) whole = std::move(*with_name);
+            else REXLOG_WARN("[title] the title screen isn't as expected ({}); it keeps the game's own name", why);
+        }
+        if (named || menu::PlayStationButtons()) {
+            std::ofstream copy(copies / "zip" / kStartZip, std::ios::binary);
+            copy.write(reinterpret_cast<const char*>(whole.data()), std::streamsize(whole.size()));
+            copy.close();
+            if (!copy || whole.empty()) std::filesystem::remove(copies / "zip" / kStartZip, error);  // half a file would be worse than none
+            else if (named) REXLOG_INFO("[title] the title screen has the new name");
+        }
     }
 
     // The same folder again under another name, with the copy on top of it. Mods stay above both.

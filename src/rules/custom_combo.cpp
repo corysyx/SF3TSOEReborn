@@ -1,5 +1,7 @@
 #include "rules/custom_combo.h"
 
+#include "rules/combo_finish_look.h"
+
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -51,6 +53,9 @@ constexpr uint32_t kDone = 0x8338AB20, kDoneSize = 36, kFirstCommand = 20, kFirs
 // Of the input, two bytes for each command: for how many frames it can still come out, or -1 when the fighter doesn't have it, and what it is.
 constexpr uint32_t kReadyFor = 0x0B, kAbout = 0xEB;
 constexpr uint32_t kOneAtATime = 0x0800, kDuringSuper = 0x1000;        // kAbout: throws a fireball; only while a Super Art with a timer runs
+// How a round ended: 2 in the first of these when somebody is down; 0 in the second when it's one of them by a usual hit, 1: both; who won; and what sort of hit it was, where any of kSuperFinish has the burst.
+constexpr uint32_t kDown = 0x834305C0, kHowDown = 0x834305C2, kWinner = 0x83435DB2, kLastHit = 0x83431098;
+constexpr uint32_t kSuperFinish = 0x980, kBurst = 0x85;
 constexpr uint32_t kRoundOver = 0x833C3E50;                            // no moves start any more
 // Of a Super Arts Gauge
 constexpr uint32_t kReady = 0x0A, kSpeed = 0x0D, kStep = 0x10, kPart = 0x11, kExStep = 0x12, kTimed = 0x13, kStart = 0x14, kLength = 0x16,
@@ -372,6 +377,21 @@ void StopShots(uint8_t* base, uint32_t fighter, uint32_t frames)
 }
 
 Shots ShotsOf(const uint8_t* base, uint32_t fighter) { return {base[fighter + kOwnShots], base[fighter + kShadowShots]}; }
+
+bool FinishedByCombo(const uint8_t* base)
+{
+    return Half(base, kDown) == 2 && !Half(base, kHowDown) && !(Half(base, kLastHit) & kSuperFinish) && base[kWinner] < 2 && ComboLeft(base, kFighters + kFighterSize * base[kWinner]);
+}
+
+bool MarkBurst(uint8_t* base)
+{
+    for (uint32_t object = kObjects; object < kObjects + kObjectSize * uint32_t(kObjectCount); object += kObjectSize) {
+        if (!base[object] || Half(base, object + kType) != kBurst || Half(base, object + kFlight)) continue;  // the last: it has begun already
+        base[object + kBurstOfCombo] = 1;
+        return true;
+    }
+    return false;
+}
 
 Press PressCombo(uint8_t* base, uint32_t fighter, int frames)
 {

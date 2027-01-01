@@ -559,3 +559,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   than its three values. Half the CRT strength no longer shows a second picture at the rim. 2. *RANDOM* on STAGE SELECT draws from the game's stages and the old ones as one list; online only from those that both have:
   [old-stages.md](../old-stages.md). 3. *Old stages*: the parrot in 2nd Impact's grotto lands, the girl in New Generation's antique shop and the sleeper in its grotto move as a round starts. The stages have to be made again for
   that. Compared on software Direct3D 12 and Vulkan, the options screen played by a script, RANDOM's hooks with a stand-in for the game. **Not yet in the real game.** Waiting for the player's choice: the title screen.
+- 2027-01-01 (Track A): **the new name on the title screen** (ULTRA on top of the game's own logo, ONLINE on the plate; the user chose the look), made as the game starts from the player's own file, which isn't
+  changed; Esc, Extras, "Title screen" puts the original back. How: [hd-menus.md](../hd-menus.md). **A K.O. by a custom combo plays the Super Art's burst of light, in purple**; a Super Art's own stays
+  orange. How: [dip-switches.md](dip-switches.md). `kOnlineVersion` **34** (the burst is part of the fight). All host tests pass. **Not yet in the real game.**

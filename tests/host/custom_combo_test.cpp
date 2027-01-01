@@ -244,6 +244,28 @@ int main()
         CHECK(!ComboLeft(base, f) && base[kGauge + 0x23] == 1 && base[kGauge + 0x0A] == 0xFF && !base[kGauge + 0x13] && flags(f) == kOff);
         CHECK(base[f + 0x400] == 0 && base[f + 0x401] == 0 && base[display + 0x25] == 4);
         half(f + 0x26, 0), half(f + 0x28, 0), half(other + 0x26, 0);
+
+        // The K.O.: the purple burst is for the winner's own combo, and not for a Super Art
+        constexpr uint32_t kDown = 0x834305C0, kLastHit = 0x83431098, kBurst = 0x8338B680 + 7 * 0x700;
+        half(kDown, 2), base[0x83435DB2] = uint8_t(player), half(f + 0x468, 50);
+        CHECK(FinishedByCombo(base));
+        for (const uint32_t super : {0x80u, 0x100u, 0x800u}) {
+            half(kLastHit, super);
+            CHECK(!FinishedByCombo(base));
+        }
+        half(kLastHit, 0x200), base[0x83435DB2] = uint8_t(1 - player);
+        CHECK(!FinishedByCombo(base));  // the one in a combo lost
+        base[0x83435DB2] = uint8_t(player), half(kDown + 2, 1);
+        CHECK(!FinishedByCombo(base));  // both are down: the winner's number is an old one then
+        half(kDown + 2, 0), half(kDown, 1);
+        CHECK(!FinishedByCombo(base));  // nobody is
+        half(kDown, 2), half(f + 0x468, 0);
+        CHECK(!FinishedByCombo(base) && !MarkBurst(base));
+        base[kBurst] = 1, half(kBurst + 8, 0x85), half(kBurst + 0x24, 2);
+        CHECK(!MarkBurst(base) && !base[kBurst + 0x6F1]);  // one that plays already
+        half(kBurst + 0x24, 0);
+        CHECK(!base[kBurst + 0x6F1] && MarkBurst(base) && base[kBurst + 0x6F1] == 1);
+        std::fill(base + kBurst, base + kBurst + 0x700, uint8_t(0)), half(kDown, 0), half(kLastHit, 0);
     }
     if (!g_failed) std::puts("all checks passed");
     return g_failed != 0;
