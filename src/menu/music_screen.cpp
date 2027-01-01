@@ -20,10 +20,12 @@
 #include <rex/ui/imgui_drawer.h>
 
 #include "colours/colour_editor.h"
+#include "colours/colour_screen.h"
 #include "colours/menu_row.h"
 #include "lobby/lobby_overlay.h"
 #include "menu/music_choice.h"
 #include "menu/music_draw.h"
+#include "menu/music_match.h"
 #include "menu/music_rewind_hook.h"
 #include "menu/old_music.h"
 #include "menu/old_stages_here.h"
@@ -53,6 +55,7 @@ struct State {
     MusicOptions options;
     std::string old_stage;                  // the id of the old stage that the match is on; empty: it isn't on one
     std::string old_song;                   // and its fighter's song (old_stages_here.h)
+    std::optional<MatchMusic> match;        // the match that's on, or was last: its place has the fighters' themes, or training's songs
     Turns turns{std::random_device{}()};    // whose turn it is in each place, with random numbers of its own
     bool changed = false;                   // the game's list has to be brought up to date
     std::optional<Song> preview;            // to be heard, or with `quiet` the menu's own song again
@@ -72,6 +75,8 @@ State& TheState()
 int LikeOf(std::string_view id) { return id == kRedMoon ? PlaceOfOld(id) : -1; }
 
 Plan PlanHere(const State& state, const std::string& place) { return PlanOf(state.packs, state.library, state.choice, state.options, place, LikeOf(place)); }
+Plan PlanHere(const State& state, const MatchMusic& match) { return MatchPlan(state.packs, state.library, state.choice, state.options, match); }
+Plan WinPlanHere(const State& state) { return WinPlan(state.packs, state.library, state.choice, state.options); }
 
 // After any change. The menus' songs are heard already, those of the stages come with the next match.
 void SyncTurns(State& state)
@@ -83,6 +88,11 @@ void SyncTurns(State& state)
     for (const auto& [id, order] : state.options.orders) places.insert(id);
     for (const auto& [id, list] : state.options.plays) places.insert(id);
     for (const std::string& place : places) state.changed |= state.turns.Sync(PlanHere(state, place), place == "16" || place == "18");
+    // Each theme by itself, in a place that no choice can be for: its turns are its own, or its playlist's. No theme there: the plan is that place's.
+    for (const auto& [fighter, theme] : state.options.themes)
+        if (const Plan plan = PlanOf(state.packs, state.library, state.choice, state.options, "", -1, {fighter}); !plan.turns.empty())
+            state.changed |= state.turns.Sync(plan);
+    state.changed |= state.turns.Sync(WinPlanHere(state));
 }
 
 void Use(State& state, const MusicChoice& choice, const MusicOptions& options)
@@ -95,7 +105,11 @@ void Use(State& state, const MusicChoice& choice, const MusicOptions& options)
         REXLOG_INFO("[music] {}{}", text.empty() ? "the game's own songs" : "stage=pack: " + text, saved ? "" : " (couldn't be saved)");
     }
     if (options != state.options) {
-        state.changed |= options.orders != state.options.orders || options.plays != state.options.plays || options.playlists != state.options.playlists;
+        // All of them but how the menu looks and the favourites (those count through their playlist, which SyncTurns sees): themes too, and
+        // whatever comes later.
+        MusicOptions heard = options;
+        heard.advanced = state.options.advanced, heard.sort = state.options.sort, heard.favourites = state.options.favourites;
+        state.changed |= heard != state.options;
         state.options = options;
         if (!SaveMusicOptions(state.options_file, options)) REXLOG_WARN("[music] favourites, orders and playlists couldn't be saved");
     }
@@ -140,15 +154,23 @@ void Measure(State& state)
 }
 
 // What the player chose. An old stage has its own choice, and without one its own fighter's song, from the music pack of that game. Without that
-// pack it has Urien's. The red moon has what Akuma's stage has, unless something is chosen for it.
+// pack it has Urien's. The red moon has what Akuma's stage has, unless something is chosen for it. The place of the match has what the match plays
+// by: training's songs, or a fighter's theme. And the page after a match has its song where the game's own is.
 std::vector<Song> Songs(const State& state)
 {
     auto songs = ChosenSongs(state.game, state.packs, state.choice, state.options, state.library, state.turns);
-    if (state.old_stage.empty()) return songs;
-    const int place = PlaceOfOld(state.old_stage);
-    if (const Plan plan = PlanHere(state, state.old_stage); !plan.songs.empty())
-        return WithSongs(std::move(songs), place, SongsOf(state.packs, state.turns.Now(plan.turns).value_or(plan.songs[0])));
-    if (const auto own = FindSong(state.packs, state.old_song)) return WithSongs(std::move(songs), place, SongsOf(state.packs, *own));
+    const auto now = [&](const Plan& plan) { return SongsOf(state.packs, state.turns.Now(plan.turns).value_or(plan.songs[0])); };
+    if (!state.old_stage.empty()) {
+        const int place = PlaceOfOld(state.old_stage);
+        if (const Plan plan = PlanHere(state, state.old_stage); !plan.songs.empty())
+            songs = WithSongs(std::move(songs), place, now(plan));
+        else if (const auto own = FindSong(state.packs, state.old_song))
+            songs = WithSongs(std::move(songs), place, SongsOf(state.packs, *own));
+    }
+    // Not on an old stage that has been left since: the next match says where it is.
+    if (state.match && (state.match->key == std::to_string(state.match->place) || state.match->key == state.old_stage))
+        if (const Plan plan = PlanHere(state, *state.match); !plan.songs.empty()) songs = WithSongs(std::move(songs), state.match->place, now(plan));
+    if (const Plan plan = WinPlanHere(state); !plan.songs.empty()) songs = WithWinSong(std::move(songs), state.packs, now(plan));
     return songs;
 }
 
@@ -344,6 +366,9 @@ REX_EXTERN(sub_821E3B20);         // (list, number*) where the list has the addr
 REX_EXTERN(sub_821E3510);         // (number) the same song of the set that the player picked in the game's options
 REX_EXTERN(sub_821E0258);         // (sound*, number, 1 to go by the player's set) plays a song in place of what that sound was
 REX_EXTERN(sub_821E0AE8);         // (sound, the song's volume, the player's) how loud
+REX_EXTERN(__imp__sub_82387E60);  // the page after a match, a step each frame; not 0: it's over. Arcade has two of them
+REX_EXTERN(__imp__sub_823885C8);
+REX_EXTERN(__imp__sub_82487678);  // (player, sound*) stops a sound
 
 namespace {
 
@@ -355,10 +380,20 @@ constexpr uint32_t kLoudness = 0x8350EBD8;
 constexpr uint32_t kAsked = 0x8350EBD0;   // what was asked for and hasn't begun: 1, what to do, how, the song's number + 1 (four half words)
 constexpr uint32_t kNameSize = 0x34, kKind = 0x34, kVolume = 0x3C, kFirst = 0x40, kLast = 0x44, kNumber = 0x48;  // of a song
 constexpr uint32_t kSpare = 63;  // a song that no stage and no menu has: "64_Remix". It lends its place to one that's tried
+constexpr uint32_t kFight = 0x82E3C1A4;   // the fight's song, for the sound player; -1: none
+// The music's step keeps these half words, and online play saves them with the fight: only read here. What it was asked for last (a number + 1), the
+// song that it began last, and 1 when that was begun as one that goes round. It lets such a song go on when the same number is asked for again.
+constexpr uint32_t kWanted = 0x83440864, kHeard = 0x83441080, kRound = 0x83440870;
+constexpr uint32_t kPlayer = 0x83358A00;
+constexpr uint32_t kMode = 0x83435412;    // 0 arcade, 1 versus, 2 online, 3 training, 4 parry training, 5 replay
+constexpr uint32_t kFighters = 0x83430FBC;  // one byte for each player, there since the mode was set up
+constexpr uint32_t kHuman = 0x83430FAF, kComputer = 0x834350C0;  // arcade: which side each is (0x822D5600 sets both)
+constexpr uint32_t kTwoPeople = 0x83430FD5;
 
 bool g_read = false;           // the game has its list
 std::vector<Song> g_now;       // what it says; only the game's own thread uses these
 std::optional<std::pair<uint32_t, uint32_t>> g_before;  // the menu's own song while another is tried: number, by the player's set
+bool g_win_over = false;       // the page after a match has just ended where nothing fades its song out
 
 uint32_t Word(const uint8_t* base, uint32_t at)
 {
@@ -369,6 +404,21 @@ void PutWord(uint8_t* base, uint32_t at, uint32_t value)
 {
     uint8_t* const b = rex::memory::GuestPtr<uint8_t*>(base, at);
     for (int i = 0; i < 4; ++i) b[i] = uint8_t(value >> (24 - 8 * i));
+}
+
+uint8_t Byte(const uint8_t* base, uint32_t at) { return *rex::memory::GuestPtr<uint8_t*>(const_cast<uint8_t*>(base), at); }
+uint32_t Half(const uint8_t* base, uint32_t at) { return Word(base, at) >> 16; }
+
+// Only read: the fighters are part of what online play saves, and the same on both PCs; who's mine and the mode aren't part of the fight.
+sf3tsoereborn::menu::MatchFacts Facts(const uint8_t* base)
+{
+    sf3tsoereborn::menu::MatchFacts facts;
+    facts.mode = Byte(base, kMode);
+    facts.first = Byte(base, kFighters), facts.second = Byte(base, kFighters + 1);
+    if (const auto own = sf3tsoereborn::colours::OwnPlayer(base)) facts.own = int(*own);
+    facts.human = Byte(base, kHuman), facts.computer = Byte(base, kComputer);
+    facts.two = Byte(base, kTwoPeople) != 0;
+    return facts;
 }
 
 // The game's functions, on a copy of the registers and further down the stack, so that its own call carries on untouched
@@ -463,8 +513,10 @@ REX_HOOK_RAW(sub_821E2EC0)
     state.changed = false;
 }
 
-// A match begins, and its song hasn't: the moment to move on to the next one of a playlist. The rounds after the first keep what was picked. Which
-// place it is the game itself says with the number that it asks for: arcade mode has Q's song against Q, wherever that is.
+// A match begins, and its song hasn't: the moment to say what this match plays by, and to move on to the next song of it. The rounds after the first
+// keep what was picked. Which place it is the game itself says with the number that it asks for: arcade mode has Q's song against Q, wherever that
+// is. Gill's entrance asks for nothing here, and the stage's song comes through here after it; the bonus games have numbers of their own and stay
+// as they are.
 REX_HOOK_RAW(sub_8231E928)
 {
     using namespace sf3tsoereborn::menu;
@@ -477,21 +529,53 @@ REX_HOOK_RAW(sub_8231E928)
     if (!FirstSongOfMatch()) return;  // the game may ask twice, and online play may go back a little and do this again
     State& state = TheState();
     const std::lock_guard lock(state.mutex);
-    // It goes on without a break: another song would come in at its middle.
+    // It goes on without a break, as when training starts over: another song would come in at its middle. The game itself only lets it go on then.
     if (Word(base, kPlaying) && Word(base, kPlaying + 8) == number - 1) return;
+    if (GoesOn(number, Half(base, kHeard), Half(base, kRound) != 0)) return;
     const int place = PlaceOfSong(state.game, number - 1);
     if (place < 0) return;
-    // An old stage has its own songs, or when none is there now the place's, and then it's those that move on (as in Songs()).
-    const Plan old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage) ? PlanHere(state, state.old_stage) : Plan{};
-    // With its fighter's own song from a pack, neither.
-    const bool fighters = old.songs.empty() && !state.old_stage.empty() && place == PlaceOfOld(state.old_stage) && FindSong(state.packs, state.old_song);
-    if (!fighters) state.changed |= state.turns.Next(old.songs.empty() ? PlanHere(state, std::to_string(place)).turns : old.turns);
-    for (const char* menus : {"16", "18"}) state.changed |= state.turns.Next(menus);  // heard after the match
+    const bool old = !state.old_stage.empty() && place == PlaceOfOld(state.old_stage);
+    const MatchFacts facts = Facts(base);
+    MatchMusic match = MusicOf(facts, place, old ? state.old_stage : std::to_string(place), old ? LikeOf(state.old_stage) : -1);
+    Plan plan = PlanHere(state, match);
+    // An old stage with nothing to play by has its fighter's own song from a pack, which has no turns, or without that pack the place's, and then
+    // it's those that move on (as in Songs()).
+    if (plan.songs.empty() && old && !FindSong(state.packs, state.old_song)) plan = PlanHere(state, std::to_string(place));
+    state.changed |= NextMatch(state.turns, plan);
+    if (!state.match || *state.match != match) {
+        REXLOG_INFO("[music] a match: mode {}, fighters {} and {}, mine {}, place {}: {}", facts.mode, facts.first, facts.second,
+                    MineOf(facts).value_or(-1), match.key, plan.songs.empty() ? "its normal song" : plan.turns);
+        state.match = std::move(match);
+        state.changed = true;
+    }
     if (!std::exchange(state.changed, false)) return;
     auto songs = Songs(state);
     const auto first = std::ranges::find(songs, number - 1, &Song::id);
     if (first != songs.end()) REXLOG_INFO("[music] the next song: {}", first->name);
     Update(before, base, std::move(songs));
+}
+
+// The page after a match. Arcade fades its song out nine frames before the page ends (0x8238856C), and after a match of two on one PC the next page
+// does (0x82319018). After a match online and after a replay nothing asks for anything, which is right for the game's own song: it's short, and heard
+// once. A chosen one may be long or go round, so it's stopped once the page is over: by OnMusicFrame, outside the frames that online play may take
+// back.
+void AfterWinPage(const PPCContext& ctx, const uint8_t* base)
+{
+    using namespace sf3tsoereborn::menu;
+    static bool was_over = false;  // once for each page, should the game ask again after its end
+    const bool over = ctx.r3.u32 & 0xFFFF;
+    if (std::exchange(was_over, over) || !over || !g_read) return;
+    g_win_over = Byte(base, kMode) != kArcadeMode && Byte(base, kMode) != kVersusMode;
+}
+REX_HOOK_RAW(sub_82387E60)
+{
+    __imp__sub_82387E60(ctx, base);
+    AfterWinPage(ctx, base);
+}
+REX_HOOK_RAW(sub_823885C8)
+{
+    __imp__sub_823885C8(ctx, base);
+    AfterWinPage(ctx, base);
 }
 
 void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
@@ -508,6 +592,19 @@ void sf3tsoereborn::menu::OnMusicFrame(const PPCContext& ctx, uint8_t* base)
     if (state.changed) {
         state.changed = false;
         if (Update(ctx, base, Songs(state))) Play(ctx, base, Word(base, kPlaying + 8), Word(base, kPlaying + 12));
+    }
+    if (std::exchange(g_win_over, false)) {
+        const auto now = std::ranges::find(g_now, kWinSong, &Song::id), own = std::ranges::find(state.game, kWinSong, &Song::id);
+        const bool chosen = now != g_now.end() && own != state.game.end() && *now != *own;
+        // Still the page's song, and the game has asked for nothing since. Straight at the sound player, as the music's step stops one: nothing that
+        // online play saves is written, so the fight and the other PC never know.
+        const bool page = Half(base, kWanted) == kWinSong + 1 && Half(base, kHeard) == kWinSong + 1;
+        const bool still = !Half(base, kAsked) && page && Word(base, kFight) != 0xFFFFFFFF;
+        if (StopsAfterWin(Byte(base, kMode), chosen) && still) {
+            if (Word(base, kPlaying) == kFight) PutWord(base, kPlaying, 0), PutWord(base, kPlaying + 4, 0), PutWord(base, kPlaying + 8, 0xFFFFFFFF);
+            Run(ctx, base, &__imp__sub_82487678, Word(base, kPlayer), kFight);
+            REXLOG_INFO("[music] the page after the match is over: its song stops");
+        }
     }
     if (state.menu && std::exchange(state.ask_own, false)) {
         std::array<uint8_t, kMusicPlaces> own{};

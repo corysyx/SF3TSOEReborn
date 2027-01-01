@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <random>
 #include <set>
 
 #include "colours/colour_editor.h"
@@ -43,6 +44,14 @@ std::vector<Song> Pack(const std::string& name, std::initializer_list<int> stage
 }
 bool IsNumber(const std::string& text) { return text.find_first_not_of("0123456789") == std::string::npos; }
 }  // namespace
+
+// Of this run alone: two at once would read each other's files
+std::filesystem::path OwnFolder()
+{
+    static const auto folder = std::filesystem::temp_directory_path() / ("sf3-music-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(folder);
+    return folder;
+}
 
 int main(int count, char** words)
 {
@@ -179,8 +188,10 @@ int main(int count, char** words)
         for (const uint32_t button : buttons) wish = on.Press(button);
         return wish;
     };
-    CHECK(menu.Groups().size() == 4 && menu.Groups()[0].entries.size() == 17 && menu.Groups()[1].entries.size() == 1 && menu.Groups()[2].entries[0].old == "ng-hot-spring" && menu.Groups()[3].entries.size() == 2);
-    CHECK(I(all, {}, own).Groups().size() == 2);  // no old stages on this PC
+    // The fighters are a group too, but only the advanced view shows it; training and the page after a match are with the menus
+    CHECK(menu.Groups().size() == 5 && menu.Groups()[0].entries.size() == 17 && menu.Groups()[1].entries.size() == 1 && menu.Groups()[2].entries[0].old == "ng-hot-spring" && menu.Groups()[4].entries.size() == 4);
+    CHECK(menu.Groups()[3].themes && menu.Groups()[3].entries.size() == 20 && menu.Tabs() == std::vector<int>({0, 1, 2, 4}));
+    CHECK(I(all, {}, own).Groups().size() == 3 && I(all, {}, own).Tabs().size() == 2);  // no old stages on this PC
     CHECK(menu.Here().name == "EVERYTHING" && menu.SetInUse() == kArranged && press(menu, {P::kUp}) == Wish::kNothing && menu.Here().name == "UNKNOWN");
     press(menu, {P::kUp, P::kUp});
     CHECK(menu.Here().name == "Q" && menu.InUse(menu.Here()) == SongList({{kArranged, 13, 0}}) && !menu.Changed(menu.Here()));
@@ -313,6 +324,212 @@ int main(int count, char** words)
     CHECK(copy.Ticks() == 3 && press(copy, {P::kRT, P::kRT}) == Wish::kSave && copy.Shown() == I::Page::kPlaces && here_is(copy, "AMERICA"));
     CHECK(ToText(copy.Choice()) == "0=1,2:9,2 1=2:9 9=1,2,4:3 16=1:0,2:9,2:0 17=1:0,2:9,2:0 3s-red-moon=1:0,2:9,2:0 san-francisco=1:0,2:9,2:0" || (std::printf("%s\n", ToText(copy.Choice()).c_str()), false));
     CHECK(copy.Options().orders.size() == 5 && copy.Options().orders.at("16") == Order::kInOrder && copy.Options().orders.at("3s-red-moon") == Order::kInOrder && copy.Options().orders.at("san-francisco") == Order::kInOrder);
+
+    // A fighter's theme: as it's saved, and what a match plays with it
+    {
+        const std::string text = "music-options view=simple sort=name list.1=MIX/4:4,2:9:1,4:13 theme.chun-li=list:1 theme.ken=list:bosses theme.ryu=4:4,2:9:1 theme-order.ryu=in-order theme-off.14=1 "
+                                 "theme-off.ng-hot-spring=1";
+        const auto read = MusicOptionsFrom(text);
+        CHECK(read && ToText(*read) == text && read->themes.size() == 3 && read->themes.at("ryu").order == Order::kInOrder && read->themes.at("ryu").songs.size() == 2);
+        CHECK(read && read->themes.at("chun-li").list == "1" && read->themes.at("chun-li").songs.empty() && read->no_themes.contains("14"));
+        // What can't be: no songs, a playlist that isn't there, any song, an order alone, a name that's none. The last word of two counts
+        const auto odd = MusicOptionsFrom("music-options theme.ryu= theme.ken=list:9 theme.alex=1:0 theme-order.alex=random theme-order.q=in-order theme.Ryu=1:0 theme.=1:0 theme.yun=1:0 theme.yun=list:arcade "
+                                          "theme-off.3=0 theme-off.A=1 theme.sean=9:9,x");
+        CHECK(odd && ToText(*odd) == "music-options view=simple sort=name theme.alex=1:0 theme.yun=list:arcade" || (std::printf("%s\n", ToText(*odd).c_str()), false));
+        CHECK(ToText(MusicOptions{}) == "music-options view=simple sort=name" && MusicOptionsFrom(ToText(*read)) == read);
+
+        CHECK(FighterKey(2) == "ryu" && FighterKey(0) == "gill" && FighterKey(15) == "chun-li" && FighterKey(19) == "remy" && FighterKey(20).empty() && FighterKey(-1).empty());
+        // Mine first; without one of my own, player 1's. Two of the same fighter are one
+        using Keys = std::vector<std::string>;
+        CHECK(ThemesOf(2, 11) == Keys({"ryu", "ken"}) && ThemesOf(2, 11, 1) == Keys({"ken", "ryu"}) && ThemesOf(2, 11, 0) == Keys({"ryu", "ken"}));
+        CHECK(ThemesOf(2, 2, 1) == Keys({"ryu"}) && ThemesOf(99, 17) == Keys({"q"}) && ThemesOf(-1, 40).empty());
+
+        const SongList library = Library(all);
+        const MusicChoice choice = MusicChoiceFrom("8=1:0,2:0 training=2:9 win-screen=1:0");
+        MusicOptions use = *MusicOptionsFrom("music-options list.1=MIX/4:4,2:9:1,4:13 list.2=GONE/3:1 use.5=1 theme.ryu=4:4,2:9:1 theme-order.ryu=in-order theme.chun-li=list:1 theme.q=3:1 theme.yun=list:2 "
+                                             "theme.necro=2:0 theme-off.3=1 theme-off.ng-hot-spring=1 never=4:4");
+        const auto plan = [&](const char* place, Keys fighters, int like = -1) { return PlanOf(all, library, choice, use, place, like, fighters); };
+        const auto same = [](const Plan& a, const Plan& b) { return a.turns == b.turns && a.songs == b.songs && a.order == b.order; };
+        // The theme comes before the place's songs, and those before the normal song; it has its own turns, in every place
+        CHECK(plan("8", {"ryu", "ken"}).songs == SongList({{4, 4, 0}, {2, 9, 1}}) && plan("8", {"ryu"}).turns == "theme ryu" && plan("8", {"ryu"}).order == Order::kInOrder);
+        CHECK(plan("0", {"ryu"}).turns == plan("8", {"ryu"}).turns && plan("san-francisco", {"ryu"}).songs.size() == 2);
+        CHECK(same(plan("8", {"ken", "alex"}), PlanOf(all, library, choice, use, "8")) && plan("8", {"ken"}).songs.size() == 2 && plan("0", {"ken"}).songs.empty() && same(plan("8", {}), PlanOf(all, library, choice, use, "8")));
+        // Both have one: mine. Only theirs has one: theirs
+        CHECK(plan("0", {"ryu", "necro"}).turns == "theme ryu" && plan("0", {"necro", "ryu"}).turns == "theme necro" && plan("0", {"ken", "necro"}).songs == SongList({{2, 0, 0}}));
+        // A playlist as a theme goes on where the stages with it are; "never" counts in a shuffle, and not for a song that's alone
+        CHECK(plan("0", {"chun-li"}).turns == PlanOf(all, library, choice, use, "5").turns && plan("0", {"chun-li"}).songs == SongList({{2, 9, 1}, {4, 13, 0}}));
+        CHECK(plan("0", {"ryu"}).songs.size() == 2);
+        // Its songs aren't there now (a pack that's away, a playlist that's gone): the next fighter's, or the place's
+        CHECK(plan("0", {"q", "ryu"}).turns == "theme ryu" && same(plan("8", {"q"}), plan("8", {})) && same(plan("8", {"yun"}), plan("8", {})) && plan("0", {"yun", "necro"}).turns == "theme necro");
+        // A place that keeps its own music, and one that's like another
+        CHECK(same(plan("3", {"ryu"}), plan("3", {})) && same(plan("ng-hot-spring", {"ryu"}), plan("ng-hot-spring", {})) && plan("3s-red-moon", {"ryu"}, 7).turns == "theme ryu");
+        CHECK(same(plan("3s-red-moon", {"ken"}, 8), PlanOf(all, library, choice, use, "3s-red-moon", 8)) && plan("3s-red-moon", {"ken"}, 8).songs.size() == 2);
+        // Training and the page after a match are places as an old stage is: saved with the choice, with orders, playlists and themes as the others
+        CHECK(ToText(choice) == "8=1:0,2:0 training=2:9 win-screen=1:0" && plan(kTrainingMusic, {}).songs == SongList({{2, 9, 0}}) && plan(kTrainingMusic, {"ryu"}).turns == "theme ryu");
+        CHECK(plan(kWinMusic, {}).songs == SongList({{1, 0, 0}}) && plan(kWinMusic, {}).turns == kWinMusic);
+        // Also by a playlist: it's heard at another time than the stages, and the menu's "next" has to name the song that the page plays
+        use.plays[kWinMusic] = use.plays.at("5");
+        CHECK(plan(kWinMusic, {}).songs.size() == 2 && plan(kWinMusic, {}).turns == kWinMusic);
+        use.plays.erase(kWinMusic);
+        use.no_themes.insert(kTrainingMusic);
+        CHECK(plan(kTrainingMusic, {"ryu"}).songs == SongList({{2, 9, 0}}));
+        // Each theme has its turn once a match, whatever the stage
+        Turns turns(3);
+        turns.Sync(plan("0", {"ryu"}));
+        std::vector<SongRef> heard;
+        for (const char* place : {"0", "8", "14"}) turns.Next(plan(place, {"ryu"}).turns), heard.push_back(*turns.Now(plan(place, {"ryu"}).turns));
+        CHECK(heard[0] != heard[1] && heard[0] == heard[2]);
+    }
+
+    // The fighters' themes in the menu: a tab of the advanced view, with the same pages as a place has. Training and the page after a match: two more places
+    {
+        MusicPacksSongs with_win = all;
+        with_win[kOtherSongs].push_back({"win", 0, 54, 60, 3, 4, 54});
+        const std::vector<OldPlace> stages{old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}};
+        const SongList library = Library(with_win);
+        const auto group = [](const I& on) { return on.Groups()[size_t(on.InGroup())].name; };
+        const auto to = [&](I& on, const char* name) {
+            for (int i = 0; i < 40 && !here_is(on, name); ++i) on.Press(P::kDown);
+            return here_is(on, name);
+        };
+        const auto text = [](const I& on) { return ToText(on.Options()); };
+        const auto has = [&](const I& on, const char* words) { return text(on).find(words) != std::string::npos; };
+        const auto at_row = [](const I& on) { return on.Rows()[size_t(on.RowAt())].ref; };
+        const auto plays = [&](const I& on, const char* place, std::vector<std::string> fighters) { return PlanOf(with_win, library, on.Choice(), on.Options(), place, -1, fighters); };
+
+        // The simple view: training has what the stage has, the page after a match its own song, and each can have any other
+        I simple(with_win, {}, own, stages);
+        press(simple, {P::kLB});
+        CHECK(group(simple) == "MENUS" && to(simple, "TRAINING") && simple.Here().Extra() && !simple.Here().Stage() && simple.InUse(simple.Here()).empty() && !simple.Changed(simple.Here()));
+        CHECK(simple.Here().about == "Instead of the stage's music, in Training." && press(simple, {P::kLeft, P::kRight, P::kY, P::kX, P::kLT, P::kRT}) == Wish::kNothing && simple.Choice() == none);
+        CHECK(press(simple, {P::kA}) == Wish::kNothing && simple.Shown() == I::Page::kSongs);
+        const SongRef first = at_row(simple);
+        CHECK(press(simple, {P::kA}) == Wish::kUse && simple.Choice().old.at(kTrainingMusic) == SongList{first} && press(simple, {P::kDown, P::kY, P::kB}) == Wish::kStop && simple.Changed(simple.Here()));
+        CHECK(simple.InUse(simple.Here()).size() == 2 && simple.CanOrder(simple.Here()) && press(simple, {P::kLT}) == Wish::kSave && simple.Options().orders.at(kTrainingMusic) == Order::kInOrder);
+        CHECK(ToText(simple.Choice()).starts_with("training=") && plays(simple, kTrainingMusic, {}).songs.size() == 2 && plays(simple, kTrainingMusic, {}).order == Order::kInOrder);
+        CHECK(press(simple, {P::kY}) == Wish::kNothing && simple.Asking() && press(simple, {P::kY}) == Wish::kSave && simple.Choice() == none && simple.Options().orders.empty());
+        CHECK(to(simple, "WIN SCREEN") && simple.Here().about == "The page after a match." && simple.InUse(simple.Here()) == SongList({{kOtherSongs, 54, 0}}) && !simple.Changed(simple.Here()));
+        CHECK(press(simple, {P::kA}) == Wish::kNothing && at_row(simple) == SongRef(kOtherSongs, 54, 0) && press(simple, {P::kA}) == Wish::kUse && simple.Choice() == none);  // its normal one is no choice
+        CHECK(press(simple, {P::kDown, P::kA, P::kB}) == Wish::kStop && simple.Choice().old.contains(kWinMusic) && simple.Changed(simple.Here()) && plays(simple, kWinMusic, {}).songs.size() == 1);
+        CHECK(press(simple, {P::kX}) == Wish::kPlay && press(simple, {P::kY}) == Wish::kSave && simple.Choice() == none);
+        CHECK(I(all, {}, own).Groups()[2].entries[3].normal == std::nullopt);  // without the game's file for it
+
+        // The advanced view has the fighters, by the game's numbers
+        I themes(with_win, {}, own, stages, *MusicOptionsFrom("music-options list.1=MIX/4:4,2:9:1,4:13"));
+        CHECK(press(themes, {P::kBack}) == Wish::kSave && themes.Tabs().size() == 5 && press(themes, {P::kRB, P::kRB, P::kRB}) == Wish::kNothing && group(themes) == "CHARACTERS");
+        const auto& fighters = themes.Groups()[3].entries;
+        for (size_t i = 0; i < fighters.size(); ++i) CHECK(fighters[i].Theme() && fighters[i].fighter == FighterKey(int(i)) && !fighters[i].Stage() && themes.RowsOf(fighters[i]).empty() && themes.InUse(fighters[i]).empty());
+        CHECK(fighters[0].name == std::string("GILL") && fighters[15].name == std::string("CHUN-LI") && fighters[19].name == std::string("REMY") && themes.WithTheme().empty());
+        // 20 rows: the cursor is always among those that are seen
+        for (int i = 0; i < 20; ++i) {
+            CHECK(themes.At() == i && themes.At() >= themes.First() && themes.At() < themes.First() + themes.Seen());
+            press(themes, {P::kDown});
+        }
+        CHECK(themes.At() == 0 && to(themes, "RYU") && press(themes, {P::kX, P::kY, P::kLT, P::kRT, P::kRight, P::kLeft}) == Wish::kNothing && !themes.InRows() && themes.Shown() == I::Page::kPlaces);
+        // A: the songs at once. One, then another with it, and an order: never any song
+        CHECK(press(themes, {P::kA}) == Wish::kNothing && themes.Shown() == I::Page::kSongs && !themes.InRows());
+        const SongRef one = at_row(themes);
+        CHECK(press(themes, {P::kA}) == Wish::kUse && themes.Options().themes.at("ryu").songs == SongList{one} && themes.Playing() == one && themes.Changed(themes.Here()) && themes.Choice() == none);
+        CHECK(press(themes, {P::kDown, P::kY}) == Wish::kSave && themes.Options().themes.at("ryu").songs.size() == 2 && press(themes, {P::kB}) == Wish::kStop && themes.Shown() == I::Page::kPlaces);
+        CHECK(themes.WithTheme().size() == 1 && themes.WithTheme()[0]->name == "RYU" && plays(themes, "0", {"ryu"}).turns == "theme ryu" && plays(themes, "0", {"ryu"}).songs.size() == 2);
+        CHECK(press(themes, {P::kLT}) == Wish::kSave && themes.OrderHere(themes.Here()) == Order::kInOrder && has(themes, "theme-order.ryu=in-order") && plays(themes, "0", {"ryu"}).order == Order::kInOrder);
+        CHECK(press(themes, {P::kLT}) == Wish::kSave && themes.OrderHere(themes.Here()) == Order::kRepeatOne && press(themes, {P::kLT}) == Wish::kSave && themes.OrderHere(themes.Here()) == Order::kShuffle && !has(themes, "theme-order"));
+        CHECK(press(themes, {P::kX}) == Wish::kPlay && themes.Playing() == one && press(themes, {P::kX}) == Wish::kStop && !themes.Playing());
+        // Y takes it away: several songs only after a question, and anything else is a no
+        CHECK(press(themes, {P::kY}) == Wish::kNothing && themes.Asking() && press(themes, {P::kLT}) == Wish::kSave && press(themes, {P::kY}) == Wish::kNothing && themes.Options().themes.at("ryu").songs.size() == 2);
+        // Copying: to other fighters, and to places; the order goes with it
+        CHECK(press(themes, {P::kUp, P::kRT}) == Wish::kNothing && themes.Shown() == I::Page::kPlaces && to(themes, "RYU") && press(themes, {P::kRT}) == Wish::kNothing && themes.Shown() == I::Page::kCopy);
+        CHECK(themes.CopyGroup() == 3 && themes.Targets().size() == 19 && themes.Targets()[0]->name == "GILL" && themes.Targets()[2]->name == "YUN");
+        press(themes, {P::kA, P::kRB});
+        CHECK(themes.CopyGroup() == 4 && themes.Targets().size() == 4 && press(themes, {P::kDown, P::kDown, P::kA, P::kRT}) == Wish::kNothing && themes.Ticks() == 2 && themes.Asking());
+        CHECK(press(themes, {P::kRT}) == Wish::kSave && themes.Options().themes.at("gill") == themes.Options().themes.at("ryu") && themes.Options().themes.at("gill").order == Order::kInOrder);
+        CHECK(themes.Choice().old.at(kTrainingMusic) == themes.Options().themes.at("ryu").songs && themes.Options().orders.at(kTrainingMusic) == Order::kInOrder && here_is(themes, "RYU"));
+        CHECK(press(themes, {P::kY, P::kY}) == Wish::kSave && !themes.Changed(themes.Here()) && !themes.Options().themes.contains("ryu") && themes.WithTheme().size() == 1 && !has(themes, "theme-order.ryu"));
+
+        // A playlist as a theme, from the same tab as for a place; taken off again; and one made while picking is the theme at once
+        CHECK(to(themes, "KEN") && press(themes, {P::kA, P::kRB, P::kRB}) == Wish::kNothing && themes.AtTab() == I::kPlaylists && themes.ListHere() == "1");
+        CHECK(press(themes, {P::kA}) == Wish::kSave && themes.ListOf(themes.Here()) == "1" && has(themes, "theme.ken=list:1") && themes.InUse(themes.Here()).size() == 3 && press(themes, {P::kA}) == Wish::kNothing);
+        CHECK(themes.UsedIn("1").size() == 1 && themes.UsedIn("1")[0]->name == "KEN" && plays(themes, "0", {"ken"}).turns == "list 1 shuffle");
+        CHECK(press(themes, {P::kY}) == Wish::kSave && !themes.Options().themes.contains("ken") && press(themes, {P::kA}) == Wish::kSave && press(themes, {P::kB}) == Wish::kNothing);
+        CHECK(press(themes, {P::kLT}) == Wish::kSave && themes.Options().themes.at("ken").order == Order::kInOrder && has(themes, "theme-order.ken=in-order"));
+        // A new name: it stays his. Songs taken out: it stays, and when none is left the stage's music plays. Deleted: the theme goes with it
+        CHECK(press(themes, {P::kStart}) == Wish::kNothing && themes.Shown() == I::Page::kLists && themes.ListHere() == "1" && press(themes, {P::kStart, P::kDown, P::kA}) == Wish::kNothing && themes.Shown() == I::Page::kNaming);
+        CHECK(press(themes, {P::kX, P::kX, P::kX, P::kA, P::kStart}) == Wish::kSave && themes.ListName("1") == "A" && themes.ListOf(themes.Here()) == "1" && themes.InUse(themes.Here()).size() == 3);
+        CHECK(press(themes, {P::kA, P::kY}) == Wish::kSave && themes.InUse(themes.Here()).size() == 2 && plays(themes, "0", {"ken"}).songs.size() == 2);
+        CHECK(press(themes, {P::kY, P::kY}) == Wish::kSave && themes.InUse(themes.Here()).empty() && themes.Changed(themes.Here()) && has(themes, "theme.ken=list:1") && themes.WithTheme().size() == 1);
+        CHECK(plays(themes, "0", {"ken"}).turns == "0" && plays(themes, "0", {"ken", "gill"}).turns == "theme gill" && MusicOptionsFrom(text(themes)) == themes.Options());
+        CHECK(press(themes, {P::kB, P::kStart, P::kUp, P::kA}) == Wish::kNothing && themes.Asking() && press(themes, {P::kA}) == Wish::kSave && themes.Options().playlists.empty() && !themes.Options().themes.contains("ken"));
+        // "Use it on stages": the fighters are there too
+        I use(with_win, {}, own, stages, *MusicOptionsFrom("music-options view=advanced list.1=MIX/4:4,2:9:1,4:13 theme.unknown=list:1"));
+        CHECK(press(use, {P::kStart, P::kStart, P::kA}) == Wish::kNothing && use.Shown() == I::Page::kCopy && use.CopyList() == "1" && press(use, {P::kRB, P::kRB, P::kRB}) == Wish::kNothing && use.CopyGroup() == 3);
+        CHECK(use.Targets().size() == 20 && press(use, {P::kA, P::kUp, P::kA, P::kRT, P::kRT}) == Wish::kSave && use.Options().themes.at("gill").list == "1" && use.Options().themes.at("remy").list == "1");
+        // Deleting takes it off fighters that the menu doesn't know as well
+        CHECK(use.Shown() == I::Page::kLists && press(use, {P::kStart, P::kUp, P::kA, P::kA}) == Wish::kSave && use.Options().themes.empty());
+        // In the simple view the same page has no fighters
+        I plain(with_win, {}, own, stages, *MusicOptionsFrom("music-options list.1=MIX/4:4,2:9:1,4:13"));
+        CHECK(press(plain, {P::kStart, P::kStart, P::kA}) == Wish::kNothing && plain.Shown() == I::Page::kCopy && plain.Tabs() == std::vector<int>({0, 1, 2, 4}));
+        for (int i = 0; i < 8; ++i) CHECK(press(plain, {P::kRB}) == Wish::kNothing && plain.CopyGroup() != 3);
+
+        // Songs of a pack that's away: the theme keeps them, and plays the others; with none left it's as if there was no theme
+        MusicPacksSongs away = with_win;
+        away.erase(2);
+        I gone(away, {}, own, stages, *MusicOptionsFrom("music-options view=advanced theme.oro=2:9:1,4:4 theme.sean=2:9:2 theme-order.oro=in-order"));
+        press(gone, {P::kRB, P::kRB, P::kRB});
+        CHECK(group(gone) == "CHARACTERS" && to(gone, "ORO") && gone.InUse(gone.Here()) == SongList({{4, 4, 0}}) && !gone.CanOrder(gone.Here()) && press(gone, {P::kLT}) == Wish::kNothing);
+        CHECK(to(gone, "SEAN") && gone.Changed(gone.Here()) && gone.InUse(gone.Here()).empty() && gone.WithTheme().size() == 1 && gone.WithTheme()[0]->name == "ORO" && press(gone, {P::kX}) == Wish::kNothing);
+        CHECK(press(gone, {P::kA, P::kY}) == Wish::kSave && gone.Options().themes.at("sean").songs.size() == 2 && gone.Options().themes.at("sean").songs[1] == SongRef(2, 9, 2) && gone.InUse(gone.Here()).size() == 1);
+        CHECK(has(gone, "theme.oro=2:9:1,4:4") && has(gone, "theme-order.oro=in-order") && press(gone, {P::kB, P::kY, P::kY}) == Wish::kSave && !gone.Options().themes.contains("sean"));
+
+        // CHARACTER THEMES HERE, on every stage and nowhere else: on, unless it's Q's
+        I rows(with_win, {}, own, stages, *MusicOptionsFrom("music-options view=advanced theme.ryu=4:4"));
+        using Rows = std::vector<I::Row>;
+        CHECK(to(rows, "JAPAN SUZAKU") && rows.Here().Stage() && rows.RowsOf(rows.Here()) == Rows({I::kMusicRow, I::kOrderRow, I::kThemesRow}) && rows.ThemesHere(rows.Here()) == I::Themes::kOn && rows.ThemesAsUsual(rows.Here()));
+        CHECK(rows.ThemeFirst(rows.Here()) && press(rows, {P::kRight, P::kDown, P::kDown}) == Wish::kNothing && rows.InRows() && rows.AtRow() == I::kThemesRow && press(rows, {P::kA}) == Wish::kSave);
+        CHECK(rows.ThemesHere(rows.Here()) == I::Themes::kOff && has(rows, "theme-off.4=1") && !rows.ThemesAsUsual(rows.Here()) && !rows.ThemeFirst(rows.Here()) && plays(rows, "4", {"ryu"}).turns == "4" && plays(rows, "5", {"ryu"}).turns == "theme ryu");
+        CHECK(rows.WithoutThemes().size() == 2 && rows.WithoutThemes()[0]->name == "JAPAN SUZAKU" && rows.WithoutThemes()[1]->name == "Q" && !rows.Changed(rows.Here()));
+        CHECK(press(rows, {P::kLeft}) == Wish::kSave && rows.InRows() && !has(rows, "theme-off") && press(rows, {P::kRight}) == Wish::kSave && has(rows, "theme-off.4=1") && rows.Press(P::kRight, P::kRight) == Wish::kNothing);
+        // Down from the last row is the first again; Y puts the place back as it was, this as well
+        CHECK(press(rows, {P::kDown}) == Wish::kNothing && rows.AtRow() == I::kMusicRow && press(rows, {P::kUp}) == Wish::kNothing && rows.AtRow() == I::kThemesRow && press(rows, {P::kY}) == Wish::kSave && rows.Options().no_themes.empty());
+        CHECK(press(rows, {P::kY}) == Wish::kNothing && press(rows, {P::kB}) == Wish::kNothing && !rows.InRows());
+        // Q keeps his own song until it's turned on there
+        CHECK(to(rows, "Q") && rows.ThemesHere(rows.Here()) == I::Themes::kOff && rows.ThemesAsUsual(rows.Here()) && !rows.ThemeFirst(rows.Here()) && plays(rows, "13", {"ryu"}).turns == "13");
+        CHECK(press(rows, {P::kRight, P::kUp, P::kA}) == Wish::kSave && rows.ThemesHere(rows.Here()) == I::Themes::kOn && has(rows, "theme-on.13=1") && rows.ThemeFirst(rows.Here()) && plays(rows, "13", {"ryu"}).turns == "theme ryu");
+        CHECK(MusicOptionsFrom(text(rows)) == rows.Options() && press(rows, {P::kA}) == Wish::kSave && !has(rows, "theme-on") && !has(rows, "theme-off") && press(rows, {P::kB}) == Wish::kNothing);
+        // The old stages and the red moon have it, the menus don't
+        press(rows, {P::kRB});
+        CHECK(rows.Here().old == "san-francisco" && rows.Here().Stage() && press(rows, {P::kRight, P::kUp, P::kRight}) == Wish::kSave && has(rows, "theme-off.san-francisco=1") && press(rows, {P::kB, P::kRB, P::kRB, P::kRB}) == Wish::kNothing);
+        CHECK(group(rows) == "MENUS" && rows.RowsOf(rows.Here()) == Rows({I::kMusicRow, I::kOrderRow}) && !rows.ThemeFirst(rows.Here()) && to(rows, "TRAINING") && rows.RowsOf(rows.Here()).size() == 2);
+        CHECK(press(rows, {P::kRight, P::kDown, P::kDown}) == Wish::kNothing && rows.AtRow() == I::kMusicRow && press(rows, {P::kB, P::kRB}) == Wish::kNothing && here_is(rows, "EVERYTHING"));
+        // Everything: all stages at once, the old ones too. Q's is left alone by "on", and doesn't make it "mixed"
+        CHECK(rows.RowsOf(rows.Here()) == Rows({I::kMusicRow, I::kThemesRow}) && rows.ThemesHere(rows.Here()) == I::Themes::kMixed && rows.Changed(rows.Here()));
+        CHECK(press(rows, {P::kRight}) == Wish::kNothing && rows.InRows() && press(rows, {P::kA}) == Wish::kNothing && rows.Shown() == I::Page::kSets && press(rows, {P::kB, P::kDown, P::kA}) == Wish::kSave);
+        CHECK(rows.ThemesHere(rows.Here()) == I::Themes::kOn && rows.Options().no_themes.empty() && !rows.Changed(rows.Here()) && press(rows, {P::kRight}) == Wish::kSave && rows.ThemesHere(rows.Here()) == I::Themes::kOff);
+        CHECK(rows.Options().no_themes.size() == 18 && !rows.Options().no_themes.contains("13") && !rows.Options().no_themes.contains("16") && !rows.Options().no_themes.contains("training") && rows.WithoutThemes().size() == 19);
+        CHECK(MusicOptionsFrom(text(rows)) == rows.Options() && press(rows, {P::kB, P::kDown}) == Wish::kNothing && here_is(rows, "AMERICA") && rows.ThemesHere(rows.Here()) == I::Themes::kOff);
+        CHECK(press(rows, {P::kRight, P::kUp, P::kA, P::kB, P::kUp}) == Wish::kNothing && rows.ThemesHere(rows.Here()) == I::Themes::kMixed && press(rows, {P::kRight, P::kDown, P::kA}) == Wish::kSave && rows.Options().no_themes.empty());
+        // All back to normal: asked first, and the fighters keep their themes
+        CHECK(press(rows, {P::kA, P::kY}) == Wish::kNothing && rows.Asking() && !rows.Options().no_themes.empty() && press(rows, {P::kY}) == Wish::kSave && rows.Options().no_themes.empty() && rows.Options().themes.size() == 1);
+        // Back to the simple view from the fighters: the first group
+        CHECK(press(rows, {P::kB, P::kLB, P::kLB}) == Wish::kNothing && group(rows) == "CHARACTERS" && press(rows, {P::kDown, P::kDown, P::kBack}) == Wish::kSave && rows.InGroup() == 0 && rows.At() == 0 && !rows.Advanced());
+        // What the simple view says isn't all then: only where a theme counts
+        CHECK(to(rows, "CHINA") && rows.ThemeFirst(rows.Here()) && to(rows, "Q") && !rows.ThemeFirst(rows.Here()) && !I(with_win, {}, own, stages).ThemeFirst(rows.Here()));
+        // Where only RANDOM is copied there are no fighters to copy it to
+        I random_only(with_win, {}, own, stages, *MusicOptionsFrom("music-options view=advanced order.0=random"));
+        CHECK(to(random_only, "AMERICA") && press(random_only, {P::kRT}) == Wish::kNothing && random_only.Shown() == I::Page::kCopy && random_only.OnlyOrder() && random_only.Tabs() == std::vector<int>({0, 1, 2, 4}));
+        // A place's songs go to a fighter as they are, and RANDOM with songs as SHUFFLE
+        I to_fighter(with_win, MusicChoiceFrom("0=1,2:9"), own, stages, *MusicOptionsFrom("music-options view=advanced order.0=random"));
+        CHECK(to(to_fighter, "AMERICA") && press(to_fighter, {P::kRT, P::kRB, P::kRB, P::kRB, P::kA, P::kRT, P::kRT}) == Wish::kSave && to_fighter.Options().themes.at("gill").songs == SongList({{1, 0, 0}, {2, 9, 0}}));
+        CHECK(to_fighter.Options().themes.at("gill").order == Order::kShuffle && MusicOptionsFrom(text(to_fighter)) == to_fighter.Options());
+
+        // A file from before reads as it did, and is written as it was
+        const std::string before_this = "music-options view=advanced sort=place order.4=in-order favourites=4:4 never=2:9:1 list.1=RYU_MIX/4:4,2:9:1 use.4=1 theme.ryu=4:4 theme-off.14=1";
+        const auto before_read = MusicOptionsFrom(before_this);
+        CHECK(before_read && ToText(*before_read) == before_this && before_read->with_themes.empty() && ThemesOn(*before_read, "4") && !ThemesOn(*before_read, "14") && !ThemesOn(*before_read, "13"));
+        const auto with_q = MusicOptionsFrom(before_this + " theme-on.13=1 theme-on.5=1 theme-on.14=1 theme-on.13=0 theme-on.=1");
+        CHECK(with_q && ToText(*with_q) == before_this + " theme-on.13=1" && ThemesOn(*with_q, "13") && !ThemesOn(*with_q, "14"));
+        // One song has no order
+        CHECK(ToText(*MusicOptionsFrom("music-options theme.ryu=4:4 theme-order.ryu=in-order theme.ken=4:4,4:5 theme-order.ken=repeat-one")) == "music-options view=simple sort=name theme.ken=4:4,4:5 theme-order.ken=repeat-one theme.ryu=4:4");
+    }
 
     // Playlists
     {
@@ -553,7 +770,7 @@ int main(int count, char** words)
             return file;
         };
         CHECK(XmaSeconds(head(48000, 96000)) == 2.0 && !XmaSeconds(head(0, 96000)) && !XmaSeconds(std::vector<uint8_t>(200)) && !XmaSeconds({}));
-        const fs::path folder = fs::temp_directory_path() / "sf3-music-length-test", in = folder / "b" / "Sound" / "BGM";
+        const fs::path folder = OwnFolder() / "sf3-music-length-test", in = folder / "b" / "Sound" / "BGM";
         fs::remove_all(folder);
         fs::create_directories(in);
         const auto write = [&](const std::string& name, uint32_t seconds) { const auto file = head(48000, seconds * 48000); std::ofstream(in / name, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), long(file.size())); };
@@ -564,15 +781,19 @@ int main(int count, char** words)
         fs::remove_all(folder);
     }
 
-    // Any buttons, on every page: nothing changes without being saved, a question changes nothing, and what's saved can be read again
+    // Any buttons, on every page and every tab: nothing changes without being saved, a question changes nothing, and what's saved can be read again
+    const std::filesystem::path any_folder = OwnFolder() / "sf3-music-any-test";
+    std::filesystem::remove_all(any_folder);
     for (const auto& have : {all, packs, MusicPacksSongs{}}) {
         Turns turns(3);
         const SongList library = Library(have);
         const std::vector<OldPlace> stages{old[0], old[1], {"3s-red-moon", 0, "RED MOON", "Shin Akuma", {}, 7, {}}};
-        I any_menu(have, MusicChoiceFrom(asks + " ng-hot-spring=2:0,1:9,5:3 16=2,1:0 17=2,1:0"), own, stages, {}, &turns);
+        // Q's place begins with the themes on: few get there by chance
+        I any_menu(have, MusicChoiceFrom(asks + " ng-hot-spring=2:0,1:9,5:3 16=2,1:0 17=2,1:0"), own, stages, *MusicOptionsFrom("music-options theme-on.13=1"), &turns);
         std::set<I::Page> pages;
         std::set<int> tabs, sorts, orders;
         size_t most_lists = 0, most_uses = 0, deleted = 0, asked = 0, replaced = 0, copied = 0, advanced = 0, said = 0;
+        size_t most_themes = 0, theme_lists = 0, theme_orders = 0, theme_said = 0, among_fighters = 0, switched = 0, with_q = 0, all_off = 0, trained = 0, won = 0, files = 0;
         for (int i = 0; i < 150000; ++i) {
             random = random * 48271u % 2147483647u;
             const uint32_t button = 1u << random / 7 % 14, held = random / 98 % 5 ? 0 : 1u << random / 490 % 4;
@@ -590,6 +811,32 @@ int main(int count, char** words)
             for (int place = 0; changed && place < kMusicPlaces; ++place) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), std::to_string(place)));
             for (const OldPlace& stage : stages)
                 if (changed) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), stage.id, stage.like));
+            for (const char* place : {kTrainingMusic, kWinMusic})
+                if (changed) turns.Sync(PlanOf(have, library, any_menu.Choice(), any_menu.Options(), place));
+            for (int fighter = 0; changed && fighter < 20; ++fighter) turns.Sync(PlanOfTheme(have, library, any_menu.Options(), std::string(FighterKey(fighter))));
+            // Themes: never empty, never any song, a playlist that's there or songs of its own, and one song has no order. Only Q's place is turned on
+            for (const auto& [fighter, theme] : any_menu.Options().themes) {
+                CHECK(!theme.Empty() && theme.order != Order::kRandom && (theme.list.empty() ? theme.songs.size() > 1 || theme.order == Order::kShuffle : theme.songs.empty() && !any_menu.ListName(theme.list).empty()));
+                theme_lists += !theme.list.empty(), theme_orders += theme.order != Order::kShuffle;
+            }
+            for (const std::string& place : any_menu.Options().with_themes) CHECK(place == "13");
+            for (const std::string& place : any_menu.Options().no_themes) CHECK(place != "13" && place != "16" && place != "18" && place != kTrainingMusic && place != kWinMusic);
+            // The fighters are only in the advanced view, on the places and where music is copied to
+            CHECK(!any_menu.Groups()[size_t(any_menu.InGroup())].themes || any_menu.Advanced());
+            CHECK(any_menu.Shown() != I::Page::kCopy || !any_menu.Hidden(any_menu.CopyGroup()));
+            // The buttons change either the places or the fighters, never both: but a copy, a playlist that's deleted, and all back to normal
+            most_themes = std::max(most_themes, any_menu.Options().themes.size());
+            among_fighters += any_menu.Here().Theme();
+            switched += any_menu.Options().no_themes != was_set.no_themes, with_q += any_menu.Options().with_themes != was_set.with_themes, all_off += any_menu.Options().no_themes.size() == 18;
+            trained += any_menu.Choice().old.contains(kTrainingMusic) || any_menu.Options().plays.contains(kTrainingMusic);
+            won += any_menu.Choice().old.contains(kWinMusic) || any_menu.Options().plays.contains(kWinMusic);
+            if (any_menu.Options().themes != was_set.themes && page == I::Page::kPlaces && any_menu.Shown() == I::Page::kPlaces) CHECK(any_menu.Here().Theme() && any_menu.Choice() == was_chosen);
+            // And the files: what's read again is what was saved
+            if (changed && i % 97 == 0) {
+                ++files;
+                CHECK(SaveMusicChoice(any_folder / "music-choice.txt", any_menu.Choice()) && SaveMusicOptions(any_folder / "music-options.txt", any_menu.Options()));
+                CHECK(ReadMusicChoice(any_folder / "music-choice.txt").choice == any_menu.Choice() && ReadMusicOptions(any_folder / "music-options.txt") == any_menu.Options());
+            }
             CHECK(any_menu.At() >= any_menu.First() && any_menu.At() < any_menu.First() + any_menu.Seen() && any_menu.First() >= 0);
             CHECK(!any_menu.Replacing() || (any_menu.Shown() == I::Page::kPlaces && any_menu.Choice() == was_chosen));
             CHECK(!any_menu.Asking() || !changed);
@@ -618,7 +865,8 @@ int main(int count, char** words)
             CHECK(was_at == std::pair(any_menu.InGroup(), any_menu.At()) || !any_menu.Playing());
             CHECK(any_menu.Shown() != I::Page::kSongs || (any_menu.RowAt() >= 0 && any_menu.RowAt() < std::max(1, int(any_menu.Rows().size()))));
             CHECK(any_menu.Shown() != I::Page::kCopy || (any_menu.CopyAt() < std::max(1, int(any_menu.Targets().size())) && (!any_menu.Here().Everything() || !any_menu.CopyList().empty())));
-            CHECK(!any_menu.InRows() || (any_menu.Advanced() && !any_menu.Here().Everything()));
+            const auto rows_here = any_menu.RowsOf(any_menu.Here());
+            CHECK(!any_menu.InRows() || (any_menu.Advanced() && !any_menu.Here().Theme() && std::ranges::find(rows_here, any_menu.AtRow()) != rows_here.end()));
             if (page == I::Page::kPlaces && wish == Wish::kUse) {
                 const auto now_plays = any_menu.InUse(any_menu.Here());
                 CHECK(now_plays.size() == 1 && any_menu.Own(any_menu.Here(), now_plays[0]) && any_menu.Playing() == now_plays[0] && any_menu.OrderHere(any_menu.Here()) != Order::kRandom);
@@ -629,7 +877,8 @@ int main(int count, char** words)
             if (const auto next = any_menu.Upcoming(any_menu.Here()); next && i % 50 == 0) {
                 ++said;
                 const auto& entry = any_menu.Here();
-                const Plan plan = PlanOf(have, library, any_menu.Choice(), any_menu.Options(), entry.Key(), entry.like);
+                const Plan plan = entry.Theme() ? PlanOfTheme(have, library, any_menu.Options(), entry.fighter) : PlanOf(have, library, any_menu.Choice(), any_menu.Options(), entry.Key(), entry.like);
+                theme_said += entry.Theme();
                 turns.Next(plan.turns);
                 CHECK(turns.Now(plan.turns) == next && std::ranges::find(plan.songs, *next) != plan.songs.end());
             }
@@ -641,12 +890,19 @@ int main(int count, char** words)
         }
         CHECK(have.empty() || (pages.size() == 6 && tabs.size() == 7 && most_lists > 3 && most_uses > 5 && deleted > 5 && orders.size() == 4 && asked > 20 && replaced > 5 && copied > 20 && advanced > 20000 && said > 100));
         CHECK(have.empty() || sorts.size() == 3);
+        // The new tab and rows were reached, and used
+        CHECK(among_fighters > 2000 && files > 20);
+        CHECK(have.empty() || (most_themes > 5 && theme_lists > 100 && theme_orders > 100 && theme_said > 5 && switched > 20 && with_q > 0 && all_off > 20 && trained > 100 && won > 100));
+        if (g_failed) std::printf("themes %zu, lists %zu, orders %zu, said %zu, fighters %zu, switched %zu, q %zu, all off %zu, training %zu, win %zu, files %zu\n", most_themes, theme_lists, theme_orders, theme_said, among_fighters, switched, with_q, all_off, trained, won, files);
+        CHECK(SaveMusicChoice(any_folder / "music-choice.txt", any_menu.Choice()) && SaveMusicOptions(any_folder / "music-options.txt", any_menu.Options()));
+        CHECK(ReadMusicChoice(any_folder / "music-choice.txt").choice == any_menu.Choice() && ReadMusicOptions(any_folder / "music-options.txt") == any_menu.Options());
     }
+    std::filesystem::remove_all(any_folder);
 
     // The file: whole or not at all, and the one from before if it can't be read
     {
         namespace fs = std::filesystem;
-        const fs::path folder = fs::temp_directory_path() / "sf3-music-choice-test", file = folder / "data" / "music-choice.txt", backup = folder / "data" / "music-choice.txt.bak";
+        const fs::path folder = OwnFolder() / "sf3-music-choice-test", file = folder / "data" / "music-choice.txt", backup = folder / "data" / "music-choice.txt.bak";
         fs::remove_all(folder);
         const auto write = [](const fs::path& to, std::string_view text) { std::ofstream(to, std::ios::binary) << text; };
         const auto text = [](const fs::path& from) { std::ifstream in(from, std::ios::binary); return std::string{std::istreambuf_iterator<char>(in), {}}; };
@@ -679,7 +935,7 @@ int main(int count, char** words)
         CHECK(options && ToText(*options) == text && options->orders.at("0") == Order::kRandom && !MusicOptionsFrom("") && !MusicOptionsFrom("0=1") && MusicOptionsFrom("music-options") == MusicOptions{});
         // What it doesn't know is left out: a newer version may have written it
         CHECK(MusicOptionsFrom("music-options view=huge sort=9 order.0=backwards order.A=random order.=random themes=1 favourites=x,3:7,3:7,9:1,2:0:1 never=3:7,6:63 view=advanced sort=place order.0=random order.2i-pier=in-order\r\n") == options);
-        const fs::path folder = fs::temp_directory_path() / "sf3-music-options-test", file = folder / "data" / "music-options.txt";
+        const fs::path folder = OwnFolder() / "sf3-music-options-test", file = folder / "data" / "music-options.txt";
         fs::remove_all(folder);
         CHECK(!ReadMusicOptions(file) && SaveMusicOptions(file, *options) && ReadMusicOptions(file) == options && SaveMusicOptions(file, {}) && ReadMusicOptions(file) == MusicOptions{});
         std::ofstream(file, std::ios::binary) << std::string(30, '\0');
@@ -747,6 +1003,8 @@ int main(int count, char** words)
             std::printf("\n");
         }
     }
+    std::error_code left;
+    std::filesystem::remove_all(OwnFolder(), left);
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;
 }

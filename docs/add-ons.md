@@ -32,7 +32,8 @@ the same kind of list, and its songs are the same kind of files. So the folders 
 both packs go on top of the game's files, like a mod (their names never meet), and the game's list is changed **in memory**.
 
 - Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_length.*`, `music_lists.cpp`, `music_screen.*`). First the places: 3rd Strike's stages,
-  the old stages that this PC has, the character select and the main menu. Then the songs for that place: every stage's in each of the five sets, and
+  the old stages that this PC has, the character select, the main menu, and under MENUS two more: TRAINING (instead of the stage's music, in Training;
+  nothing chosen is what the stage has) and WIN SCREEN (the page after a match; nothing chosen is its own song). Then the songs for that place: every stage's in each of the five sets, and
   "Other music" (bonus games, endings, staff roll and so on). A: play only this, Y: add to the playlist or take out, X: listen. On the places Y puts the
   normal song back. "Everything" has the five sets for all of 3rd Strike at once, as Extras in the Esc menu. The row in the Flash menu tells the game
   "MusicPacks" (`src/colours/menu_row.cpp`), and we take that.
@@ -40,7 +41,7 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   `set`, the place's own one, or `set:place`, or `set:place:which` for only one of the two that a pack has there. Set 6 is the other music, by
   the number in the game's list. Files from before have only `place=set` and work as they are. Who had the older setting `music_pack` starts with that.
 - **Two views.** Simple: left and right change the version of a place's song. Advanced (BACK, and it's remembered): next to the places the rows MUSIC and
-  ORDER, what will be heard and the next song, Y resets the place, and RT copies its songs and its order to the places that are ticked.
+  ORDER, on stages CHARACTER THEMES HERE (below), what will be heard and the next song, Y resets the place, and RT copies its songs and its order to the places that are ticked.
 - **ORDER, for each place.** SHUFFLE: every song once, in a mixed order, before any comes again, and never the same twice in a row. IN ORDER. RANDOM: any
   song of the game, whatever is chosen for the place. REPEAT ONE: always the first. In the simple view LT changes it where a place has several songs.
   IN ORDER and SHUFFLE begin anew with each start of the game. RANDOM leaves out the short songs (six of the game, Character Select 2, and the short ones made from a disc), which would only go round and round.
@@ -53,6 +54,45 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   are ready-made (favourites, 3rd Strike Arcade, all three games, bosses, hidden music): they're put together from the songs that are there, and can't be changed.
   All stages with one playlist and one order share its turns, so it goes on from stage to stage; the character select and the main menu have their own.
   In `music-options.txt`: `list.1=RYU_MIX/3:4,5:4` and `use.4=1`, or `use.4=bosses`. Songs of a pack that's away stay in the list.
+- **Character themes in the menu** (advanced view only). The tab CHARACTERS lists the 20 fighters by the game's numbers, Gill too, with a mark on those
+  that have a theme. A fighter's theme is songs or a playlist, with an order when it has several (SHUFFLE, IN ORDER, REPEAT ONE: never RANDOM). A opens the
+  same song picker as a place has, X listens, LT changes the order, Y takes the theme away (asked first with several songs), RT copies it to other fighters
+  or to places; a place's music can be copied to fighters too, and "Use it on stages" of a playlist has them. Every stage, old ones too, has a third row
+  CHARACTER THEMES HERE (ON/OFF, `theme-off.<place>=1`); "What you'll hear" is then 1 the themes that are set ("First, when its fighter is in the match"),
+  2 the place's songs, 3 its normal song, with PLAYS on 2 or 3. Q's place (arcade mode, against Q) is OFF until it's turned on: `theme-on.13=1`, the only
+  place that word is read for (`ThemesOn`). On "Everything" the row CHARACTER THEMES ON STAGES sets all stages at once; ON leaves Q's as it is, and
+  "All back to normal" puts the rows back but keeps the fighters' themes. The simple view shows no fighters; where it says what a stage plays it adds a line
+  when a theme that can be heard comes first there. Deleting a playlist takes it off the fighters as off the places; a new name, songs taken out and packs
+  that are away are as for a place (an empty or unplayable theme is skipped). A file from before reads and is written as it was.
+- **Character themes in the file and in a match.** `music-options.txt` can hold `theme.ryu=3:4,5:4` (songs) or
+  `theme.ken=list:1` (a playlist), `theme-order.ryu=in-order`, and `theme-off.14=1` for a place that keeps its own music whoever fights there. `PlanOf`
+  with the fighters of a match (`ThemesOf`: mine first, else player 1's) gives the first one's theme that can be heard, then the place's songs, then the
+  normal song. A theme has turns of its own (`theme ryu`), a playlist those of the stages that have it. `training` and `win-screen` are words for music
+  that belongs to no stage, saved as an old stage's id is. Only this PC hears any of it. What the game does there is in the notes of 2026-12-31
+  (`sub_8231E928` is the same in all modes; fighters `0x83430FBC`, mode `0x83435412`, the page after a match asks for song 54 in `sub_82387F30`).
+- **What a match plays by** (`src/menu/music_match.*`, pure, and the hooks in `music_screen.cpp`). Decided once a match, at round 0 in the hook of
+  `sub_8231E928`, and kept until the next match: in training (mode 3) and parry training (4) the songs chosen for `training`, if any; else the first
+  theme that can be heard, mine before the other's, unless the place keeps its own music; else the place's songs or playlist; else its normal song.
+  The songs go where the place's are in the game's list, as before, so the game asks as it always did. Mine (`MineOf`): online my own side
+  (`colours::OwnPlayer`; nothing when watching), in arcade the human (`0x83430FAF`, with the computer at `0x834350C0`; not when somebody joined,
+  `0x83430FD5`), else nobody, and then player 1's theme comes first: two on one PC, replays, training. The fighters are the two bytes at `0x83430FBC`,
+  the mode is `0x83435412`. Against Q in arcade the place is Q's (13), as the game's number says. Gill's entrance and the bonus games are untouched.
+  Old stages and the red moon: as before, with training's songs and themes in front. Every turn moves once a match (`NextMatch`), also in a rematch
+  online and when the frame that begins it is played again (`OncePerMatch`). A change in the menu counts from the next match, without a restart.
+- **Training starts over, and the song goes on.** The music's step lets a song go on when the number asked for is the one it began last
+  (`0x83441080`) and that one goes round (`0x83440870`); run in an emulator (`step.py`). Then our hook changes nothing and no turn moves, so
+  nothing comes in at the middle of a song. A new song comes when training is entered again from the character select, as the select page's song
+  was heard in between.
+- **The page after a match** asks for song 54 (`55_Win`) in the first step of its scene (`sub_82387F30`; two scenes, `sub_82387E60` and
+  `sub_823885C8`, from the game's states 3 and 4: arcade, two on one PC, online, replays). The song chosen for `win-screen` is written over that
+  song's name, kind, volume and pieces (`WithWinSong`), with the other songs, so it's there long before the page. One that's heard once by nature
+  (55_Win itself, CONTINUE, GAME OVER) is heard once; any other goes round. Its turns are its own (`win-screen`), also with a playlist. "WINNER"
+  chosen for a stage is still the real one: a stage's songs are written by name. The page stays 267 frames, or with a button 106 at least, and the
+  loading (emulator, `winpage.py`). Who ends a long song: arcade fades the music nine frames before the page ends (`0x8238856C`), and after a match
+  of two on one PC the next state does (`0x82319018`). After a match online and after a replay the game asks for nothing, so there we stop a chosen
+  song when the scene says it's over, if it's still the page's song and nothing else was asked for: straight at the sound player
+  (`sub_82487678`), from `OnMusicFrame`, which isn't in the frames that online play takes back. Nothing that online play saves is written, and
+  nothing is sent. Not yet heard in the real game.
 - Orders, favourites, "never play", the view and the sorting are in `data/music-options.txt`, not in `music-choice.txt`: older versions would take such
   words for stages, and lose them with the next change. So an older version still reads and writes the choice as before, and knows no orders: it shuffles.
 - A place's next song is picked one match ahead (`Turns`), so that the menu can say it, with random numbers of our own. `sub_8231E928` (stage, round) asks

@@ -134,13 +134,47 @@ void Tabs(Canvas& canvas, float y, const Names& names, int count, int at)
     canvas.Badge(x + 6, y, "RB", kGrey);
 }
 
+// The groups that are shown now: the fighters only in the advanced view. `at`: the one that the cursor is in
+void GroupTabs(Canvas& canvas, const MusicMenu& menu, int at)
+{
+    const auto& groups = menu.Groups();
+    const auto shown = menu.Tabs();
+    Tabs(canvas, 112, [&](int i) { return groups[size_t(shown[size_t(i)])].name; }, int(shown.size()), int(std::ranges::find(shown, at) - shown.begin()));
+}
+
+// "CHUN-LI" is "Chun-Li" in a line of words.
+std::string Cased(std::string name)
+{
+    for (size_t i = 1; i < name.size(); ++i)
+        if (name[i] >= 'A' && name[i] <= 'Z' && name[i - 1] != '-' && name[i - 1] != ' ') name[i] = char(name[i] - 'A' + 'a');
+    return name;
+}
+
+// What the music is for, in a heading: a fighter's is his theme
+std::string Called(const MusicMenu::Entry& entry) { return entry.Theme() ? entry.name + "'S THEME" : entry.name; }
+
+// "Ryu, Ken and 2 more"
+std::string Names(const std::vector<const MusicMenu::Entry*>& entries, size_t most, bool cased)
+{
+    std::string names;
+    for (size_t i = 0; i < std::min(entries.size(), most); ++i) names += (i ? ", " : "") + (cased ? Cased(entries[i]->name) : entries[i]->name);
+    return entries.size() > most ? names + " and " + std::to_string(entries.size() - most) + " more" : names;
+}
+
+// What plays where nothing can be heard of what's chosen, or nothing is
+const char* Nothing(const MusicMenu::Entry& entry)
+{
+    // An old stage without the pack of its game has Mexico's. The page after a match is only without a song when the game's files aren't there.
+    return entry.Theme() ? "Not set" : entry.old == kTrainingMusic ? "The stage's music" : entry.old.empty() || entry.Extra() ? "" : "Mexico's song";
+}
+
 // What plays there, in short
 std::string InUse(const MusicMenu& menu, const MusicMenu::Entry& entry, const SongList& list)
 {
     if (entry.like >= 0 && !menu.Changed(entry)) return "The same as Akuma's";
     if (menu.OrderHere(entry) == Order::kRandom) return "ANY SONG";
     if (const std::string id = menu.ListOf(entry); !id.empty()) return "PLAYLIST: " + menu.ListName(id) + (menu.PlayableIn(id).empty() ? " (EMPTY)" : "");
-    if (list.empty()) return entry.old.empty() ? "" : "Mexico's song";  // an old stage without the pack of its game
+    if (list.empty()) return Nothing(entry);
     if (list.size() > 1) return std::to_string(list.size()) + " SONGS";
     const bool own = entry.places.empty() && entry.like < 0 ? entry.normal == list[0] : menu.Own(entry, list[0]);
     return own ? "Its own song" : menu.NameOf(list[0]);
@@ -183,15 +217,15 @@ void DrawHere(Canvas& canvas, const MusicMenu& menu, double seconds)
     const int at = any ? count : used.size() == 1 ? int(std::ranges::find(versions, used[0]) - versions.begin()) : count;
     const std::string list = menu.ListOf(entry);
     const bool playlist = !any && !list.empty() && !menu.PlayableIn(list).empty();
-    const std::string heading = "PLAYS IN " + entry.name;
+    const std::string heading = entry.old == kWinMusic ? "PLAYS ON THE WIN SCREEN" : "PLAYS IN " + entry.name;
     canvas.Text(kIn, 174, 17 * std::min(1.0f, kRoom / canvas.Width(heading, 17)), kDim, heading);
     if (any) {
         Middle(canvas, 226, 30, kWhite, "ANY SONG", kRoom - 60);
         Middle(canvas, 256, 17, kChanged, "Random: a new one each match", kRoom - 60);
         if (const auto next = menu.Upcoming(entry)) Middle(canvas, 300, 16, kText, "Next is " + menu.LabelOf(*next), kRoom);
     } else if (used.empty()) {
-        if (!entry.old.empty()) Middle(canvas, 226, 30, kWhite, "MEXICO'S SONG", kRoom - 60);
-        if (!entry.old.empty()) Middle(canvas, 256, 17, kDim, "Its own needs the music pack of its game", kRoom - 60);
+        if (!entry.old.empty()) Middle(canvas, 226, 30, kWhite, Capitals(Nothing(entry)), kRoom - 60);
+        if (!entry.old.empty()) Middle(canvas, 256, 17, kDim, !entry.Extra() ? "Its own needs the music pack of its game" : entry.old == kTrainingMusic ? "Nothing is chosen for Training" : "Its file isn't there", kRoom - 60);
     } else if (used.size() > 1 || playlist) {
         constexpr size_t kListed = 3;
         constexpr const char* kSays[] = {"Shuffled: a new one each match", "In order: the next one each match", "", "Repeat one: always the first"};
@@ -203,7 +237,7 @@ void DrawHere(Canvas& canvas, const MusicMenu& menu, double seconds)
         }
     } else {
         // An old stage's own song has the stage's name: the packs have no titles.
-        const bool stages = entry.places.empty() && entry.normal == used[0];
+        const bool stages = entry.places.empty() && !entry.Extra() && entry.normal == used[0];
         Middle(canvas, 226, 30, kWhite, stages ? entry.name : Capitals(menu.TitleOf(used[0])), kRoom - 60);
         Middle(canvas, 256, 17, kSetColours[ShownSet(used[0])], SetName(ShownSet(used[0])), kRoom - 60);
         const std::string name = menu.NameOf(used[0]);
@@ -237,6 +271,12 @@ void DrawHere(Canvas& canvas, const MusicMenu& menu, double seconds)
         canvas.Text(kIn, 494, 17, kText, sides && (at < count || (used.empty() && !any)) ? "Left and right change the version." : sides ? "Left and right go back to its own song." : "There's no other version of it here.");
         canvas.Text(canvas.Badge(kIn, 528, "A", kGreen), 528, 17, kText, "opens every other song.");
     }
+    // What's said above isn't all of it where a fighter's theme counts.
+    if (menu.ThemeFirst(entry)) {
+        const auto with = menu.WithTheme();
+        const std::string who = Cased(with[0]->name);
+        Fit(canvas, kIn, 560, 16, kChanged, with.size() == 1 ? who + "'s theme comes first, when " + who + " is in the match." : "Themes come first when in the match: " + Names(with, 2, true) + ".", kRoom);
+    }
     canvas.Text(kIn, 588, 16, kDim, "Only you hear this. Your opponent keeps their own.");
     canvas.Text(kIn, 610, 16, kDim, "It's saved straight away.");
 }
@@ -245,7 +285,7 @@ void DrawPlaces(Canvas& canvas, const MusicMenu& menu, double seconds)
 {
     constexpr float kHigh = 46, kStep = 50, kEnd = 700;
     const auto& groups = menu.Groups();
-    Tabs(canvas, 112, [&](int i) { return groups[size_t(i)].name; }, int(groups.size()), menu.InGroup());
+    GroupTabs(canvas, menu, menu.InGroup());
     const auto& entries = groups[size_t(menu.InGroup())].entries;
     const int count = int(entries.size()), first = menu.First(), end = std::min(count, first + menu.Seen());
     for (int i = first; i < end; ++i) {
@@ -253,13 +293,14 @@ void DrawPlaces(Canvas& canvas, const MusicMenu& menu, double seconds)
         const float y = kTop + kStep * float(i - first);
         const bool at = i == menu.At(), everything = entry.Everything();
         Panel(canvas, kLeft, y, kEnd, y + kHigh, at);
-        const bool who = !entry.who.empty();
+        const std::string& under = entry.who.empty() ? entry.about : entry.who;
+        const bool who = !under.empty();
         canvas.Text(kLeft + 22, y + (who ? 16 : 23), 19, at ? kSelected : kText, entry.name);
-        if (who) canvas.Text(kLeft + 22, y + 35, 14, kDim, entry.who);
+        if (who) canvas.Text(kLeft + 22, y + 35, 14, kDim, under);
         const auto used = everything ? SongList{} : menu.InUse(entry);
         const int set = everything ? std::max(menu.SetInUse(), 0) : used.size() == 1 ? used[0].set : 0;
         const bool any = !everything && menu.OrderHere(entry) == Order::kRandom;
-        Fit(canvas, kEnd - 30, y + 23, 17, used.size() > 1 || menu.Changed(entry) ? kChanged : kText, everything ? SetName(set) : InUse(menu, entry, used), kEnd - 30 - kLeft - 22 - canvas.Width(entry.name, 19) - 20, 1);
+        Fit(canvas, kEnd - 30, y + 23, 17, used.size() > 1 || menu.Changed(entry) ? kChanged : kText, everything ? SetName(set) : InUse(menu, entry, used), kEnd - 30 - kLeft - 22 - std::max(canvas.Width(entry.name, 19), canvas.Width(under, 14)) - 20, 1);
         const ImU32 colour = used.size() > 1 || any || (!everything && !menu.ListOf(entry).empty()) ? kWhite : kSetColours[set];
         canvas.Box(kEnd - 18, y + 8, kEnd - 10, y + 38, colour, colour);
     }
@@ -272,16 +313,39 @@ void DrawPlaces(Canvas& canvas, const MusicMenu& menu, double seconds)
 // A place and what's chosen for it, next to the list of places
 void DrawPlace(Canvas& canvas, const MusicMenu& menu, double seconds)
 {
-    constexpr float kFrom = 370, kIn = kFrom + 20, kEnd = kRight - 20, kPanel = 326;
+    constexpr float kFrom = 370, kIn = kFrom + 20, kEnd = kRight - 20, kRowStep = 44, kBoxStep = 54;
     const auto& entry = menu.Here();
+    const bool theme = entry.Theme();
+    float y = 184;
+    const auto row = [&](int which, const std::string& name, const std::string& value, bool sides, bool changed) {
+        const bool at = menu.InRows() && menu.AtRow() == which;
+        Panel(canvas, kFrom, y, kRight, y + 40, at);
+        canvas.Text(kFrom + 22, y + 20, 18, at ? kSelected : kText, name);
+        const float end = kRight - (sides ? 40 : 20);
+        Fit(canvas, end, y + 20, 17, changed ? kChanged : kText, value, end - kFrom - 60 - canvas.Width(name, 18), 1);
+        if (sides) {
+            const ImU32 colour = at ? kSelected : kDim;
+            const float left = end - canvas.Width(value, 17) - 20;
+            canvas.Triangle(kRight - 19, y + 20, kRight - 28, y + 27, kRight - 28, y + 13, colour);
+            canvas.Triangle(left, y + 20, left + 9, y + 13, left + 9, y + 27, colour);
+        }
+        y += kRowStep;
+    };
+    constexpr const char* kThemeNames[] = {"OFF", "ON", "MIXED"};
+    const MusicMenu::Themes themes = menu.ThemesHere(entry);
+    const bool at_themes = menu.InRows() && menu.AtRow() == MusicMenu::kThemesRow;
+    canvas.Text(kFrom, 162, 20, kWhite, entry.name);
     if (entry.Everything()) {
         const int set = std::max(menu.SetInUse(), 0);
-        canvas.Text(kFrom, 162, 20, kWhite, "EVERYTHING");
-        Panel(canvas, kFrom, 184, kRight, 228, false);
-        canvas.Text(kFrom + 22, 206, 18, kText, "ONE SET FOR ALL");
-        canvas.Text(kEnd, 206, 17, set ? kSetColours[set] : kText, SetName(set), 1);
-        canvas.Text(kFrom, 256, 16, kDim, "For all of 3rd Strike's stages, the character select and the main menu. The old stages keep their own songs.", 0, kRight - kFrom);
-        canvas.Text(canvas.Badge(kFrom, 312, "A", kGreen), 312, 17, kText, "shows the sets.");
+        row(MusicMenu::kMusicRow, "ONE SET FOR ALL", SetName(set), false, false);
+        row(MusicMenu::kThemesRow, "CHARACTER THEMES ON STAGES", kThemeNames[size_t(themes)], true, !menu.ThemesAsUsual(entry));
+        if (at_themes) {
+            canvas.Text(kFrom, y + 20, 16, kDim, "For every stage at once, the old ones too. ON: a fighter's theme from CHARACTERS plays first. OFF: the stages keep their own music. "
+                                                 "Against Q in the arcade mode his own song stays, until you turn them on for Q.", 0, kRight - kFrom);
+            return;
+        }
+        canvas.Text(kFrom, y + 20, 16, kDim, "For all of 3rd Strike's stages, the character select and the main menu. The old stages keep their own songs.", 0, kRight - kFrom);
+        canvas.Text(canvas.Badge(kFrom, y + 76, "A", kGreen), y + 76, 17, kText, "shows the sets.");
         return;
     }
     const SongList used = menu.InUse(entry);
@@ -290,66 +354,87 @@ void DrawPlace(Canvas& canvas, const MusicMenu& menu, double seconds)
     const std::string list = menu.ListOf(entry);
     const bool nothing = !any && !list.empty() && menu.PlayableIn(list).empty();  // a playlist without a song that's there: it's as if nothing was chosen
     const auto normal = menu.Normal(entry), next = menu.Upcoming(entry);
+    const std::string who = Cased(entry.name);
 
     // "Alex, Ken" are at home there; the character select is nobody's.
-    canvas.Text(kFrom, 162, 20, kWhite, entry.name);
-    canvas.Text(kRight, 162, 16, kDim, entry.who, 1);
-    const auto row = [&](float y, int which, const std::string& name, const std::string& value, bool sides) {
-        const bool at = menu.InRows() && menu.AtRow() == which;
-        Panel(canvas, kFrom, y, kRight, y + 44, at);
-        canvas.Text(kFrom + 22, y + 22, 18, at ? kSelected : kText, name);
-        const float end = kRight - (sides ? 40 : 20);
-        canvas.Text(end, y + 22, 17, chosen ? kChanged : kText, value, 1);
-        if (!sides) return;
-        const ImU32 colour = at ? kSelected : kDim;
-        const float left = end - canvas.Width(value, 17) - 20;
-        canvas.Triangle(kRight - 19, y + 22, kRight - 28, y + 29, kRight - 28, y + 15, colour);
-        canvas.Triangle(left, y + 22, left + 9, y + 15, left + 9, y + 29, colour);
-    };
-    row(184, MusicMenu::kMusicRow, "MUSIC", InUse(menu, entry, used), false);
-    row(232, MusicMenu::kOrderRow, "ORDER", several || any ? kOrderNames[size_t(order)] : "ONE SONG", menu.InRandom() != 0);
+    canvas.Text(kRight, 162, 16, kDim, theme ? "Character theme" : entry.who.empty() ? entry.about : entry.who, 1);
+    row(MusicMenu::kMusicRow, "MUSIC", InUse(menu, entry, used), false, chosen);
+    if (!theme || several) row(MusicMenu::kOrderRow, "ORDER", several || any ? kOrderNames[size_t(order)] : "ONE SONG", !theme && menu.InRandom() != 0, chosen);
+    if (entry.Stage()) row(MusicMenu::kThemesRow, "CHARACTER THEMES HERE", kThemeNames[size_t(themes)], true, !menu.ThemesAsUsual(entry));
     constexpr const char* kSays[] = {"SHUFFLE: every song once, in a mixed order, before any comes again. A new song each match.",
                                      "IN ORDER: from the first to the last, then again. A new song each match.",
                                      "RANDOM: any song of the game but the short ones and those you never play. A new song each match.",
                                      "REPEAT ONE: always the first of them, every match."};
-    Fit(canvas, kFrom, 300, 16, kDim, several || any ? kSays[size_t(order)] : "ONE SONG: the same each match. For more than one, open MUSIC.", kRight - kFrom);
+    const bool q = entry.Stage() && themes == MusicMenu::Themes::kOff && menu.ThemesAsUsual(entry);  // off without anybody having turned it off
+    if (theme) Fit(canvas, kFrom, y + 14, 16, kText, "Plays when " + who + " is in the match, on any stage where themes are on.", kRight - kFrom);
+    else if (at_themes) Fit(canvas, kFrom, y + 14, 16, kDim, q || (!menu.ThemesAsUsual(entry) && themes == MusicMenu::Themes::kOn) ? "Against Q in the arcade mode his own song stays, unless this is ON." : "ON: a fighter's theme from CHARACTERS plays here first. OFF: this stage keeps its own music.", kRight - kFrom);
+    else Fit(canvas, kFrom, y + 14, 16, kDim, several || any ? kSays[size_t(order)] : "ONE SONG: the same each match. For more than one, open MUSIC.", kRight - kFrom);
+    y += 32;
 
-    SidePanel(canvas, kFrom, kPanel, kRight, 640);
-    canvas.Text(kIn, 352, 18, kWhite, "WHAT YOU'LL HEAR");
+    SidePanel(canvas, kFrom, y, kRight, 640);
+    canvas.Text(kIn, y + 24, 18, kWhite, "WHAT YOU'LL HEAR");
     if (menu.Playing()) {
-        Bars(canvas, kEnd, 360, seconds);
-        Fit(canvas, kEnd - 70, 352, 15, kChanged, "Playing now: " + menu.LabelOf(*menu.Playing()), 520, 1);
+        Bars(canvas, kEnd, y + 32, seconds);
+        Fit(canvas, kEnd - 70, y + 24, 15, kChanged, "Playing now: " + menu.LabelOf(*menu.Playing()), 520, 1);
     } else {
-        canvas.Text(kEnd, 352, 15, kDim, "Only you hear this", 1);
+        canvas.Text(kEnd, y + 24, 15, kDim, entry.Stage() ? "The first one that's set" : "Only you hear this", 1);
     }
-    const auto box = [&](float y, const char* number, const std::string& name, const std::string& about, bool plays) {
-        canvas.Box(kIn, y, kEnd, y + 58, IM_COL32(54, 54, 62, 255), IM_COL32(34, 34, 40, 255));
-        if (plays) canvas.Frame(kIn, y, kEnd, y + 58, kChanged);
-        canvas.Text(kIn + 24, y + 29, 24, plays ? kChanged : kDim, number);
-        canvas.Text(kIn + 60, y + 20, 18, plays ? kChanged : kDim, name);
-        Fit(canvas, kIn + 60, y + 42, 15, kDim, about, 620);
-        if (plays) canvas.Text(kEnd - 20, y + 29, 16, kChanged, "PLAYS", 1);
+    y += 44;
+    int number = 0;
+    // `note`: what's said where PLAYS would be, of one that only sometimes plays
+    const auto box = [&](const std::string& name, const std::string& about, bool plays, const char* note = "") {
+        const ImU32 colour = plays ? kChanged : *note ? kText : kDim;
+        canvas.Box(kIn, y, kEnd, y + 50, IM_COL32(54, 54, 62, 255), IM_COL32(34, 34, 40, 255));
+        if (plays) canvas.Frame(kIn, y, kEnd, y + 50, kChanged);
+        canvas.Text(kIn + 24, y + 25, 24, colour, std::to_string(++number));
+        canvas.Text(kIn + 60, y + 17, 18, colour, name);
+        const float taken = plays ? 90 : *note ? canvas.Width(note, 15) + 40 : 0;
+        Fit(canvas, kIn + 60, y + 37, 15, kDim, about, kEnd - kIn - 80 - taken);
+        if (plays) canvas.Text(kEnd - 20, y + 25, 16, kChanged, "PLAYS", 1);
+        else if (*note) canvas.Text(kEnd - 20, y + 25, 15, kChanged, note, 1);
+        y += kBoxStep;
     };
     const std::string then = next ? ", next is " + menu.LabelOf(*next) : "";
     const std::string what = any ? std::to_string(menu.InRandom()) + " songs" + then : several ? std::to_string(used.size()) + " songs" + then : used.empty() ? "" : menu.LabelOf(used[0]);
     const bool yours = chosen && !nothing && !what.empty();
-    box(376, "1", yours && any ? "ANY SONG" : !list.empty() ? menu.ListName(list) : yours && !several ? "YOUR SONG" : "YOUR SONGS", yours ? what : nothing ? (menu.SongsIn(list).empty() ? "It has no songs" : "None of its songs is there") : "Nothing chosen", yours);
-    if (entry.like >= 0) box(444, "2", "THE SAME AS AKUMA'S", follows ? what : "Whatever his own stage has", !yours);
-    else box(444, "2", normal || entry.old.empty() ? "ITS NORMAL SONG" : "MEXICO'S SONG", normal ? menu.LabelOf(*normal) : entry.old.empty() ? "" : "Its own needs the music pack of its game", !yours);
-
-    // The songs themselves, in two columns
-    constexpr size_t kListed = 10;
-    if (any) {
-        canvas.Text(kIn, 530, 16, kDim, !list.empty() ? menu.ListName(list) + " stays for when you change the order again." : several ? "Your " + std::to_string(used.size()) + " songs here stay for when you change the order again." : "Songs you don't want to hear: open MUSIC and mark them as never play.");
-    } else if (!several) {
-        canvas.Text(kIn, 530, 16, kDim, "Want something else, or more than one? MUSIC has every song.");
+    const std::string none = nothing ? (menu.SongsIn(list).empty() ? "It has no songs" : "None of its songs is there") : theme ? "Not set" : "Nothing chosen";
+    if (entry.Stage()) {
+        const auto with = menu.WithTheme();
+        const bool on = themes == MusicMenu::Themes::kOn;
+        box("CHARACTER THEME", !on ? (q ? "Off here: Q keeps his own song" : "Off on this stage") : with.empty() ? "None set" : Names(with, 4, true), false, on && !with.empty() ? "First, when its fighter is in the match" : "");
     }
-    for (size_t i = 0; several && !any && i < std::min(used.size(), kListed); ++i) {
-        const float x = i < kListed / 2 ? kIn : kIn + 410, y = 524 + 24 * float(i % (kListed / 2));
-        const bool more = i == kListed - 1 && used.size() > kListed, never = order == Order::kShuffle && menu.Never(used[i]);
+    if (theme) {
+        box(!list.empty() ? menu.ListName(list) : entry.name + "'S THEME", yours ? what : none, yours);
+        box("THE STAGE'S MUSIC", yours ? "When " + who + " isn't in the match, or themes are off on the stage" : "As if " + who + " had no theme", !yours);
+    } else {
+        box(yours && any ? "ANY SONG" : !list.empty() ? menu.ListName(list) : yours && !several ? "YOUR SONG" : "YOUR SONGS", yours ? what : none, yours);
+        if (entry.like >= 0) box("THE SAME AS AKUMA'S", follows ? what : "Whatever his own stage has", !yours);
+        else if (entry.old == kTrainingMusic) box("THE STAGE'S MUSIC", "As in a match there, with the character themes", !yours);
+        else box(normal || entry.old.empty() || entry.Extra() ? "ITS NORMAL SONG" : "MEXICO'S SONG", normal ? menu.LabelOf(*normal) : entry.old.empty() || entry.Extra() ? "" : "Its own needs the music pack of its game", !yours);
+    }
+
+    // The songs themselves, in three columns, as many as there's room for. Under a fighter's, two lines about all themes.
+    y += 14;
+    const float bottom = theme ? 580 : 632;
+    const size_t lines = size_t(std::clamp(int((bottom - y - 8) / 24) + 1, 1, 4)), listed = 3 * lines;
+    if (theme) {
+        const auto without = menu.WithoutThemes();
+        Fit(canvas, kIn, 598, 15, kDim, "If both fighters have a theme you hear your own fighter's; with two players on this PC, player 1's.", kEnd - kIn);
+        Fit(canvas, kIn, 620, 15, kDim, without.empty() ? "Themes are on for every stage." : "Themes are off for: " + Names(without, 5, false) + ". A stage's CHARACTER THEMES HERE turns them on.", kEnd - kIn);
+    }
+    if (any) {
+        canvas.Text(kIn, y, 16, kDim, !list.empty() ? menu.ListName(list) + " stays for when you change the order again." : several ? "Your " + std::to_string(used.size()) + " songs here stay for when you change the order again." : "Songs you don't want to hear: open MUSIC and mark them as never play.");
+    } else if (!several && !theme) {
+        canvas.Text(kIn, y, 16, kDim, "Want something else, or more than one? MUSIC has every song.");
+    } else if (!several && !yours) {
+        canvas.Text(canvas.Badge(kIn, y + 4, "A", kGreen), y + 4, 16, kDim, "picks a song, several or a playlist for " + who + ".");
+    }
+    for (size_t i = 0; several && !any && i < std::min(used.size(), listed); ++i) {
+        const float x = kIn + 266 * float(i / lines), at = y + 24 * float(i % lines);
+        const bool more = i == listed - 1 && used.size() > listed, never = order == Order::kShuffle && menu.Never(used[i]);
         const ImU32 colour = more ? kDim : kSetColours[used[i].set];
-        canvas.Box(x, y - 8, x + 6, y + 8, colour, colour);
-        Fit(canvas, x + 18, y, 15, more || never ? kDim : next == used[i] ? kChanged : kText, more ? "and " + std::to_string(used.size() - i) + " more" : menu.LabelOf(used[i]) + (never ? " (never plays)" : ""), 370);
+        canvas.Box(x, at - 8, x + 6, at + 8, colour, colour);
+        Fit(canvas, x + 18, at, 15, more || never ? kDim : next == used[i] ? kChanged : kText, more ? "and " + std::to_string(used.size() - i) + " more" : menu.LabelOf(used[i]) + (never ? " (never plays)" : ""), 236);
     }
 }
 
@@ -357,7 +442,7 @@ void DrawAdvanced(Canvas& canvas, const MusicMenu& menu, double seconds)
 {
     constexpr float kEnd = 340;
     const auto& groups = menu.Groups();
-    Tabs(canvas, 112, [&](int i) { return groups[size_t(i)].name; }, int(groups.size()), menu.InGroup());
+    GroupTabs(canvas, menu, menu.InGroup());
     const auto& entries = groups[size_t(menu.InGroup())].entries;
     const int count = int(entries.size()), first = menu.First(), end = std::min(count, first + menu.Seen());
     for (int i = first; i < end; ++i) {
@@ -369,7 +454,7 @@ void DrawAdvanced(Canvas& canvas, const MusicMenu& menu, double seconds)
             canvas.Frame(kLeft, y, kEnd, y + 34, IM_COL32(150, 136, 20, 255));
         }
         Fit(canvas, kLeft + 18, y + 17, 17, at ? kSelected : kText, entries[size_t(i)].name, 226);
-        if (menu.Changed(entries[size_t(i)])) canvas.Box(kEnd - 18, y + 13, kEnd - 10, y + 21, kChanged, kChanged);
+        if (menu.Changed(entries[size_t(i)]) || !menu.ThemesAsUsual(entries[size_t(i)])) canvas.Box(kEnd - 18, y + 13, kEnd - 10, y + 21, kChanged, kChanged);
     }
     const float x = (kLeft + kEnd) / 2;
     if (first > 0) canvas.Triangle(x - 8, kTop - 4, x, kTop - 11, x + 8, kTop - 4, kDim);
@@ -414,7 +499,7 @@ std::string UsedIn(const MusicMenu& menu, const std::string& id)
 {
     const auto places = menu.UsedIn(id);
     std::string names;
-    for (size_t i = 0; i < std::min(places.size(), size_t(3)); ++i) names += (i ? ", " : "") + places[i]->name;
+    for (size_t i = 0; i < std::min(places.size(), size_t(3)); ++i) names += (i ? ", " : "") + Called(*places[i]);
     return places.empty() ? "Not used anywhere yet" : "Used in " + names + (places.size() > 3 ? " and " + std::to_string(places.size() - 3) + " more" : "");
 }
 
@@ -666,10 +751,10 @@ void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
         return;
     }
     const std::string list = menu.ListOf(entry);
-    canvas.Text(kAsideIn, 474, 18, kWhite, "PLAYS HERE");
+    canvas.Text(kAsideIn, 474, 18, kWhite, entry.Theme() ? "THE THEME" : "PLAYS HERE");
     if (menu.AskedWith() == colours::Presses::kY) {
         canvas.Text(kAsideIn, 506, 17, kSelected, "PRESS AGAIN: SONGS OF ITS OWN", 0, kRoom);
-        canvas.Text(kAsideIn, 536, 16, kText, "This place then has the songs of " + menu.ListName(list) + " with this change. The playlist itself stays as it is.", 0, kRoom);
+        canvas.Text(kAsideIn, 536, 16, kText, std::string(entry.Theme() ? "This theme" : "This place") + " then has the songs of " + menu.ListName(list) + " with this change. The playlist itself stays as it is.", 0, kRoom);
         return;
     }
     if (menu.Asking()) {
@@ -684,7 +769,7 @@ void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
         canvas.Text(kAsideEnd, 474, 16, kChanged, "RANDOM", 1);
         canvas.Text(kAsideIn, 506, 16, kText, "Any song but the short ones and those you never play. Add one, and only what you pick plays.", 0, kRoom);
     } else if (used.empty()) {
-        canvas.Text(kAsideIn, 502, 16, kText, "Mexico's song");
+        canvas.Text(kAsideIn, 502, 16, kText, entry.Theme() ? "Not set yet" : Nothing(entry));
     } else {
         Listed(canvas, 504, menu, used, 5);
     }
@@ -694,8 +779,7 @@ void DrawSongs(Canvas& canvas, const MusicMenu& menu, double seconds)
 
 void DrawCopy(Canvas& canvas, const MusicMenu& menu)
 {
-    const auto& groups = menu.Groups();
-    Tabs(canvas, 112, [&](int i) { return groups[size_t(i)].name; }, int(groups.size()), menu.CopyGroup());
+    GroupTabs(canvas, menu, menu.CopyGroup());
     const auto targets = menu.Targets();
     const int count = int(targets.size()), first = DrawArrows(canvas, menu.CopyAt(), count);
     if (targets.empty()) canvas.Text(kLeft + 4, 170, 20, kText, "There's no other place in this group.");
@@ -717,7 +801,7 @@ void DrawCopy(Canvas& canvas, const MusicMenu& menu)
     const auto used = menu.CopyList().empty() ? menu.InUse(here) : menu.PlayableIn(list);
     const Order order = menu.CopyList().empty() ? menu.OrderHere(here) : Order::kShuffle;
     const bool any = order == Order::kRandom;
-    Fit(canvas, kAsideIn, 174, 17, kDim, menu.CopyList().empty() ? "FROM " + here.name : "PLAYLIST", kRoom);
+    Fit(canvas, kAsideIn, 174, 17, kDim, menu.CopyList().empty() ? "FROM " + Called(here) : "PLAYLIST", kRoom);
     Fit(canvas, kAsideIn, 204, 22, kWhite, any ? "ANY SONG" : !list.empty() ? menu.ListName(list) : used.size() > 1 ? std::to_string(used.size()) + " SONGS" : "ONE SONG", 215);
     if (!menu.CopyList().empty()) canvas.Text(kAsideEnd, 204, 16, kChanged, Songs(used.size()), 1);
     else if (any || used.size() > 1) canvas.Text(kAsideEnd, 204, 16, kChanged, kShortOrders[size_t(order)], 1);
@@ -734,7 +818,7 @@ void DrawCopy(Canvas& canvas, const MusicMenu& menu)
     for (size_t i = 0; i < std::min(replaced.size(), kListed); ++i) {
         const float y = 434 + 24 * float(i);
         const bool more = i == kListed - 1 && replaced.size() > kListed;
-        Fit(canvas, kAsideIn, y, 16, more ? kDim : kText, more ? "and " + std::to_string(replaced.size() - i) + " more" : replaced[i]->name, 190);
+        Fit(canvas, kAsideIn, y, 16, more ? kDim : kText, more ? "and " + std::to_string(replaced.size() - i) + " more" : Called(*replaced[i]), 190);
         if (!more) Fit(canvas, kAsideEnd, y, 15, kDim, InUse(menu, *replaced[i], menu.InUse(*replaced[i])), 140, 1);
     }
     if (menu.Asking()) canvas.Text(canvas.Badge(kAsideIn, 600, "RT", kGrey), 600, 17, kSelected, menu.CopyList().empty() ? "PRESS AGAIN TO COPY" : "PRESS AGAIN TO USE IT THERE");
@@ -774,12 +858,14 @@ void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu
         const bool everything = here.Everything(), any = menu.OrderHere(here) == Order::kRandom;
         if (menu.Advanced()) DrawAdvanced(canvas, menu, seconds);
         else DrawPlaces(canvas, menu, seconds);
-        const bool order = menu.InRows() && menu.AtRow() == MusicMenu::kOrderRow;
-        prompts.push_back({"A", kGreen, everything ? "CHOOSE A SET" : !menu.Advanced() ? "ALL SONGS" : order ? "NEXT ORDER" : menu.InRows() ? "CHOOSE SONGS" : "CHANGE"});
+        const bool order = menu.InRows() && menu.AtRow() == MusicMenu::kOrderRow, themes = menu.InRows() && menu.AtRow() == MusicMenu::kThemesRow, theme = here.Theme();
+        prompts.push_back({"A", kGreen, themes ? (menu.ThemesHere(here) == MusicMenu::Themes::kOn ? "TURN OFF" : "TURN ON") : everything ? "CHOOSE A SET" : !menu.Advanced() ? "ALL SONGS"
+                                        : order ? "NEXT ORDER" : menu.InRows() || theme ? "CHOOSE SONGS" : "CHANGE"});
         if (!everything && (!menu.InUse(here).empty() || any)) prompts.push_back({"X", kBlue, playing ? "STOP" : "LISTEN"});
-        if (!menu.Advanced() && menu.CanOrder(here)) prompts.push_back({"LT", kGrey, "CHANGE ORDER"});
+        if ((!menu.Advanced() || theme) && menu.CanOrder(here)) prompts.push_back({"LT", kGrey, "CHANGE ORDER"});
         if (menu.Asking()) prompts.push_back({"Y", kYellow, everything ? "PRESS AGAIN: ALL PLACES, OLD STAGES TOO" : "PRESS AGAIN: YOUR SONGS HERE GO", kSelected});
-        else if (menu.Changed(here)) prompts.push_back({"Y", kYellow, everything ? "ALL BACK TO NORMAL" : menu.Advanced() ? "RESET THIS PLACE" : "BACK TO NORMAL"});
+        else if (menu.Changed(here) || !menu.ThemesAsUsual(here))
+            prompts.push_back({"Y", kYellow, everything ? "ALL BACK TO NORMAL" : theme ? "TAKE THE THEME AWAY" : menu.Advanced() ? "RESET THIS PLACE" : "BACK TO NORMAL"});
         if (menu.Advanced() && !everything && (!menu.InUse(here).empty() || any)) prompts.push_back({"RT", kGrey, "COPY TO..."});
         prompts.push_back({"START", kGrey, "PLAYLISTS"});
         prompts.push_back({"B", kRed, menu.InRows() ? "BACK" : "DONE"});
@@ -811,7 +897,7 @@ void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu
         DrawNaming(canvas, menu, seconds);
         prompts = {{"A", kGreen, "TYPE"}, {"X", kBlue, "ERASE"}, {"Y", kYellow, "SPACE"}, {"START", kGrey, "DONE"}, {"B", kRed, "CANCEL"}};
     } else if (menu.Shown() == Page::kSongs && menu.AtTab() == MusicMenu::kPlaylists) {
-        Fit(canvas, kLeft, 56, 34, kWhite, "MUSIC FOR " + here.name, kRight - kLeft);
+        Fit(canvas, kLeft, 56, 34, kWhite, "MUSIC FOR " + Called(here), kRight - kLeft);
         DrawSongs(canvas, menu, seconds);
         const std::string id = menu.ListHere();
         const bool used = !id.empty() && menu.ListOf(here) == id, any = menu.OrderHere(here) == Order::kRandom;
@@ -831,7 +917,7 @@ void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu
         const float left = words - std::max(28.0f, badge) - 10;
         canvas.Text(words, 56, 16, kText, sorted);
         canvas.Badge(left, 56, "BACK", kGrey);
-        Fit(canvas, kLeft, 56, 34, kWhite, "SONGS FOR " + (menu.Picking().empty() ? here.name : menu.ListName(menu.Picking())), left - kLeft - 20);
+        Fit(canvas, kLeft, 56, 34, kWhite, "SONGS FOR " + (menu.Picking().empty() ? Called(here) : menu.ListName(menu.Picking())), left - kLeft - 20);
         DrawSongs(canvas, menu, seconds);
         const bool picking = !menu.Picking().empty();
         const auto used = picking ? menu.SongsIn(menu.Picking()) : menu.InUse(here);
@@ -852,7 +938,7 @@ void DrawMusicMenu(ImDrawList& list, const ImVec2& window, const MusicMenu& menu
         constexpr const char* kJumps[] = {"NEXT LETTER", "NEXT PLACE", "TEN ON"};
         if (!menu.Rows().empty()) prompts.push_back({"", kGrey, kJumps[size_t(menu.SortNow())]});
     } else if (menu.Shown() == Page::kCopy) {
-        Fit(canvas, kLeft, 56, 34, kWhite, menu.CopyList().empty() ? "COPY THE MUSIC OF " + here.name : "WHERE " + menu.ListName(menu.CopyList()) + " PLAYS", kRight - kLeft);
+        Fit(canvas, kLeft, 56, 34, kWhite, menu.CopyList().empty() ? "COPY THE MUSIC OF " + Called(here) : "WHERE " + menu.ListName(menu.CopyList()) + " PLAYS", kRight - kLeft);
         DrawCopy(canvas, menu);
         const auto targets = menu.Targets();
         if (!targets.empty()) {

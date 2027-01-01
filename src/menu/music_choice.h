@@ -50,6 +50,14 @@ struct Playlist {
     SongList songs;        // as they were picked, with those that aren't there now
     bool operator==(const Playlist&) const = default;
 };
+// A fighter's own music, wherever the match is: songs, or a playlist. Only this PC hears it.
+struct Theme {
+    SongList songs;    // as they were picked, with those that aren't there now
+    std::string list;  // or a playlist, by its id: then it has no songs of its own
+    Order order = Order::kShuffle;  // never kRandom: that would be any song
+    bool Empty() const { return songs.empty() && list.empty(); }
+    bool operator==(const Theme&) const = default;
+};
 // What the player likes, in a file of its own: older versions don't know these words, and would lose them with the next change.
 struct MusicOptions {
     std::map<std::string, Order, std::less<>> orders;  // by the place's number (the character select's is 16) or the old stage's id
@@ -58,9 +66,13 @@ struct MusicOptions {
     Sort sort = Sort::kName;
     std::vector<Playlist> playlists;
     std::map<std::string, std::string, std::less<>> plays;  // which playlist a place has, by its id: one of these or a ready-made one. It has no songs of its own then
+    std::map<std::string, Theme, std::less<>> themes;      // by the fighter (FighterKey)
+    std::set<std::string, std::less<>> no_themes;          // the places that keep their own music, whoever fights there; as in `orders`
+    std::set<std::string, std::less<>> with_themes;        // of the places that keep it unless the player says otherwise (Q's), those where he did
     bool operator==(const MusicOptions&) const = default;
 };
-std::string ToText(const MusicOptions& options);                         // "music-options view=advanced order.14=random never=4:13,2:0:1 list.1=RYU_MIX/3:4,5:4 use.4=1"
+std::string ToText(const MusicOptions& options);                         // "music-options view=advanced order.14=random never=4:13,2:0:1 list.1=RYU_MIX/3:4,5:4 use.4=1
+                                                                         //  theme.ryu=3:4,5:4 theme.ken=list:1 theme-order.ryu=in-order theme-off.14=1 theme-on.13=1"
 std::optional<MusicOptions> MusicOptionsFrom(std::string_view text);     // nothing when it doesn't begin with that word
 
 // The player's file. A new one is written next to it and takes its place when it's whole, and the one from before stays as "<file>.bak".
@@ -105,6 +117,21 @@ struct Plan {
     Order order = Order::kShuffle;
 };
 Plan PlanOf(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options, const std::string& place, int like = -1);
+
+// Music that belongs to no stage, by the same words as an old stage's id: what training has instead of its stage's, and the page after a match.
+inline constexpr const char *kTrainingMusic = "training", *kWinMusic = "win-screen";
+// A fighter by the game's number, as the themes are saved: "ryu", "chun-li". Empty: there's none with that number.
+std::string_view FighterKey(int fighter);
+// Whether the fighters' themes count in a place. Against Q in the arcade mode (13) his own song stays, unless the player turned them on there.
+bool ThemesOn(const MusicOptions& options, std::string_view place);
+// Whose theme comes first. `mine`: which of the two is played on this PC alone, 0 or 1, as online or against the computer. Without that it's player 1's.
+std::vector<std::string> ThemesOf(int first, int second, std::optional<int> mine = {});
+// A fighter's theme as a match plays it. No songs: he has none, or none that can be heard now.
+Plan PlanOfTheme(const MusicPacksSongs& packs, const SongList& library, const MusicOptions& options, const std::string& fighter);
+// PlanOf with the fighters of the match: the first one's theme that can be heard now comes before the place's music, unless the place keeps its own.
+// A theme has turns of its own, so it goes on from stage to stage.
+Plan PlanOf(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options, const std::string& place, int like,
+            const std::vector<std::string>& fighters);
 
 // Whose turn it is in each place, and who comes next. Its random numbers are its own.
 class Turns {
@@ -183,17 +210,25 @@ public:
         std::optional<SongRef> normal;  // an old stage's
         int like = -1;                  // OldPlace::like
         std::string country;            // OldPlace::country
+        std::string about = {};         // a line about one that's no stage: training, the page after a match
+        std::string fighter = {};       // a fighter's theme, by FighterKey: then it's no place at all
         bool Everything() const { return places.size() > 2; }
-        std::string Key() const { return places.empty() ? old : Everything() ? "" : std::to_string(places[0]); }  // as in MusicOptions::orders
+        bool Theme() const { return !fighter.empty(); }
+        bool Extra() const { return old == kTrainingMusic || old == kWinMusic; }  // saved as an old stage is, and no stage
+        bool Stage() const { return !Theme() && !Extra() && !Everything() && (places.empty() || places[0] < 16); }  // fights are there
+        // As in MusicOptions::orders. A theme's has a sign that no place's can have.
+        std::string Key() const { return Theme() ? "theme." + fighter : places.empty() ? old : Everything() ? "" : std::to_string(places[0]); }
     };
     struct Group {
         std::string name;
         std::vector<Entry> entries;
+        bool themes = false;  // the fighters: only in the advanced view
     };
     enum class Page { kPlaces, kSongs, kSets, kCopy, kLists, kNaming };  // kSongs: for a place, or for a playlist. kLists: the playlists themselves
     enum class Wish { kNothing, kClose, kSave, kUse, kPlay, kStop };  // kUse: save, and let it be heard
     enum Tab { kAll, kFavourites, kPlaylists, kThirdStrike, kSecond, kNew, kOther, kTabs };
-    enum Row { kMusicRow, kOrderRow, kRowsHere };  // next to a place, in the advanced view
+    enum Row { kMusicRow, kOrderRow, kThemesRow, kRowsHere };  // next to a place, in the advanced view
+    enum class Themes { kOff, kOn, kMixed };
 
     // `own`: which set the game's own options say, for the places where nothing is chosen. `turns` is only asked what comes next, and has to stay.
     MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const std::array<uint8_t, kMusicPlaces>& own = {}, const std::vector<OldPlace>& old = {},
@@ -230,6 +265,16 @@ public:
     size_t InRandom() const;                   // how many songs kRandom picks from
     bool InRows() const { return in_rows_; }   // the cursor is next to the place
     int AtRow() const { return at_row_; }
+    std::vector<Row> RowsOf(const Entry& entry) const;  // those that the cursor can go to: a menu has no fights, and "Everything" no order
+
+    // The fighters' themes
+    bool Hidden(int group) const;              // the fighters: in the simple view, and where only RANDOM is copied, which is nothing for a theme
+    std::vector<int> Tabs() const;                   // the groups that are shown, on the places or where music is copied to
+    Themes ThemesHere(const Entry& entry) const;     // kMixed: only for everything
+    bool ThemesAsUsual(const Entry& entry) const;    // nobody changed it there
+    std::vector<const Entry*> WithTheme() const;     // the fighters that have one which can be heard now
+    std::vector<const Entry*> WithoutThemes() const; // the stages where they don't count
+    bool ThemeFirst(const Entry& entry) const;       // a stage where some fighter's theme comes before what the stage has
 
     int Set() const { return set_; }           // for everything: the set that the cursor is on
     bool HasSet(int set) const { return has_[size_t(set)]; }
@@ -293,6 +338,8 @@ private:
     bool LikeAny(const Entry& entry) const;
     void PutOrder(const Entry& entry, Order order);
     void Reset(const Entry& entry);
+    void PutThemes(const Entry& entry, bool on);
+    std::vector<const Entry*> Stages() const;
     void PutPlaylist(const Entry& entry, const std::string& id);
     SongList EachSet(const Entry& entry) const;    // Versions, with those of packs that aren't there
     void ToGroup(int step);
@@ -330,7 +377,8 @@ private:
     std::optional<SongRef> playing_;
     Page page_ = Page::kPlaces;
     Tab tab_ = kAll;
-    int group_ = 0, at_ = 0, set_ = 1, row_ = 0, at_row_ = 0, copy_group_ = 0, copy_at_ = 0;
+    int group_ = 0, at_ = 0, set_ = 1, row_ = 0, copy_group_ = 0, copy_at_ = 0;
+    Row at_row_ = kMusicRow;
     uint32_t asking_ = 0;  // the button
     bool in_rows_ = false, lengths_ = false;
     size_t replacing_ = 0;

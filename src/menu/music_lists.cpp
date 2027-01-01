@@ -59,6 +59,10 @@ std::string PlaylistName(const MusicOptions& options, std::string_view id)
 
 std::string MusicMenu::ListOf(const Entry& entry) const
 {
+    if (entry.Theme()) {
+        const auto theme = options_.themes.find(entry.fighter);
+        return theme == options_.themes.end() ? "" : theme->second.list;
+    }
     const auto found = entry.Everything() ? options_.plays.end() : options_.plays.find(entry.Key());
     return found == options_.plays.end() ? "" : found->second;
 }
@@ -107,6 +111,12 @@ SongList MusicMenu::ToBegin() const
 
 void MusicMenu::PutPlaylist(const Entry& entry, const std::string& id)
 {
+    if (entry.Theme()) {
+        Theme& theme = options_.themes[entry.fighter];
+        theme.songs.clear();
+        theme.list = id;
+        return;
+    }
     // Its order stays. But who picks a playlist wants to hear that, and not any song.
     const auto found = options_.orders.find(entry.Key());
     const auto order = found == options_.orders.end() || found->second == Order::kRandom ? std::nullopt : std::optional(found->second);
@@ -305,6 +315,7 @@ MusicMenu::Wish MusicMenu::PressDoings(uint32_t buttons)
             for (const Entry& entry : group.entries)
                 if (ListOf(entry) == id) Put(entry, {});
         std::erase_if(options_.plays, [&](const auto& use) { return use.second == id; });  // and of stages that aren't on this PC now
+        std::erase_if(options_.themes, [&](const auto& theme) { return theme.second.list == id; });
         std::erase_if(options_.playlists, [&](const Playlist& list) { return list.id == id; });
         do_at_ = -1;
         in_songs_ = false;

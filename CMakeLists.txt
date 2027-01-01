@@ -132,6 +132,7 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/music_draw.cpp
     src/menu/music_length.cpp
     src/menu/music_lists.cpp
+    src/menu/music_match.cpp
     src/menu/music_rewind.cpp
     src/menu/music_rewind_hook.cpp
     src/menu/music_screen.cpp

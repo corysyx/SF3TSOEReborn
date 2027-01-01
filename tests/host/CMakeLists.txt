@@ -110,6 +110,8 @@ add_host_test(crt_filter_test crt_filter_test.cpp ${REPO_SRC}/video/filter_row.c
 add_host_test(dlc_files_test dlc_files_test.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(music_choice_test music_choice_test.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp
               ${REPO_SRC}/menu/old_music.cpp)
+add_host_test(music_match_test music_match_test.cpp ${REPO_SRC}/menu/music_match.cpp ${REPO_SRC}/menu/music_choice.cpp ${REPO_SRC}/menu/music_lists.cpp ${REPO_SRC}/menu/music_length.cpp
+              ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/game_sets.cpp ${REPO_SRC}/menu/dlc_files.cpp ${REPO_SRC}/menu/old_music.cpp)
 add_host_test(music_rewind_test music_rewind_test.cpp ${REPO_SRC}/menu/music_rewind.cpp)
 add_host_test(old_music_test old_music_test.cpp ${REPO_SRC}/menu/old_music.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/dlc_files.cpp)
 add_host_test(plain_song_test plain_song_test.cpp ${REPO_SRC}/menu/plain_song.cpp ${REPO_SRC}/menu/music_length.cpp ${REPO_SRC}/menu/dlc_files.cpp)

@@ -566,3 +566,6 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Impact disc, with the old stages or by themselves (Esc, Extras, "Old songs"), and picked in the Music menu like any other. The game plays plain 16-bit sound under the `.xma` name without a hook: shown with its
   own code in an emulator. Nothing of it is in the repository or goes to the other player. Also "Character Select 2", a song of the game's own that no row had. The Dreamcast disc of 3rd Strike has nothing that the
   game lacks (67 songs, same names; 6 compared by sound). How: [add-ons.md](../add-ons.md). `kOnlineVersion` isn't touched. **Not yet in the real game.**
+- 2027-01-01 (Track A): **stage 4 of the music menu: character themes, training, win screen.** The Advanced view has a CHARACTERS tab (a song, songs or a playlist for each fighter) and CHARACTER THEMES HERE for each
+  stage; TRAINING and WIN SCREEN are places in the MENUS tab. One's own fighter's theme comes before the other's; songs chosen for training before both; Q in arcade mode keeps his song unless it's turned on.
+  Nothing plays differently until something is chosen, and only this PC hears it. How: [add-ons.md](../add-ons.md). `kOnlineVersion` isn't touched. **Not yet in the real game.**

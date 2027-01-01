@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "colours/colour_editor.h"
+#include "colours/fighters.h"
 #include "menu/old_music.h"
 
 namespace sf3tsoereborn::menu {
@@ -15,7 +16,9 @@ namespace {
 
 constexpr int kSelect = 16, kSelectToo = 17, kMainMenu = 18;
 constexpr size_t kMostSongs = 200;  // in one playlist: more than the menu has
-constexpr const char *kShort = "Short", *kOptionsBegin = "music-options";
+constexpr const char *kShort = "Short", *kOptionsBegin = "music-options", *kThemeList = "list:";
+constexpr size_t kMostThemes = 64;  // more than there are fighters, or places
+constexpr int kWinner = 54;         // the song of the page after a match, among the other music
 constexpr const char *kOrders[] = {"shuffle", "in-order", "random", "repeat-one"}, *kSorts[] = {"name", "place", "length"};
 
 // In the order of the console game's page. The titles are those of the soundtrack of 1999, for 3rd Strike's three sets.
@@ -136,6 +139,9 @@ bool Write(const std::filesystem::path& file, const std::string& text, bool good
     return !error;
 }
 
+// Q's own song is what the arcade mode is known for there: a theme only takes its place when the player says so.
+bool KeepsItsOwn(std::string_view place) { return place == "13"; }
+
 bool IsPlaceKey(std::string_view key) { return !key.empty() && std::ranges::all_of(key, [](char c) { return c >= '0' && c <= '9'; }); }
 bool IsKey(std::string_view key)
 {
@@ -235,6 +241,13 @@ std::string ToText(const MusicOptions& options)
         text += " list." + list.id + "=" + name + "/" + Text(list.songs, -1);
     }
     for (const auto& [place, id] : options.plays) text += " use." + place + "=" + id;
+    for (const auto& [fighter, theme] : options.themes) {
+        if (theme.Empty()) continue;
+        text += " theme." + fighter + "=" + (theme.list.empty() ? Text(theme.songs, -1) : kThemeList + theme.list);
+        if (theme.order != Order::kShuffle) text += " theme-order." + fighter + "=" + kOrders[size_t(theme.order)];
+    }
+    for (const std::string& place : options.no_themes) text += " theme-off." + place + "=1";
+    for (const std::string& place : options.with_themes) text += " theme-on." + place + "=1";
     return text;
 }
 
@@ -269,11 +282,27 @@ std::optional<MusicOptions> MusicOptionsFrom(std::string_view text)
             options.playlists.push_back(std::move(list));
         }
         if (key.starts_with("use.") && IsKey(key.substr(4))) options.plays[key.substr(4)] = value;
+        if (key.starts_with("theme.") && IsKey(key.substr(6)) && (options.themes.size() < kMostThemes || options.themes.contains(key.substr(6)))) {
+            Theme& theme = options.themes[key.substr(6)];
+            theme.songs.clear();
+            theme.list = value.starts_with(kThemeList) ? value.substr(std::string_view(kThemeList).size()) : "";
+            if (theme.list.empty()) songs(value, theme.songs);
+        }
+        if (key.starts_with("theme-order.") && IsKey(key.substr(12)) && (options.themes.size() < kMostThemes || options.themes.contains(key.substr(12))))
+            if (const auto order = std::ranges::find(kOrders, value); order != std::end(kOrders) && Order(order - std::begin(kOrders)) != Order::kRandom)
+                options.themes[key.substr(12)].order = Order(order - std::begin(kOrders));
+        if (key.starts_with("theme-off.") && IsKey(key.substr(10)) && value == "1" && options.no_themes.size() < kMostThemes) options.no_themes.insert(key.substr(10));
+        if (key.starts_with("theme-on.") && KeepsItsOwn(key.substr(9)) && value == "1") options.with_themes.insert(key.substr(9));
         if (key.starts_with("order.") && IsKey(key.substr(6)))
             if (const auto order = std::ranges::find(kOrders, value); order != std::end(kOrders)) options.orders[key.substr(6)] = Order(order - std::begin(kOrders));
     }
     std::erase_if(options.never, [&](const SongRef& ref) { return std::ranges::find(options.favourites, ref) != options.favourites.end(); });
     std::erase_if(options.plays, [&](const auto& use) { return PlaylistName(options, use.second).empty(); });
+    // An order alone is no theme, nor is a playlist that's gone.
+    std::erase_if(options.themes, [&](const auto& theme) { return theme.second.Empty() || (!theme.second.list.empty() && PlaylistName(options, theme.second.list).empty()); });
+    // Nor has one song an order.
+    for (auto& [fighter, theme] : options.themes)
+        if (theme.list.empty() && theme.songs.size() < 2) theme.order = Order::kShuffle;
     return options;
 }
 
@@ -379,13 +408,32 @@ SongList ChosenFor(const SongList& library, const MusicChoice& choice, const Mus
     return chosen != choice.old.end() ? chosen->second : SongList{};
 }
 
+namespace {
+
+// By the game's numbers
+constexpr const char* kFighterKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro",
+                                        "yang", "ken", "sean", "urien", "akuma", "chun-li", "makoto", "q", "twelve", "remy"};
+
+// When none would be left, "never" doesn't count. One for both fighters of a stage counts for each of the two.
+void WithoutNever(const MusicOptions& options, SongList& songs)
+{
+    SongList may;
+    std::ranges::copy_if(songs, std::back_inserter(may), [&](const SongRef& ref) {
+        return std::ranges::none_of(options.never, [&](const SongRef& no) { return no.set == ref.set && no.from == ref.from && (no.part == ref.part || !no.part); });
+    });
+    // A song that's alone was picked by hand.
+    if (!may.empty() && songs.size() > 1) songs = std::move(may);
+}
+
+}  // namespace
+
 Plan PlanOf(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options, const std::string& place, int like)
 {
     Plan plan{place, Playable(packs, ChosenFor(library, choice, options, place)), Order::kShuffle};
     const auto order = options.orders.find(place);
     if (order != options.orders.end()) plan.order = order->second;
-    // The menus' songs go on at other times than those of the matches.
-    if (const auto list = options.plays.find(place); list != options.plays.end() && !plan.songs.empty() && plan.order != Order::kRandom && place != "16" && place != "18")
+    // The menus' songs, and that of the page after a match, go on at other times than those of the matches.
+    if (const auto list = options.plays.find(place); list != options.plays.end() && !plan.songs.empty() && plan.order != Order::kRandom && place != "16" && place != "18" && place != kWinMusic)
         plan.turns = "list " + list->second + " " + kOrders[size_t(plan.order)];
     if (plan.songs.empty() && like >= 0) {
         Plan theirs = PlanOf(packs, library, choice, options, std::to_string(like));
@@ -394,14 +442,42 @@ Plan PlanOf(const MusicPacksSongs& packs, const SongList& library, const MusicCh
     }
     if (plan.order == Order::kInOrder || plan.order == Order::kRepeatOne) return plan;
     if (plan.order == Order::kRandom) plan.songs = library;
-    // When none would be left, "never" doesn't count. One for both fighters of a stage counts for each of the two.
-    SongList may;
-    std::ranges::copy_if(plan.songs, std::back_inserter(may), [&](const SongRef& ref) {
-        return std::ranges::none_of(options.never, [&](const SongRef& no) { return no.set == ref.set && no.from == ref.from && (no.part == ref.part || !no.part); });
-    });
-    // A song that's alone was picked by hand.
-    if (!may.empty() && plan.songs.size() > 1) plan.songs = std::move(may);
+    WithoutNever(options, plan.songs);
     return plan;
+}
+
+std::string_view FighterKey(int fighter) { return fighter >= 0 && fighter < int(std::size(kFighterKeys)) ? kFighterKeys[fighter] : std::string_view(); }
+
+std::vector<std::string> ThemesOf(int first, int second, std::optional<int> mine)
+{
+    std::vector<std::string> keys;
+    for (const int fighter : mine == 1 ? std::array{second, first} : std::array{first, second})
+        if (const auto key = FighterKey(fighter); !key.empty() && std::ranges::find(keys, key) == keys.end()) keys.emplace_back(key);
+    return keys;
+}
+
+bool ThemesOn(const MusicOptions& options, std::string_view place) { return KeepsItsOwn(place) ? options.with_themes.contains(place) : !options.no_themes.contains(place); }
+
+Plan PlanOfTheme(const MusicPacksSongs& packs, const SongList& library, const MusicOptions& options, const std::string& fighter)
+{
+    const auto theme = options.themes.find(fighter);
+    if (theme == options.themes.end()) return {"theme " + fighter, {}, Order::kShuffle};
+    const Theme& own = theme->second;
+    Plan plan{"theme " + fighter, Playable(packs, own.list.empty() ? own.songs : PlaylistSongs(library, options, own.list)), own.order == Order::kRandom ? Order::kShuffle : own.order};
+    // A playlist goes on where the stages that have it left off.
+    if (!own.list.empty() && !plan.songs.empty()) plan.turns = "list " + own.list + " " + kOrders[size_t(plan.order)];
+    if (plan.order == Order::kShuffle) WithoutNever(options, plan.songs);
+    return plan;
+}
+
+Plan PlanOf(const MusicPacksSongs& packs, const SongList& library, const MusicChoice& choice, const MusicOptions& options, const std::string& place, int like,
+            const std::vector<std::string>& fighters)
+{
+    for (const std::string& fighter : ThemesOn(options, place) ? fighters : std::vector<std::string>()) {
+        Plan plan = PlanOfTheme(packs, library, options, fighter);
+        if (!plan.songs.empty()) return plan;  // else its pack isn't there now: the next one's, or the place's
+    }
+    return PlanOf(packs, library, choice, options, place, like);
 }
 
 SongRef Turns::Pick(Turn& turn, const std::optional<SongRef>& after)
@@ -628,14 +704,22 @@ MusicMenu::MusicMenu(const MusicPacksSongs& packs, const MusicChoice& now, const
     : packs_(packs), library_(Library(packs)), all_(AllSongs(packs)), choice_(now), options_(options), turns_(turns), own_(own)
 {
     for (const Picked& song : all_) has_[song.ref.set] = true;
-    groups_ = {{"STAGES", {{"EVERYTHING", "All of 3rd Strike at once", {}, {}, {}, -1, {}}}}, {"2ND IMPACT", {}}, {"NEW GENERATION", {}}, {"MENUS", {}}};
+    constexpr size_t kFighters = 3, kMenus = 4;
+    groups_ = {{"STAGES", {{"EVERYTHING", "All of 3rd Strike at once", {}, {}, {}, -1, {}}}}, {"2ND IMPACT", {}}, {"NEW GENERATION", {}}, {"CHARACTERS", {}, true}, {"MENUS", {}}};
     for (int place = 0; place < kMusicPlaces; ++place) groups_[0].entries[0].places.push_back(place);
     for (const Named& named : kNamed) {
         Entry entry{named.name, named.fighters, {named.place}, {}, {}, -1, {}};
         if (named.place == kSelect) entry.places.push_back(kSelectToo);
-        groups_[named.place >= kSelect ? 3 : 0].entries.push_back(std::move(entry));
+        groups_[named.place >= kSelect ? kMenus : 0].entries.push_back(std::move(entry));
     }
     for (const OldPlace& stage : old) groups_[stage.game == 0 ? 0 : 3 - stage.game].entries.push_back({stage.name, stage.fighter, {}, stage.id, stage.normal, stage.like, stage.country});
+    // By the game's numbers, with the names that the colour menu has
+    for (int fighter = 0; !FighterKey(fighter).empty(); ++fighter)
+        groups_[kFighters].entries.push_back({colours::kRoster[size_t(fighter)].name, "", {}, {}, {}, -1, {}, {}, std::string(FighterKey(fighter))});
+    // Training has no song of its own: what the stage has. The page after a match has one.
+    const SongRef winner{uint8_t(kOtherSongs), uint8_t(kWinner), 0};
+    groups_[kMenus].entries.push_back({"TRAINING", "", {}, kTrainingMusic, {}, -1, {}, "Instead of the stage's music, in Training."});
+    groups_[kMenus].entries.push_back({"WIN SCREEN", "", {}, kWinMusic, SongsOf(packs_, winner).empty() ? std::nullopt : std::optional(winner), -1, {}, "The page after a match."});
     std::erase_if(groups_, [](const Group& group) { return group.entries.empty(); });
 }
 
@@ -649,13 +733,19 @@ std::optional<SongRef> MusicMenu::Normal(const Entry& entry) const
 
 bool MusicMenu::Changed(const Entry& entry) const
 {
-    if (entry.Everything()) return choice_ != MusicChoice{} || !options_.orders.empty() || !options_.plays.empty();
+    if (entry.Everything()) return choice_ != MusicChoice{} || !options_.orders.empty() || !options_.plays.empty() || !ThemesAsUsual(entry);
+    if (entry.Theme()) return options_.themes.contains(entry.fighter);
     if (options_.orders.contains(entry.Key()) || options_.plays.contains(entry.Key())) return true;
     if (entry.places.empty()) return choice_.old.contains(entry.old);
     return std::ranges::any_of(entry.places, [&](int place) { return !choice_.places[size_t(place)].empty(); });
 }
 
-SongList MusicMenu::Chosen(const Entry& entry) const { return entry.Everything() ? SongList{} : ChosenFor(library_, choice_, options_, entry.Key()); }
+SongList MusicMenu::Chosen(const Entry& entry) const
+{
+    if (!entry.Theme()) return entry.Everything() ? SongList{} : ChosenFor(library_, choice_, options_, entry.Key());
+    const auto theme = options_.themes.find(entry.fighter);
+    return theme == options_.themes.end() ? SongList{} : theme->second.list.empty() ? theme->second.songs : PlaylistSongs(library_, options_, theme->second.list);
+}
 
 SongList MusicMenu::Untouched(const Entry& entry) const
 {
@@ -674,7 +764,7 @@ SongList MusicMenu::InUse(const Entry& entry) const
 SongList MusicMenu::EachSet(const Entry& entry) const
 {
     SongList all;
-    if (entry.Everything()) return all;
+    if (entry.Everything() || entry.Theme() || entry.Extra()) return all;
     const int place = entry.places.empty() ? entry.like : entry.places[0];
     for (int set = 1; set <= kSongSets; ++set) {
         if (place >= 0) all.push_back({uint8_t(set), uint8_t(OwnSongs(place)), 0});
@@ -696,6 +786,7 @@ int MusicMenu::First() const { return std::clamp(at_ - Seen() / 2, 0, std::max(0
 
 Order MusicMenu::OrderHere(const Entry& entry) const
 {
+    if (entry.Theme()) return PlanOfTheme(packs_, library_, options_, entry.fighter).order;
     return entry.Everything() ? Order::kShuffle : PlanOf(packs_, library_, choice_, options_, entry.Key(), entry.like).order;
 }
 
@@ -704,7 +795,7 @@ bool MusicMenu::CanOrder(const Entry& entry) const { return !entry.Everything() 
 std::optional<SongRef> MusicMenu::Upcoming(const Entry& entry) const
 {
     if (!turns_ || entry.Everything()) return {};
-    const Plan plan = PlanOf(packs_, library_, choice_, options_, entry.Key(), entry.like);
+    const Plan plan = entry.Theme() ? PlanOfTheme(packs_, library_, options_, entry.fighter) : PlanOf(packs_, library_, choice_, options_, entry.Key(), entry.like);
     const auto next = turns_->Upcoming(plan.turns);
     return next && std::ranges::find(plan.songs, *next) != plan.songs.end() ? next : std::nullopt;
 }
@@ -780,6 +871,17 @@ int MusicMenu::SetInUse() const
 
 void MusicMenu::Put(const Entry& entry, SongList list)
 {
+    if (entry.Theme()) {
+        if (list.empty()) {
+            options_.themes.erase(entry.fighter);
+            return;
+        }
+        Theme& theme = options_.themes[entry.fighter];
+        theme.list.clear();
+        if (list.size() < 2) theme.order = Order::kShuffle;
+        theme.songs = std::move(list);
+        return;
+    }
     options_.plays.erase(entry.Key());
     if (const auto order = options_.orders.find(entry.Key()); list.size() < 2 && order != options_.orders.end() && order->second != Order::kRandom) options_.orders.erase(order);
     if (!LikeAny(entry) && list == Untouched(entry)) list.clear();
@@ -804,6 +906,12 @@ std::string MusicMenu::ListHeard(const Entry& entry) const
 
 void MusicMenu::PutOrder(const Entry& entry, Order order)
 {
+    if (entry.Theme()) {
+        // Never any song: a theme is the fighter's own.
+        if (const auto theme = options_.themes.find(entry.fighter); theme != options_.themes.end())
+            theme->second.order = order == Order::kRandom || InUse(entry).size() < 2 ? Order::kShuffle : order;
+        return;
+    }
     if (order != Order::kRandom && LikeAny(entry) && Chosen(entry).empty()) {
         if (const std::string theirs = ListHeard(entry); !theirs.empty()) PutPlaylist(entry, theirs);
         else Put(entry, InUse(entry));
@@ -830,9 +938,93 @@ MusicMenu::Wish MusicMenu::Listen(const SongRef& ref)
 void MusicMenu::ToGroup(int step)
 {
     const int count = int(groups_.size());
-    group_ = (group_ + step + count) % count;
+    do group_ = (group_ + step + count) % count;
+    while (Hidden(group_));
     at_ = 0;
 }
+
+bool MusicMenu::Hidden(int group) const
+{
+    return groups_[size_t(group)].themes && (!Advanced() || (page_ == Page::kCopy && copy_list_.empty() && OnlyOrder()));
+}
+
+std::vector<int> MusicMenu::Tabs() const
+{
+    std::vector<int> shown;
+    for (int group = 0; group < int(groups_.size()); ++group)
+        if (!Hidden(group)) shown.push_back(group);
+    return shown;
+}
+
+std::vector<MusicMenu::Row> MusicMenu::RowsOf(const Entry& entry) const
+{
+    if (entry.Theme()) return {};  // its buttons do it all
+    if (entry.Everything()) return {kMusicRow, kThemesRow};
+    return entry.Stage() ? std::vector{kMusicRow, kOrderRow, kThemesRow} : std::vector{kMusicRow, kOrderRow};
+}
+
+std::vector<const MusicMenu::Entry*> MusicMenu::Stages() const
+{
+    std::vector<const Entry*> stages;
+    for (const Group& group : groups_)
+        for (const Entry& entry : group.entries)
+            if (entry.Stage()) stages.push_back(&entry);
+    return stages;
+}
+
+MusicMenu::Themes MusicMenu::ThemesHere(const Entry& entry) const
+{
+    if (!entry.Everything()) return ThemesOn(options_, entry.Key()) ? Themes::kOn : Themes::kOff;
+    // Q's doesn't stand in the way of "on": it's off until somebody turns it on.
+    size_t on = 0, off = 0;
+    for (const Entry* stage : Stages())
+        if (ThemesOn(options_, stage->Key())) ++on;
+        else if (!KeepsItsOwn(stage->Key())) ++off;
+    return !off ? Themes::kOn : on ? Themes::kMixed : Themes::kOff;
+}
+
+bool MusicMenu::ThemesAsUsual(const Entry& entry) const
+{
+    if (entry.Everything()) return options_.no_themes.empty() && options_.with_themes.empty();
+    return !options_.no_themes.contains(entry.Key()) && !options_.with_themes.contains(entry.Key());
+}
+
+void MusicMenu::PutThemes(const Entry& entry, bool on)
+{
+    if (entry.Everything()) {
+        // On: as if nobody had ever turned one off, also on stages that aren't on this PC now. Q's stays as it is then.
+        options_.no_themes.clear();
+        if (on) return;
+        options_.with_themes.clear();
+        for (const Entry* stage : Stages())
+            if (!KeepsItsOwn(stage->Key())) options_.no_themes.insert(stage->Key());
+        return;
+    }
+    const std::string key = entry.Key();
+    options_.no_themes.erase(key);
+    options_.with_themes.erase(key);
+    if (on && KeepsItsOwn(key)) options_.with_themes.insert(key);
+    if (!on && !KeepsItsOwn(key)) options_.no_themes.insert(key);
+}
+
+std::vector<const MusicMenu::Entry*> MusicMenu::WithTheme() const
+{
+    std::vector<const Entry*> with;
+    for (const Group& group : groups_)
+        for (const Entry& entry : group.entries)
+            if (entry.Theme() && !PlanOfTheme(packs_, library_, options_, entry.fighter).songs.empty()) with.push_back(&entry);
+    return with;
+}
+
+std::vector<const MusicMenu::Entry*> MusicMenu::WithoutThemes() const
+{
+    std::vector<const Entry*> without;
+    for (const Entry* stage : Stages())
+        if (!ThemesOn(options_, stage->Key())) without.push_back(stage);
+    return without;
+}
+
+bool MusicMenu::ThemeFirst(const Entry& entry) const { return entry.Stage() && ThemesOn(options_, entry.Key()) && !WithTheme().empty(); }
 
 void MusicMenu::ShowSongs(const std::optional<SongRef>& at)
 {
@@ -885,7 +1077,9 @@ MusicMenu::Wish MusicMenu::ToOrder(int step)
 {
     const Entry& here = Here();
     std::vector<Order> may{Order::kShuffle};
-    if (InUse(here).size() > 1) may = {Order::kShuffle, Order::kInOrder, Order::kRandom, Order::kRepeatOne};
+    if (here.Theme() && InUse(here).size() > 1) may = {Order::kShuffle, Order::kInOrder, Order::kRepeatOne};
+    else if (here.Theme()) return Wish::kNothing;
+    else if (InUse(here).size() > 1) may = {Order::kShuffle, Order::kInOrder, Order::kRandom, Order::kRepeatOne};
     else if (!library_.empty()) may.push_back(Order::kRandom);
     if (may.size() < 2) return Wish::kNothing;
     const int count = int(may.size()), at = int(std::ranges::find(may, OrderHere(here)) - may.begin()) % count;
@@ -969,6 +1163,12 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
     const Entry& here = Here();
     const bool everything = here.Everything();
     const int count = int(groups_[size_t(group_)].entries.size());
+    const auto rows = RowsOf(here);
+    const bool themes = in_rows_ && at_row_ == kThemesRow;
+    const auto switch_themes = [&] {
+        PutThemes(here, ThemesHere(here) != Themes::kOn);
+        return Wish::kSave;
+    };
     if (buttons & P::kB) {
         if (!std::exchange(in_rows_, false)) return Wish::kClose;
         return Wish::kNothing;
@@ -976,6 +1176,8 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
     if (buttons & P::kBack) {
         options_.advanced = !options_.advanced;
         in_rows_ = false;
+        // The fighters are only in the advanced view.
+        if (Hidden(group_)) group_ = at_ = 0, playing_.reset();
         return Wish::kSave;
     }
     if (buttons & P::kStart) {
@@ -983,7 +1185,8 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
         return Quiet(Wish::kNothing);
     }
     if (buttons & P::kA) {
-        if (!Advanced() || everything || (in_rows_ && at_row_ == kMusicRow)) return Open();
+        if (themes) return switch_themes();
+        if (!Advanced() || everything || here.Theme() || (in_rows_ && at_row_ == kMusicRow)) return Open();
         if (in_rows_) return ToOrder(1);
         in_rows_ = true;
         at_row_ = kMusicRow;
@@ -997,13 +1200,17 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
         return used.empty() ? Wish::kNothing : Listen(used[0]);
     }
     if (buttons & P::kY) {
-        if (!Changed(here)) return Wish::kNothing;
+        if (!Changed(here) && ThemesAsUsual(here)) return Wish::kNothing;
         if (!everything && (asked || Chosen(here).size() < 2 || !ListOf(here).empty())) {
             Reset(here);
+            if (!here.Theme()) options_.no_themes.erase(here.Key()), options_.with_themes.erase(here.Key());
         } else if (asked) {
+            // The fighters' themes stay: they're no place's.
             choice_ = {};
             options_.orders.clear();
             options_.plays.clear();
+            options_.no_themes.clear();
+            options_.with_themes.clear();
         } else {
             asking_ = P::kY;
             return Wish::kNothing;
@@ -1011,7 +1218,7 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
         playing_.reset();
         return Wish::kSave;
     }
-    if (buttons & P::kLT) return !Advanced() && CanOrder(here) ? ToOrder(1) : Wish::kNothing;
+    if (buttons & P::kLT) return (!Advanced() || here.Theme()) && CanOrder(here) ? ToOrder(1) : Wish::kNothing;
     if (buttons & P::kRT) {
         if (!Advanced() || everything || (InUse(here).empty() && OrderHere(here) != Order::kRandom)) return Wish::kNothing;
         page_ = Page::kCopy;
@@ -1026,15 +1233,17 @@ MusicMenu::Wish MusicMenu::PressPlaces(uint32_t buttons)
         in_rows_ = false;
     } else if (buttons & (P::kUp | P::kDown)) {
         if (in_rows_) {
-            at_row_ = (at_row_ + 1) % kRowsHere;
+            const int all = int(rows.size()), row = int(std::ranges::find(rows, at_row_) - rows.begin());
+            at_row_ = rows[size_t((row + (buttons & P::kDown ? 1 : all - 1)) % all)];
             return Wish::kNothing;
         }
         at_ = (at_ + (buttons & P::kDown ? 1 : count - 1)) % count;
     } else if (buttons & (P::kLeft | P::kRight)) {
         const int step = buttons & P::kRight ? 1 : -1;
         if (!Advanced()) return ToVersion(step, replace);
+        if (themes) return switch_themes();
         if (in_rows_ && at_row_ == kOrderRow) return ToOrder(step);
-        if (in_rows_ != (step > 0) && !everything) in_rows_ = step > 0, at_row_ = kMusicRow;
+        if (in_rows_ != (step > 0) && !here.Theme()) in_rows_ = step > 0, at_row_ = kMusicRow;
         return Wish::kNothing;
     } else {
         return Wish::kNothing;
@@ -1151,7 +1360,8 @@ MusicMenu::Wish MusicMenu::PressCopy(uint32_t buttons)
     }
     if (buttons & (P::kLB | P::kRB)) {
         const int count = int(groups_.size());
-        copy_group_ = (copy_group_ + (buttons & P::kRB ? 1 : count - 1)) % count;
+        do copy_group_ = (copy_group_ + (buttons & P::kRB ? 1 : count - 1)) % count;
+        while (Hidden(copy_group_));
         copy_at_ = 0;
         return Wish::kNothing;
     }
