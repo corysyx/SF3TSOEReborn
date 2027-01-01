@@ -35,7 +35,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "SF3TSOE Reborn ${{ github.ref_name }}"
+          name: "Ultra Street Fighter 3 Third Strike Online ${{ github.ref_name }}"
           body: "# Fully Working with Title update.\nPrefer tu build as it has updated scanlines shader and other fixes.\n\nCopy your extracted xbla package in assets/ and extracted update package in update/ and enjoy the game.\n"
           files: release-assets/*
           generate_release_notes: true

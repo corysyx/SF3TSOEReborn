@@ -41,6 +41,7 @@
 #include "menu/button_icons.h"
 #include "menu/controls_page_hook.h"
 #include "menu/dlc_install.h"
+#include "menu/hd_pictures.h"
 #include "menu/menu_pages.h"
 #include "menu/music_screen.h"
 #include "menu/old_stage_moving_here.h"
@@ -92,6 +93,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
 
   bool SetupEnvironment() override {
     // First of all: this may restart the game once, to get the fast graphics card.
+    sf3tsoereborn::TakeAwayEarlierProgram();
     sf3tsoereborn::UseFastGraphicsCard();
 
     // Game defaults for SDK cvars must land before the SDK loads any config
@@ -201,6 +203,7 @@ class Sf3tsoerebornApp : public rex::ReXApp {
 
   // Says goodbye to the friend and closes the router port we opened.
   void OnShutdown() override {
+    if (const std::string shown = sf3tsoereborn::menu::HdShownLine(); !shown.empty()) REXLOG_INFO("[hd] pictures at the end: {}", shown);
     sf3tsoereborn::menu::SetMenuOpener({});
     stats_overlay_.reset();
     colour_overlay_.reset();

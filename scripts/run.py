@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
 import os
 import sys
-import glob
 import platform
 import subprocess
-import tomllib
 
-
-def load_manifest(path):
-    with open(path, "rb") as f:
-        return tomllib.load(f)
+from game_name import GAME, OLD_GAME, file_name, tidy_old_game
 
 
 def main():
@@ -18,23 +13,18 @@ def main():
 
     is_windows = platform.system() == "Windows"
 
-    manifests = glob.glob(os.path.join(root, "*_manifest.toml"))
-    if len(manifests) != 1:
-        print(
-            f"error: expected exactly one *_manifest.toml in the repo root, "
-            f"found: {manifests if manifests else 'none'}",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    manifest = load_manifest(manifests[0])
-    project_name = manifest["project"]["name"]
-
-    exe_name = f"{project_name}.exe" if is_windows else project_name
+    exe_name = file_name(GAME, is_windows)
     exe_path = os.path.join(root, exe_name)
 
-    if not os.path.exists(exe_path):
-        print(f"error: '{exe_name}' not found — run scripts/build.py first", file=sys.stderr)
-        sys.exit(1)
+    if os.path.exists(exe_path):
+        tidy_old_game(root, is_windows)  # a build couldn't while it was open
+    else:
+        # Updated, but the new build didn't finish: the last working game is still here under its old name.
+        old_path = os.path.join(root, file_name(OLD_GAME, is_windows))
+        if not os.path.exists(old_path) or os.path.getsize(old_path) == 0:
+            print(f"error: '{exe_name}' not found — run Setup.bat (or scripts/build.py) first", file=sys.stderr)
+            sys.exit(1)
+        exe_path = old_path
 
     env = os.environ.copy()
 

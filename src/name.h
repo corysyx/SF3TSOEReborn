@@ -1,4 +1,5 @@
-// What the project is called where people see it. The program's file, its settings and folders stay sf3tsoereborn, so that nobody's are lost.
+// What the project is called where people see it. The program's file is USF3-Online.exe (CMakeLists.txt). The name given to the
+// toolkit stays sf3tsoereborn: it names the settings file and the logs, so nobody's are lost.
 #pragma once
 
 namespace sf3tsoereborn {

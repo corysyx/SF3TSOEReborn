@@ -73,7 +73,8 @@ private:
             text = "MAKING YOUR HD PICTURES" + (progress.part >= 0 ? "   " + std::to_string(int(100 * progress.part)) + "%" : std::string());
         else if (ImGui::GetTime() - hd_ended_ > kEndShows) return;
         else if (progress.state == HdProgress::kDone) text = "HD PICTURES READY.  RESTART THE GAME TO SEE THEM";
-        else text = progress.state == HdProgress::kNothing ? "HD PICTURES NEED AN UPDATE:  ESC, EXTRAS" : "HD PICTURES COULDN'T UPDATE:  ESC, EXTRAS";
+        else text = progress.state == HdProgress::kNothing ? HdIdleNote() : "HD PICTURES COULDN'T UPDATE:  ESC, EXTRAS";
+        if (text.empty()) return;
         lobby::Canvas canvas(*ImGui::GetBackgroundDrawList(), io.DisplaySize, lobby::MenuFonts());
         canvas.Text(16, 60, 17, progress.state == HdProgress::kDone ? lobby::kChanged : lobby::kWhite, text);
     }

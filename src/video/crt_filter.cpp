@@ -19,6 +19,7 @@
 #include "online/live_intercept.h"
 #include "video/final_picture_shader.h"
 #include "video/final_picture_spirv.h"
+#include "video/large_pictures_pool.h"
 
 REXCVAR_DEFINE_STRING(crt_filter, "off", "Video", "Makes fights look like an old screen")
     .allowed({"off", "arcade", "trinitron", "dots", "tv", "cabinet", "lines", "light", "cga", "vga", "glowdots", "trinitron-tv", "old-tv", "handheld", "mono"});
@@ -113,9 +114,13 @@ void PutShader(rex::Runtime& runtime, bool with_pictures)
     if (!graphics) return;
     rex::system::AssetReplacementConfig config;
     config.shader_mod_roots = runtime.ModOverlayRoots("shaders");
+    // Both times, so that it's there before the engine brings its first picture to the graphics card: large_pictures.h
+    static const uint64_t largest = LookAtPictures(runtime.ModOverlayRoots("textures")).largest;
+    WatchPictureUploads(largest);
     if (with_pictures) {
         config.texture_mod_roots = runtime.ModOverlayRoots("textures");
         menu::LeaveOutOldPictures(config.texture_mod_roots, !online::SeveralCopies());
+        menu::PicturesGiven(config.texture_mod_roots);
     }
     if (!state.ready && !(with_pictures && menu::OldPicturesLeftOut())) return;  // as the engine has it already
     if (state.ready) {

@@ -14,7 +14,6 @@ copying a dylib invalidates its signature. Not notarised, so a first launch
 needs right-click -> Open.
 """
 import argparse
-import glob
 import importlib.util
 import json
 import os
@@ -23,10 +22,15 @@ import shutil
 import subprocess
 import sys
 
+from game_name import GAME
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+# Kept as it is: macOS takes a new id for a new app, with new settings.
 BUNDLE_ID = "com.updeshxp.sf3tsoereborn"
-DISPLAY_NAME = "SF3TSOE Reborn"
+DISPLAY_NAME = "Ultra Street Fighter 3 Third Strike Online"
+# The .app and .dmg volume: short, and without spaces
+APP_NAME = "USF3-Online"
 # Matches CMAKE_OSX_DEPLOYMENT_TARGET in the mac presets.
 MINIMUM_SYSTEM_VERSION = "13.3"
 
@@ -266,27 +270,8 @@ def main():
 
     os.chdir(ROOT)
 
-    manifests = glob.glob("*_manifest.toml")
-    if len(manifests) != 1:
-        print(f"error: expected exactly one *_manifest.toml, found {manifests}", file=sys.stderr)
-        sys.exit(1)
-    # Same minimal read build.py does: the project name is the executable name.
-    project_name = None
-    with open(manifests[0], "r", encoding="utf-8") as fh:
-        in_project = False
-        for line in fh:
-            line = line.strip()
-            if line.startswith("["):
-                in_project = line == "[project]"
-            elif in_project and line.startswith("name"):
-                project_name = line.split("=", 1)[1].strip().strip('"\'')
-                break
-    if not project_name:
-        print(f"error: no [project] name in {manifests[0]}", file=sys.stderr)
-        sys.exit(1)
-
-    app_path = os.path.join(ROOT, f"{DISPLAY_NAME.replace(' ', '')}.app")
-    build_app(app_path, project_name, args.version)
+    app_path = os.path.join(ROOT, f"{APP_NAME}.app")
+    build_app(app_path, GAME, args.version)
 
     # Into pkg/, which is what CI uploads and where build.py packages too.
     pkg_dir = os.path.join(ROOT, "pkg")

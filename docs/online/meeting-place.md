@@ -6,7 +6,7 @@ also when the server is down.
 
 ## For players
 
-1. Start `sf3tsoereborn.exe`. It goes online by itself.
+1. Start `USF3-Online.exe`. It goes online by itself.
 2. In the game's own menus: one creates a Player Match, anybody else searches and sees it.
 
 Friends are extra: Esc, Online tab, type their name; or LT in the lobby for the other player there. The tick "Only friends can

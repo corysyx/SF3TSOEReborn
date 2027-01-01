@@ -1,4 +1,4 @@
-name: Build sf3tsoereborn
+name: Build USF3-Online
 
 on:
   workflow_call:
@@ -182,7 +182,7 @@ jobs:
           if [ "${{ inputs.publish_mode }}" = "artifact" ]; then
             out="${{ inputs.artifact_name }}-${{ matrix.platform }}"
           else
-            out="sf3tsoereborn-${{ inputs.tag }}-${{ matrix.platform }}"
+            out="usf3-online-${{ inputs.tag }}-${{ matrix.platform }}"
           fi
           python scripts/build.py --package "${out}"
 
@@ -199,7 +199,7 @@ jobs:
             out="${{ inputs.artifact_name }}-${{ matrix.platform }}"
             version="0.0.0"
           else
-            out="sf3tsoereborn-${{ inputs.tag }}-${{ matrix.platform }}"
+            out="usf3-online-${{ inputs.tag }}-${{ matrix.platform }}"
             version="$(echo "${{ inputs.tag }}" | sed 's/^v//')"
           fi
           python scripts/package-mac.py --name "${out}" --version "${version}"
@@ -232,7 +232,7 @@ jobs:
           if [ "${{ inputs.publish_mode }}" = "artifact" ]; then
             out="${{ inputs.artifact_name }}-tu-${{ matrix.platform }}"
           else
-            out="sf3tsoereborn-tu-${{ inputs.tag }}-${{ matrix.platform }}"
+            out="usf3-online-tu-${{ inputs.tag }}-${{ matrix.platform }}"
           fi
           python scripts/build.py --package "${out}"
 
@@ -244,7 +244,7 @@ jobs:
             out="${{ inputs.artifact_name }}-tu-${{ matrix.platform }}"
             version="0.0.0"
           else
-            out="sf3tsoereborn-tu-${{ inputs.tag }}-${{ matrix.platform }}"
+            out="usf3-online-tu-${{ inputs.tag }}-${{ matrix.platform }}"
             version="$(echo "${{ inputs.tag }}" | sed 's/^v//')"
           fi
           python scripts/package-mac.py --name "${out}" --version "${version}"

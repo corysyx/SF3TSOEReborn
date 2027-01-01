@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import atexit
+import filecmp
 import hashlib
 import os
 import sys
@@ -8,6 +9,8 @@ import platform
 import shutil
 import subprocess
 import tomllib
+
+from game_name import GAME, OLD_GAME, file_name, tidy_old_game
 
 
 def detect_preset(build_type="release"):
@@ -151,28 +154,207 @@ def lib_extension():
     return ".so"
 
 
-def copy_runtime_libs(is_windows, sdk_dir, build_type):
+def runtime_libs(is_windows, sdk_dir, build_type):
+    """The toolkit's libraries that belong beside the game: {file name: where it is in the SDK}."""
     # The SDK ships all build variants of each shared lib side by side
     # (e.g. rexruntime.dll, rexruntimed.dll, rexruntimerd.dll for release,
-    # debug, and relwithdebinfo respectively) — only copy the one matching
+    # debug, and relwithdebinfo respectively) — only take the one matching
     # the variant we just built, identified by its filename suffix.
     variant_suffix = {"release": "", "debug": "d", "relwithdebinfo": "rd"}[build_type]
 
     src_dir = os.path.join(sdk_dir, "bin" if is_windows else "lib")
     ext = lib_extension()
 
+    found = {}
     if not os.path.isdir(src_dir):
-        return
-    for name in os.listdir(src_dir):
+        return found
+    for name in sorted(os.listdir(src_dir)):
         if not name.endswith(ext):
             continue
         stem = name[: -len(ext)]
         stem_suffix = "rd" if stem.endswith("rd") else "d" if stem.endswith("d") else ""
         if stem_suffix != variant_suffix:
             continue
-        src = os.path.join(src_dir, name)
-        print(f"+ cp {src} {name}")
-        shutil.copy2(src, name)
+        found[name] = os.path.join(src_dir, name)
+    return found
+
+
+class InUse(Exception):
+    """Files of the game that Windows won't let us replace: the game is running."""
+
+
+def in_use(path):
+    """Windows doesn't let a running program or its libraries be written to. Other systems don't mind."""
+    if platform.system() != "Windows" or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r+b"):
+            return False
+    except OSError:
+        return True
+
+
+def _remove_quietly(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def recover_half_done():
+    """Cleans up after a build that was closed while it put the new files in place: the folder has a whole game again.
+
+    put_in_place moves each old file to <name>.old before the new one takes its place, so a missing file still has its .old.
+    Only the game and the toolkit's libraries: a player may keep files of their own here, such as sf3tsoereborn.toml.old or dxgi.dll.old.
+    """
+    windows = platform.system() == "Windows"
+
+    def ours(path):
+        name = path[: -len(".old")]  # as long as ".new"
+        return name in (file_name(GAME, windows), file_name(OLD_GAME, windows)) or (
+            name.startswith(("rex", "librex")) and name.endswith(lib_extension()))
+
+    for old in filter(ours, glob.glob("*.old")):
+        name = old[: -len(".old")]
+        if os.path.exists(name):
+            _remove_quietly(old)
+        else:
+            print(f"+ mv {old} {name} (an earlier build was closed half way)")
+            os.replace(old, name)
+    for new in filter(ours, glob.glob("*.new")):
+        _remove_quietly(new)
+
+
+def put_in_place(files, busy=None):
+    """Puts the new game and its libraries into the game's folder: all of them, or none, so that what is there always belongs together.
+
+    files is {name in the folder: the new file}. Files that are the same already are left alone, so a game that is still
+    open only stops this when something it uses really has to change. Returns the names that were replaced.
+    """
+    changed = {name: src for name, src in files.items() if not (os.path.isfile(name) and filecmp.cmp(src, name, shallow=False))}
+    locked = [name for name in changed if (busy or in_use)(name)]
+    if locked:
+        raise InUse(", ".join(locked))
+    try:
+        for name, src in changed.items():
+            print(f"+ cp {src} {name}")
+            shutil.copy2(src, name + ".new")
+    except OSError:
+        for name in changed:
+            _remove_quietly(name + ".new")
+        raise
+
+    # Everything new is here whole. Now only renames, each of which can be taken back.
+    done = []
+    try:
+        for name in changed:
+            had = os.path.isfile(name)
+            if had:
+                os.replace(name, name + ".old")
+            done.append((name, had))
+            os.replace(name + ".new", name)
+    except OSError:
+        for name, had in reversed(done):
+            if had:
+                if os.path.isfile(name + ".old"):
+                    os.replace(name + ".old", name)
+            elif os.path.isfile(name):
+                os.remove(name)
+        for name in changed:
+            _remove_quietly(name + ".new")
+        raise
+    for name, had in done:
+        if had:
+            _remove_quietly(name + ".old")
+    return list(changed)
+
+
+# Setup kits from before the new name look for sf3tsoereborn.exe right after this script ends and otherwise say that the
+# build made no game. So for those an empty file with that name is left, and this takes it away again half a minute
+# after whatever started us has ended. An empty file can't be started: Windows says that it isn't a program.
+_REMOVE_LATER = r"""
+import os, sys, time
+number, path = int(sys.argv[1]), sys.argv[2]
+if os.name == "nt":
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    handle = kernel.OpenProcess(0x00100000, 0, number)  # SYNCHRONIZE: only to wait for its end
+    if handle:
+        kernel.WaitForSingleObject(handle, 30 * 60 * 1000)
+else:
+    for _ in range(30 * 60 * 10):
+        try:
+            os.kill(number, 0)
+        except OSError:
+            break
+        time.sleep(0.1)
+time.sleep(float(sys.argv[3]))
+try:
+    if os.path.getsize(path) == 0:
+        os.remove(path)
+except OSError:
+    pass
+"""
+
+
+def from_old_setup(root):
+    """True when an old Setup kit runs us: it made this folder (.game-copied) and doesn't say that it knows the new name."""
+    return os.path.isfile(os.path.join(root, ".game-copied")) and not os.environ.get("USF3_SETUP")
+
+
+def stand_in_for_old_setup(root, windows, wait=30):
+    """See _REMOVE_LATER. Returns the helper, or None when nothing was needed or possible."""
+    old = os.path.join(root, file_name(OLD_GAME, windows))
+    if os.path.exists(old):  # the real old one is still there (in use): that kit is content with it
+        return None
+    try:
+        open(old, "w").close()
+        more = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}  # no window, own group
+        # It must not hold on to our output: the kit reads that to its end before it goes on.
+        return subprocess.Popen([sys.executable, "-c", _REMOVE_LATER, str(os.getppid()), os.path.abspath(old), str(wait)],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **more)
+    except OSError as error:
+        print(f"+ no stand-in for the old Setup: {error}")
+        _remove_quietly(old)
+        return None
+
+
+def finish(build_output, exe_name, libs, is_windows, root=".", old_setup_wait=30):
+    """After a build that went well: the new game into its folder, the old-named one out of it. Returns the exit code."""
+    files = {exe_name: build_output, **libs}
+    try:
+        put_in_place(files)
+    except InUse as error:
+        print(f"\nThe new game is built, but it can't be put in place: {error} can't be replaced.\n"
+              f"The game is probably still open. Close it, then run Setup.bat again: that is quick now.", file=sys.stderr)
+        return 1
+
+    # Libraries of another kind of build (debug beside release) would only confuse
+    lib_suffix = lib_extension()
+    for name in os.listdir("."):
+        if name.endswith(lib_suffix) and name not in files and os.path.isfile(name):
+            print(f"+ rm {name}")
+            _remove_quietly(name)
+
+    old_name = file_name(OLD_GAME, is_windows)
+    had_old = os.path.isfile(old_name)
+    gone = tidy_old_game(root, is_windows)
+    # The build folder keeps a copy from before the new name, which nothing would ever build again
+    _remove_quietly(os.path.join(os.path.dirname(build_output), old_name))
+    if had_old:
+        print(f"\nThe game's program is now called {exe_name}. Your settings, saves, colours and online name are untouched.")
+        if gone:
+            print(f"+ rm {old_name} (the program under its old name, so that no old version gets started by mistake)")
+        else:
+            print(f"{old_name} is the old version and is still open, so it stays for now. Close it; it goes away the next time "
+                  f"you play through Play.bat or run Setup.bat. Until then start {exe_name}, not that one.")
+    if is_windows and from_old_setup(root) and stand_in_for_old_setup(root, is_windows, old_setup_wait):
+        print(f"(This Setup.bat is from before the new name. It works, but ask for the new one. An empty {old_name} is here "
+              f"for it to find and goes away by itself in a minute. Start the game with Play.bat or {exe_name}.)")
+    return 0
 
 
 def do_package(name, project_name, is_windows):
@@ -182,7 +364,7 @@ def do_package(name, project_name, is_windows):
     pkg_dir = "pkg"
     os.makedirs(pkg_dir, exist_ok=True)
 
-    exe = f"{project_name}.exe" if is_windows else project_name
+    exe = file_name(GAME, is_windows)
     lib_suffix = lib_extension()
     candidates = [exe] + sorted(f for f in os.listdir(".") if f.endswith(lib_suffix))
     for src in candidates:
@@ -382,6 +564,7 @@ def main():
     repair_manifest(manifest_path)
     manifest = load_manifest(manifest_path)
     project_name = manifest["project"]["name"]
+    recover_half_done()
 
     if args.package:
         do_package(args.package, project_name, is_windows)
@@ -432,7 +615,8 @@ def main():
 
     build_type = "release" if args.release else "relwithdebinfo"
     preset = detect_preset(build_type)
-    exe_name = f"{project_name}.exe" if is_windows else project_name
+    # Not the project's name: see game_name.py. The settings file and the logs keep the project's name.
+    exe_name = file_name(GAME, is_windows)
     build_output = os.path.join("out", "build", preset, exe_name)
 
     cxx_compiler = find_clangxx()
@@ -482,22 +666,17 @@ def main():
         blank_manifest_sdk_version(manifest_path)
 
     # Only now, so a failed build leaves the last working game in place.
-    lib_suffix = lib_extension()
-    to_remove = [exe_name] + [f for f in os.listdir(".") if f.endswith(lib_suffix)]
-    for name in to_remove:
-        if os.path.isfile(name):
-            print(f"+ rm {name}")
-            os.remove(name)
-
-    print(f"+ cp {build_output} {exe_name}")
-    shutil.copy2(build_output, exe_name)
-
+    if not os.path.isfile(build_output):
+        print(f"error: the build ended without {build_output}", file=sys.stderr)
+        sys.exit(1)
     staged_vulkan = os.path.join("out", "build", preset, VULKAN_RUNTIME_DIR)
     if os.path.isdir(staged_vulkan):
         print(f"+ cp -r {staged_vulkan} {VULKAN_RUNTIME_DIR}")
         shutil.copytree(staged_vulkan, VULKAN_RUNTIME_DIR, dirs_exist_ok=True)
 
-    copy_runtime_libs(is_windows, sdk_dir, build_type)
+    code = finish(build_output, exe_name, runtime_libs(is_windows, sdk_dir, build_type), is_windows)
+    if code:
+        sys.exit(code)
 
     if tu_version:
         print(

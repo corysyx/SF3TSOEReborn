@@ -8,7 +8,9 @@
 #include <fstream>
 #include <iterator>
 #include <functional>
+#include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -125,17 +127,21 @@ bool LooksLikeOurs(const fs::path& file)
            fs::file_size(file, error) == 128 + dots * 4 && !error;
 }
 
+// The script's own list of its pictures. Nothing when there's none: pictures from before there was one are known by their look.
+std::optional<std::set<std::string>> Made(const fs::path& folder)
+{
+    if (Kind(folder / "made.txt") != fs::file_type::regular) return {};
+    std::ifstream in(folder / "made.txt");
+    return std::set<std::string>{std::istream_iterator<std::string>(in), {}};
+}
+
 void TakePictures(HdFiles& ours, const fs::path& folder)
 {
     if (Kind(folder) != fs::file_type::directory) return;
     const auto textures = folder / "textures";
-    // The script's own list. Pictures from before there was one are known by their look.
-    const bool listed = Kind(folder / "made.txt") == fs::file_type::regular;
-    std::set<std::string> made;
-    if (listed) {
-        std::ifstream in(folder / "made.txt");
-        made = {std::istream_iterator<std::string>(in), {}};
-    }
+    const auto list = Made(folder);
+    const bool listed = list.has_value();
+    const std::set<std::string> made = list.value_or(std::set<std::string>{});
     bool foreign = Kind(textures) != fs::file_type::directory && Kind(textures) != fs::file_type::not_found;
     if (Kind(textures) == fs::file_type::directory) {
         for (const auto& each : Inside(textures)) {
@@ -146,7 +152,7 @@ void TakePictures(HdFiles& ours, const fs::path& folder)
         }
         ours.folders.push_back(textures);
     }
-    for (const char* name : {"version.txt", "left-as-they-are.txt", "unfinished.txt", "stopped.txt"}) Take(ours, folder / name);
+    for (const char* name : {"version.txt", "left-as-they-are.txt", "unfinished.txt", "unfinished.txt.part", "stopped.txt"}) Take(ours, folder / name);
     // Somebody's own pictures still need these two: the game takes no folder without mod.toml, and the list says that they aren't ours.
     if (!foreign)
         for (const char* name : {"mod.toml", "made.txt"}) Take(ours, folder / name);
@@ -164,6 +170,60 @@ std::string Line(const fs::path& file)
 }
 
 }  // namespace
+
+HdState HdPicturesIn(const fs::path& folder, std::string_view version_now)
+{
+    HdState state;
+    const auto textures = folder / "textures";
+    if (Kind(textures) != fs::file_type::directory) return state;
+    const auto read = [&folder](const char* name) {
+        std::ifstream in(folder / name, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(in), {}};
+    };
+    std::istringstream(read("version.txt")) >> state.version;
+    state.stopped = Kind(folder / "stopped.txt") == fs::file_type::regular;
+    const auto made = Made(folder);
+    std::set<std::string> there;
+    for (const auto& each : Inside(textures)) {
+        const std::string name = Name(each);
+        if (PictureName(name, ".dds") && (!made || made->contains(name)) && Kind(each) == fs::file_type::regular && LooksLikeOurs(each)) {
+            ++state.on_disk;
+            there.insert(name);
+        } else if (name.size() >= 20 && (name.ends_with(".dds") || name.ends_with(".png")) && name.find_first_not_of("0123456789abcdefABCDEF") >= 16) {
+            ++state.others;
+        }
+    }
+    if (made)
+        for (const auto& name : *made) state.gone += PictureName(name, ".dds") && !there.contains(name);
+    const bool unfinished = Kind(folder / "unfinished.txt") == fs::file_type::regular;
+    if (unfinished) {
+        int left = -1, total = -1;
+        std::istringstream numbers(read("unfinished.txt"));
+        if (numbers >> left && left >= 0) state.left = left;
+        if (state.left >= 0 && numbers >> total && total >= left) state.total = total;
+    }
+    if (state.version != version_now) {
+        // A list and no version: "Delete them" left somebody's own pictures there, and the list says that none is ours.
+        state.kind = state.version.empty() && made ? HdPictures::kNone : HdPictures::kOld;
+    } else {
+        state.kind = unfinished || state.gone || !state.on_disk ? HdPictures::kSome : HdPictures::kReady;
+    }
+    return state;
+}
+
+std::string HdStateWords(const HdState& state)
+{
+    if (state.kind == HdPictures::kNone || state.kind == HdPictures::kReady) return {};
+    const std::string rest = state.left > 0 ? std::to_string(state.left) + (state.left == 1 ? " is" : " are") + " still to make."
+                             : state.gone ? std::to_string(state.gone) + " that were made are gone from the folder."
+                                          : std::string("The rest is still to make.");
+    if (state.kind == HdPictures::kOld)
+        return state.on_disk ? "Your pictures (" + std::to_string(state.on_disk) + ") are from an older version."
+                             : std::string("They were started with an older version, and none is finished.");
+    if (!state.on_disk) return "None of your pictures is finished yet. " + rest;
+    if (state.on_disk == 1) return "1 of your pictures is finished and shows after a restart. " + rest;
+    return std::to_string(state.on_disk) + " of your pictures are finished and show after a restart. " + rest;
+}
 
 std::string ListHdFiles(const HdFiles& ours)
 {
@@ -200,7 +260,7 @@ HdFiles OurHdFiles(const fs::path& mods, const fs::path& game)
     if (there(mods, "hd-menus")) TakePictures(ours, mods / "hd-menus");
     for (const fs::path& below : {fs::path("tools") / "hd-menus", fs::path("data") / "hd-tools"})
         if (there(game, below)) TakeTools(ours, game / below);
-    for (const char* name : {"hd-pictures.txt", "hd-pictures.part"})
+    for (const char* name : {"hd-pictures.txt", "hd-pictures.part", "hd-tries.txt"})
         if (there(game, "data")) Take(ours, game / "data" / name);
     return ours;
 }

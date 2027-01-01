@@ -45,7 +45,7 @@ int main()
     fs::remove_all(root);
 
     // The player's
-    Write(game / "sf3tsoereborn.exe");
+    Write(game / "USF3-Online.exe");
     Write(game / "assets/zip/mainmenu.zip");
     Write(game / "settings.toml");
     Write(game / "data/colours.txt");

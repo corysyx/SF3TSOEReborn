@@ -9,7 +9,7 @@ if not defined PY (
   pause
   exit /b 1
 )
-if not exist "sf3tsoereborn.exe" (
+if not exist "USF3-Online.exe" (
   echo The game is not built yet. Run Setup.bat first.
   pause
   exit /b 1

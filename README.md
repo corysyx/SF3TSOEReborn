@@ -1,7 +1,8 @@
 # Ultra Street Fighter 3 Third Strike Online
 
 **A fan project.** Not made, approved or supported by Capcom. Street Fighter is a trademark of Capcom.
-Made by CorySyx and Hearty from [SF3TSOEReborn](https://github.com/updeshxp/SF3TSOEReborn); the program's file is still called `sf3tsoereborn`.
+Made by CorySyx and Hearty from [SF3TSOEReborn](https://github.com/updeshxp/SF3TSOEReborn); the program's file is `USF3-Online.exe` (`USF3-Online` on Linux and macOS).
+Its settings file and its logs keep the earlier name, `sf3tsoereborn`, so that nobody's settings are lost.
 
 Static recompilation of **Street Fighter III: 3rd Strike Online Edition** (Xbox Live Arcade) for Windows
 and Linux, built on the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).
@@ -24,7 +25,7 @@ overlays, hooks) while visible rendering currently remains authoritative in the 
 Do this:
 
 1. Extract the release you just downloaded.
-2. Run sf3tsoereborn executable and select the xbla package and title update `tu00000003_00000000` when prompted.
+2. Run `USF3-Online` and select the xbla package and title update `tu00000003_00000000` when prompted.
 3. Wait till all assets are extracted and game starts.
 
 Finally, enjoy the game on your system.
@@ -78,7 +79,7 @@ python scripts/build.py --release --tu /path/to/TU_*
 
 ### 5. Run
 
-On Windows, start `sf3tsoereborn.exe`. It finds the game in `assets/` next to it and goes online by itself. On Linux, or to pass options:
+On Windows, start `USF3-Online.exe`. It finds the game in `assets/` next to it and goes online by itself. On Linux, or to pass options:
 
 ```bash
 python scripts/run.py
@@ -131,6 +132,6 @@ The host-side source in `src/`, build scripts, and CI config are available
 under the MIT License.
 
 The recompiled game code produced at build time contains symbols and logic
-from sf3tsoerborn and is **not** redistributable. Do not share
+from the game and is **not** redistributable. Do not share
 `default.xex`, the `generated/` directory, or any built binary that links
 against them.

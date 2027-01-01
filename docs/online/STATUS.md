@@ -80,7 +80,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   receiving packets, which the toolkit doesn't do at all.
 - 2026-12-27 (Track B): **slow, choppy game on PCs with two graphics cards.** On the second PC the log said
   `Vulkan device 'Intel(R) UHD Graphics'`: Windows had put the game on the weak built-in chip and, on that run, didn't
-  even list the NVIDIA one. Saving `GpuPreference=2;` for `sf3tsoereborn.exe` under
+  even list the NVIDIA one. Saving `GpuPreference=2;` for `sf3tsoereborn.exe` (today `USF3-Online.exe`) under
   `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` fixed it: the next start listed and used the Quadro T1000.
   - Cause: the toolkit does export `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`, but from a `.dll`.
     The drivers only look in the `.exe`.
@@ -389,7 +389,7 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   Next, once he has said yes to the pictures: Akuma's Dive Flip for Ryu and Sean's Ryuubikyaku for Ken.
 - 2026-12-28 (Track A): **music packs, own DLC from the menu, start with the exe, invites. `kOnlineVersion` is 21: both run Setup.bat.** On top of
   Track B's custom inputs (20).
-  - `online_enabled` is on by default, so `sf3tsoereborn.exe` is all there is to start. `Online.bat`, `Install-DLC.bat`, `HD-Menus.bat` and
+  - `online_enabled` is on by default, so `sf3tsoereborn.exe` (today `USF3-Online.exe`) is all there is to start. `Online.bat`, `Install-DLC.bat`, `HD-Menus.bat` and
     `scripts/install_dlc.py` are gone; the ones for testing are in `scripts/testing`.
   - Extras: DLC from Downloads or a picked folder, and the music of a pack ([add-ons.md](../add-ons.md)).
   - Main menu: Achievements and Content > DLC Content open the Esc menu (`src/menu/menu_pages.*`). Gone: Join Xbox LIVE Party, Change Storage
@@ -574,3 +574,24 @@ Read this first. It is how the two of us, and our Claudes, stay in step.
   now; built so that a file that's cut off or a crash between two writes loses no setup (a helper who hadn't made it tried for an hour: `setups_break_test`). How: [add-ons.md](../add-ons.md).
   `kOnlineVersion` isn't touched. **Not yet in the real game.**
   Known and left: power lost in the middle of a switch, then an older version started and a song changed there: the setup that was being switched to keeps the other's music.
+- 2027-01-01 (Track A): **the program's file is now `USF3-Online.exe`** (`USF3-Online` on Linux and macOS); there is no `sf3tsoereborn.exe` any more. `kOnlineVersion` isn't touched.
+  - Only the file's name (CMake `OUTPUT_NAME`; `scripts/game_name.py` for the scripts). The name given to the toolkit stays `sf3tsoereborn`, and the toolkit builds the settings file, the log names
+    and the folders from that name and from the exe's *folder*, never from the exe's file name (`rex_app.cpp`: `AppSettingsFolder(GetName())`, `GetName() + ".toml"`, `log_config.app_name`; the one place
+    that would use the file's stem, `ResolveConfigPath`, isn't reached because we pass `config_path`). So `sf3tsoereborn.toml`, `logs/sf3tsoereborn_NNN.log`, `data/`, `mods/`, `sessions/`, `online-id`, `online-key` stay.
+  - Not renamed: `sf3tsoereborn.toml`. The toolkit takes the toml's name, the logs' names, macOS's settings folder and the default save folder from one name; the toml is also a file of the repository that every
+    player's game has written to, so a rename would stop `git pull`; and after a copy, an old version started again would keep its own settings beside the new one's.
+  - `build.py` puts the new game and the toolkit's DLLs in place together or not at all (copies first, then renames that are taken back if one fails; DLLs that are the same are left alone, so an open game
+    only stops it when something it uses changed), and only then takes `sf3tsoereborn.exe` away. If that one is open it stays with a clear line, and `run.py` (Play.bat) or the next build removes it.
+    A build that fails leaves the old game, and Play.bat still starts it.
+  - Setup kits from before the name look for `sf3tsoereborn.exe` after the build. For them `build.py` leaves an **empty** file with that name (Windows can't start it) and a small helper removes it half a
+    minute after the kit has ended; the kit then says DONE as before. The new kit (tools and code, then the project's own `scripts/setup_game.py`) looks for the new name; with it the kit shouldn't have to be sent again.
+  - Windows' graphics choice is saved per exe path: the first start under the new name moves what was saved for the old one (a player's own choice too), restarts once, and removes the old entry when the old file is gone.
+  - What each player sees once: Windows Firewall asks again the first time the game goes online (the old permission was for the old file; allow it on private networks). The game starts twice at the very first start
+    (graphics card). Per-program settings made by hand in the NVIDIA or AMD app, and recording tools that go by program name, have to be set again. Shortcuts to the old file stop working.
+  - Also new words: the exe's description in Task Manager and Properties (version block, no company name), README, issue templates, release title, zip names (`usf3-online-...`), the macOS app's name (bundle id kept).
+  - Tested: `tests/scripts/rename_test.py` (also with both real old kits' build step), the kit's own test with stand-ins for winget, git and the build, CMake with the real `CMakeLists.txt` on a stand-in project
+    (an old build folder, then the new name; cross-built for Windows, version block read back), host tests. **Not run on Windows**: the helper's wait, the in-use check, the graphics entry move, a whole build.
+- **1 Jan 2027, Track A: HD pictures on Vulkan, and honest words about them.** The engine's Vulkan side puts each replacement picture through a pool with pages of 2 MB; larger ones (196 of 577) were dropped without a word. The pool's page is made large enough at the start (`src/video/large_pictures_pool.cpp`, up to about 780 MB more RAM).
+  Seen working with a software Vulkan card on Linux only (`tests/vulkan/`); **never on a real Windows PC with Vulkan**. Direct3D 12 never had the limit. Esc > Extras > HD pictures says how many are found, shown and failed; "Ready" needs every picture on the disk; Go on and Delete-and-start-again switch the pictures on;
+  after 3 starts without a new picture it waits and says so; a script left behind by an earlier game is ended (only with its folder's lock held, and only a Python that ran before its number was written). See `docs/hd-menus.md`. No memory of the game is changed: `kOnlineVersion` stays 34.
+  - Rename, after a second look: the clean-up after a half finished build only touches the game and the toolkit's `rex*` libraries, never a player's own `.old` and `.new` files; the new program takes `sf3tsoereborn.exe` away at its start when the build couldn't.

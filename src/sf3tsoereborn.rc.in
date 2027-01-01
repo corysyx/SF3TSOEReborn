@@ -3,3 +3,34 @@
 // before the window opens, Alt-Tab, etc.), independent of the in-window
 // icon applied at runtime via Window::SetIcon (see icon.generated.h).
 101 ICON "@SF3TSOEREBORN_ICON_ICO_PATH@"
+
+// The name that Windows shows for the program: Task Manager, the firewall's question, Properties > Details.
+// Numbers instead of the names from winver.h, so that no header is needed: 0x40004 = Windows NT, 0x1 = a program.
+// No CompanyName: this is a fan project and nobody's product.
+1 VERSIONINFO
+FILEVERSION @SF3TSOEREBORN_VERSION_COMMAS@
+PRODUCTVERSION @SF3TSOEREBORN_VERSION_COMMAS@
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "Ultra Street Fighter 3 Third Strike Online"
+            VALUE "ProductName", "Ultra Street Fighter 3 Third Strike Online"
+            VALUE "Comments", "Fan project, not an official release."
+            VALUE "FileVersion", "@SF3TSOEREBORN_VERSION@"
+            VALUE "ProductVersion", "@SF3TSOEREBORN_VERSION@"
+            VALUE "InternalName", "@SF3TSOEREBORN_FILE_NAME@"
+            VALUE "OriginalFilename", "@SF3TSOEREBORN_FILE_NAME@.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

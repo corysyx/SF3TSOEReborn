@@ -22,6 +22,7 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
 - **Everything else** (`gentle()`): the AI smears rough concrete and draws lines into soft shades. So its picture is only used where the original
   has a strong edge: letters, icons, faces. The rest is the original, enlarged. A picture without any edges isn't made at all.
 - **Size:** 3 times, for 4K. Short animations are 2 times. All together about 3.6 GB on disk; the game loads only what it shows, but keeps it.
+  196 of them are over 2 MB: see "Vulkan, and pictures of over 2 MB".
 - **How the engine knows a picture:** `textures/<16 hex digits>.dds`, the XXH3 of the picture as it is in the console's memory: DXT1 or DXT5,
   the bytes of each half swapped (`guest_bytes()`). The menus' pictures (Flash, `0x824BDB88`) are tiled, in areas of 128 by 128 dots; those of the
   character select and the fight (`0x824701A8`, all of `hirez*.wad.zip`) are in plain rows, each filled up to 128 dots. Checked row by row against
@@ -32,18 +33,77 @@ Capcom's art: never commit or share them.** `mods/`, `tools/` and `dumps/` are i
   then shows what was on it before (`TextureCache::FindOrCreateTexture`: `textures_.find(key)`, whose `replacement_content_hash_` is the old
   one). The game uses a place again for the next picture, and 150 of them were 96 by 96, so arrows and buttons swapped now and then.
 - **Pictures from an older version** are left out as the game starts, so the game's own ones show, and the update starts by itself (`LeaveOutOldPictures`; a line in the
-  corner says so). They show after a restart. When the player presses Stop, `stopped.txt` keeps it from starting by itself again.
+  corner says so). They show after a restart. When the player presses Stop, `stopped.txt` keeps it from starting by itself again, until they press Go on:
+  the corner says that too, at each start.
 - **Never clear more than `PictureMemory()`.** The first version took plain rows for tiles, and wiped the start of whatever came next in memory:
   tops of pictures were missing all over. The sizes are checked against the game's own `D3DDevice_CreateTexture` for 8436 shapes.
 - **Small portraits** (command list, replays, life bars) are the big ones made small, so they're drawn again from those (`REDRAWN`). Q has no big one.
   Lettered buttons (`KEPT`) stay as they are: the AI made up its own letters.
 - **Life bars** with the player's own colours are another picture, so they stay as they were.
 
+## Vulkan, and pictures of over 2 MB
+
+The game comes set to Vulkan (`gpu_backend = "vulkan"` in `sf3tsoereborn.toml`; "any" would be Direct3D 12 on Windows, as the engine tries that first).
+Until 1 Jan 2027 the pictures had only ever been seen with Direct3D 12, on one PC.
+
+- **What was wrong:** the engine reads each picture into the PC's memory as plain RGBA, 4 bytes a dot, and on Vulkan brings it to the card as one piece of
+  a 2 MB page (`VulkanTextureCache::LoadTextureDataFromReplacementImpl`, `VulkanUploadBufferPool` with its default page). A larger piece isn't given out
+  (`GraphicsUploadBufferPool::Request`: `size > page_size_`), without a word in the log, and the engine then fills the picture, which already has the new
+  size and kind, from the game's own compressed one. So everything up to 724 by 724 dots was sharp, and **196 of the 577 pictures** were not: all
+  paintings, portraits, win screens and backgrounds, up to 5400 by 6300 dots (130 MB). With Direct3D 12 each picture gets a buffer of its own size.
+  How such a picture then looks (wrong colours, or empty) was only read, not seen.
+- **How it's known:** `tests/vulkan/run.sh` runs the toolkit's own device and pool on any Vulkan, also Mesa's software one, and does the engine's steps
+  for each size: 381 arrive, 196 get no piece. The player's `rexgpu-xenos.dll` makes that pool with `0x200000`, and has both functions below.
+- **The way round it** (`src/video/large_pictures_pool.cpp`, Windows): the engine's graphics part is a DLL of its own and calls the toolkit's pool through
+  its list of imported functions. As the game starts, before the first picture, our two functions are put there for the pool's constructor and its
+  `Request`. Of the two pools that carry data for copying only the one for pictures asks for single pieces; before its first page its page size is
+  set to what the largest picture in `mods/hd-menus/textures` needs, in whole pages, 256 MB at most. Nothing else changes, and the toolkit's files on
+  disk are never touched. With it all 577 arrive and read back right in the same run. **Not yet seen on a real PC.**
+- **What it costs:** a page stays until the game ends, and a frame that brings many large pictures needs several: 260 MB with one picture a frame,
+  650 to 780 MB with twenty. That is the PC's memory, not the card's. The engine also keeps every picture it has shown in the PC's memory (up to
+  3.6 GB for all), and on the card as many as `texture_cache_memory_limit_hard` allows; both are the same with Direct3D 12.
+- **If the engine's DLL is ever another one** the log says `[hd] rexgpu-xenos.dll isn't as expected`, nothing is changed, and the menu says how many
+  pictures are too large for Vulkan. On Linux there's no such list to change: there large pictures still don't show.
+- **What else was compared** between the two ways, all alike: how a picture is found (fingerprint of the game's memory, the key's size and kind changed
+  to RGBA, one level, the layout of the game's own one kept for watching its memory), the order of the colours, the largest size (16384 dots or more on
+  every card), how much the card may hold and what's thrown out first. `vertex_shader_not_found` at the start of a log is the engine's saved list of
+  pipelines without their shaders: those are skipped and made again when they're drawn. It has nothing to do with pictures.
+
 ## When it doesn't work on a PC
 
-The menu says what to do, and **Copy report** puts a short report on the clipboard, without the player's name, folders or addresses: what the menu shows,
-the log's last 30 lines with the newest first (a chat program cuts off the end), and what the log says about the PC. The log is `logs/hd-menus.log`
-(`data/hd-menus.log` when that can't be written); the one before it is `hd-menus-before.log`.
+**First look at the line under "HD pictures" in Esc, Extras** (also the second line of Copy report, and `[hd] pictures:` in the game's log at the start and
+the end): `Vulkan, 570 found, 34 shown in this session, 0 failed`. "found" is what the engine will find, by its own rule. "shown" and "failed" are counted
+where the engine asks for the piece (see above), so only on Vulkan; "failed" ones are too large for the page. `not in use: switched off`, or
+`from an older version, being made again`, says that the engine wasn't given them. No line at all: there are no pictures yet.
+
+The menu says what to do, and **Copy report** puts a short report on the clipboard, without the player's name, folders or addresses. Its first five
+lines say which state the PC is in (`HdReportHead`): 1 the versions of the game, the tool and the pictures; 2 how the game draws (the setting, and
+whether Vulkan or Direct3D 12 is loaded), the PC's graphics cards, and the cards that the AI tool itself saw; 3 how many pictures were made and are
+there, how many are listed but gone, how many are still to make, and whether they're switched on, shown in this run, or stopped; 4 the last error in
+the log; 5 the log's last line with its time, how long ago that was, and what runs now. Then what the menu shows, the log's last 30 lines with the
+newest first (a chat program cuts off the end), and what the log says about the PC. The log is `logs/hd-menus.log` (`data/hd-menus.log` when that
+can't be written); the one before it is `hd-menus-before.log`. Its line "found:" says what was in the folders as the tool began.
+
+- **Nothing is called ready or finished that isn't** (`HdPicturesIn`, `tests/host/hd_states_test.cpp`). The game counts the pictures: "Ready" needs
+  every picture of `made.txt` to be there, and the menu says "412 of your pictures are finished and show after a restart. 158 are still to make."
+  (`unfinished.txt`: how many are left, and of how many, written after each picture). Before, a folder with the right version and no picture was "Ready,
+  and up to date" with no button but Delete, and a run that was cut off before its first picture was "Some of your pictures are finished".
+- **Every state that the folders can be in** is in that test, with what each older version left behind, and for each one "Delete HD pictures and start
+  again" is shown to leave nothing of ours: that button is the way out of all of them. The script in real folders: see "Checking the tool" below.
+- **Switched off** (the tick "Use them") stays in `mods/mods.toml` when the pictures are deleted. Whoever presses Download and make them, Go on or
+  Delete HD pictures and start again gets them switched on (`SwitchOn`): else "Done. They show after a restart" would never come true.
+- **A script that a game left behind** holds the tool's lock, and nothing could be made or deleted until the PC was restarted. The game that holds
+  the lock of the games (`OnlyOne`) ends it (`EndLeftOverScript`, by `running.txt`), as the script itself does when it starts. One that was started
+  in a window is the player's, and the message says to close it, or to restart the PC when there's no such window.
+- **Work that starts by itself must get somewhere** (`MayStartByItself`, `data/hd-tries.txt`). Making them shares the graphics card with the running
+  game. Should that ever end the game or the driver, it would do so a minute after every start. After three starts in a row that brought no new picture
+  it waits, and the corner says "HD PICTURES DIDN'T GET ON IN 3 STARTS: ESC, EXTRAS". The player's own press counts anew. **Whether the upscaler and
+  the game get along on one small card has never been seen on a real PC.**
+- **A laptop that sleeps** looked like a graphics card that hangs: "stuck", and the rest was made in a worse way. The time that everything stood still
+  doesn't count now (`ASLEEP`), and a card that lost its work by sleeping gets the same way again.
+- **The Microsoft Store's Python** writes below `AppData` into a copy of its own. With the game in such a folder the game would never see a picture,
+  so that Python isn't used there (`Fits`, exit code 8), and the next one is tried. Not seen on a real PC.
+- **A folder with too long a name** (over 260 letters with the Python packages in it) gets its own message. So does a disk that fills up meanwhile.
 
 - **Seen on a friend's laptop** (Store Python, Quadro T1000): the first try on a new PC always ended with "No module named 'xxhash'". Python remembers a
   folder on its path that wasn't there as empty, so it never saw what pip had just put into it. Now other Pythons do the trying (`works()`), and the folder
@@ -77,6 +137,21 @@ the log's last 30 lines with the newest first (a chat program cuts off the end),
   never follows a link, and leaves everything else where it is, also in the same folder. What's in use just then goes as the game starts next time
   (`data/hd-delete.txt`): only the files listed there, if they still have the same size and time, and not at all once the player has pressed Go on. While
   the script runs, also from a window, nothing is deleted. The script doesn't touch pictures there that aren't its own either.
+
+## Checking the tool
+
+`tests/host/hd_state.cpp` is a small program that says what the game would say of a game folder, and deletes as the button does. With it and a stand-in
+for the upscaler, the script was run in folders in each state (they need the game's files, so they aren't in the repository): a PC's first time, the
+first version's leftovers, those of 31 December (version 2 written before the first picture, with and without Stop), the game closed in the middle
+twice, Stop and Go on, a script from before that still runs, a sleeping laptop, a full disk and one that fills up, version 2's pictures, and Delete
+from the middle. Each ends with all pictures and "ready". Not checked anywhere: a real graphics card, Windows itself, an antivirus.
+
+## A simpler way that needs no graphics card (not built)
+
+Sharp resampling without AI: Lanczos, and a little unsharp mask on the colours. All 570 pictures took 140 seconds on one slow processor thread, most of
+it for the large paintings, and are the same 3.8 GB. Letters and buttons come out nearly as the AI's, paintings clearly softer. It could be a first set
+that shows after one restart, replaced by the AI's as they come, or what's used when no way works. The pictures only load as the game starts, so it
+would not show "at once" either.
 
 # Button icons
 

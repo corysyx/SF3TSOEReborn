@@ -94,6 +94,17 @@ add_host_test(stage_hook_test stage_hook_test.cpp ${REPO_SRC}/menu/stage_plate_h
 target_include_directories(stage_hook_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stand_in)
 add_host_test(hd_progress_test hd_progress_test.cpp ${REPO_SRC}/menu/hd_progress.cpp)
 add_host_test(hd_files_test hd_files_test.cpp ${REPO_SRC}/menu/hd_files.cpp)
+# HD pictures of over 2 MB on Vulkan. The second one has stand_in/ in place of the toolkit's pool.
+add_host_test(large_pictures_test large_pictures_test.cpp ${REPO_SRC}/video/large_pictures.cpp)
+add_host_test(large_pictures_pool_test large_pictures_pool_test.cpp ${REPO_SRC}/video/large_pictures_pool.cpp ${REPO_SRC}/video/large_pictures.cpp)
+target_include_directories(large_pictures_pool_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stand_in)
+target_compile_definitions(large_pictures_pool_test PRIVATE REX_HAS_VULKAN=1)
+# Every state that a player's folders can be in, also with leftovers of older versions: what the menu says of each, and that
+# "Delete HD pictures and start again" gets out of it
+add_host_test(hd_states_test hd_states_test.cpp ${REPO_SRC}/menu/hd_files.cpp ${REPO_SRC}/menu/hd_progress.cpp)
+# Not a test: says what the game would say of a game folder, and deletes as the button does. For checks of scripts/hd_menus.py in real folders.
+add_executable(hd_state hd_state.cpp ${REPO_SRC}/menu/hd_files.cpp ${REPO_SRC}/menu/hd_progress.cpp)
+target_include_directories(hd_state PRIVATE ${REPO_SRC})
 add_host_test(button_icons_test button_icons_test.cpp ${REPO_SRC}/menu/button_icons.cpp ${REPO_SRC}/colours/menu_row.cpp
               ${REPO_SRC}/lobby/game_font.cpp)
 

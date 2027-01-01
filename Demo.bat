@@ -2,7 +2,7 @@
 rem Plays staged fights by itself, to record them. Only for this start of the game: your own settings, moves and colours stay as they are.
 cd /d "%~dp0"
 title Ultra Street Fighter 3 Third Strike Online ^(fan project^) - demo
-if not exist "%~dp0sf3tsoereborn.exe" (
+if not exist "%~dp0USF3-Online.exe" (
   echo The game isn't here yet. Run Setup.bat first.
   pause
   exit /b 1
@@ -29,5 +29,5 @@ set "SF3_DEMO_SCENE=%errorlevel%"
 if "%SF3_DEMO_SCENE%"=="0" exit /b
 echo.
 echo   Close the game to pick another scene.
-"%~dp0sf3tsoereborn.exe"
+"%~dp0USF3-Online.exe"
 goto menu

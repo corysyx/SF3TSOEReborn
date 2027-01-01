@@ -619,7 +619,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     using rex::system::ModState;
     constexpr const char* kId = "hd-menus";
     if (!hd_menus_) {  // looked up once for each time the menu opens, and when they're done
-      hd_menus_ = HdMenus{.found = menu::FindHdPictures()};
+      const menu::HdState state = menu::HdPicturesState();
+      hd_menus_ = HdMenus{.found = state.kind, .words = menu::HdStateWords(state)};
       for (const auto& mod : ModState::LoadReconciled(ModState::ResolveModsRoot()))
         if (mod.id == kId) hd_menus_->on = mod.enabled;
     }
@@ -812,6 +813,8 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     hd_state_ = progress.state;
     DrawHdTick();
     const auto found = hd_menus_->found;
+    // What the engine did with them since the game started: the way to see at once why none show (video/large_pictures.h)
+    if (const std::string shown = menu::HdShownLine(); !shown.empty()) ImGui::TextDisabled("In this session: %s.", shown.c_str());
 
     if (progress.state == HdProgress::kBusy) {
       ImGui::TextWrapped("%s", progress.text.c_str());
@@ -862,16 +865,23 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
     }
     if (found == menu::HdPictures::kReady && progress.state == HdProgress::kNothing) {
       ImGui::TextDisabled("Ready, and up to date.");
+      DrawHdReport();
       DrawHdWay();
       Note("This counts for the next time that they're made. To have all of them made again that way, such as in Best, "
            "press Delete HD pictures and start again.");
       DrawHdRemove();
       return;
     }
+    // With numbers: "some are finished" was also said of a folder with none in it, and then a restart showed nothing.
     if (found == menu::HdPictures::kOld)
-      ImGui::TextWrapped(menu::OldPicturesLeftOut() ? "Your pictures are from an older version. Until they're updated the game shows its own ones."
-                                                    : "Your pictures are from an older version.");
-    if (found == menu::HdPictures::kSome) ImGui::TextWrapped("Some of your pictures are finished and show after a restart. Go on makes the rest.");
+      ImGui::TextWrapped("%s%s", hd_menus_->words.c_str(), menu::OldPicturesLeftOut() ? " Until they're updated the game shows its own ones." : "");
+    if (found == menu::HdPictures::kSome) ImGui::TextWrapped("%s Go on makes them.", hd_menus_->words.c_str());
+    if (found != menu::HdPictures::kNone && !hd_menus_->on) Note("They're switched off above. Go on switches them on again.");
+    if (menu::HdGaveUp() && progress.state == HdProgress::kNothing) {
+      ImGui::TextWrapped("It didn't start by itself this time: the last three starts of the game brought no new picture. Go on tries again. "
+                         "If it never gets on, press Copy report and send it.");
+      DrawHdReport();
+    }
     DrawHdWay();
     if (found == menu::HdPictures::kSome) Note("This counts for the pictures that are still to be made.");
     if (ImGui::Button(found == menu::HdPictures::kNone ? "Download and make them" : "Go on")) menu::StartHdPictures();
@@ -1881,6 +1891,7 @@ class CuratedSettingsDialog : public rex::ui::ImGuiDialog, public rex::ui::Windo
   float scale_ = 1.0f;
   struct HdMenus {
     menu::HdPictures found = menu::HdPictures::kNone;
+    std::string words;  // how many there are and how many are missing
     bool on = false;
   };
   std::optional<HdMenus> hd_menus_;

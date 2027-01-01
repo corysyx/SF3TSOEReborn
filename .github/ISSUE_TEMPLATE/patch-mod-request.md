@@ -1,6 +1,6 @@
 ---
 name: Patch / Mod request
-about: Suggest a patch or mod for SF3TSOE Reborn
+about: Suggest a patch or mod for Ultra Street Fighter 3 Third Strike Online
 title: ''
 labels: enhancement
 assignees: ''

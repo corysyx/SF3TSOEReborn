@@ -83,6 +83,7 @@ SURE = 5  # seconds of measuring that such a judgement needs at least: a fast ca
 STUCK = 90  # seconds without a sign of life from the upscaler: it says something after each part, which takes a second or two
 NO_PART = 60  # seconds: a card that hasn't done a single part of its first small picture by then is too slow for the best way
 FIRST_SIGN = 3 * 60  # and until the first one, as a graphics driver may have to get ready for a new program
+ASLEEP = 20  # seconds that this itself stood still: the PC slept, or Windows held everything up. That's no fault of the graphics card
 
 # Between the eyes of each character, in the game's own picture, and for the larger ones how much larger the face is. An upscaler makes eyes too white and too bright, and that's what one
 # looks at first, so there the result is held closest to the original.
@@ -245,9 +246,17 @@ def start_log():
     note(f"{platform.platform()} {platform.machine()}, {os.cpu_count()} processor threads")
     kind = "Store" if "WindowsApps" in sys.executable or "WindowsApps" in sys.base_prefix else "ordinary"
     note(f"Python {platform.python_version()}, {64 if sys.maxsize > 2**32 else 32} bits, {kind}: {sys.executable}")
-    note(f"Folder: {ROOT}" + (" (OneDrive)" if "onedrive" in str(ROOT).lower() else ""))
+    note(f"Folder: {ROOT}" + (" (OneDrive)" if "onedrive" in str(ROOT).lower() else "") + f", {len(str(ROOT))} letters")
+    if kind == "Store" and under_appdata(ROOT, os.environ):
+        note("The Store's Python writes files under AppData into a folder of its own, where the game doesn't find them")
     if sys.platform == "win32":
         note("vulkan-1.dll is " + ("there" if has_vulkan() else "missing"))
+
+
+def under_appdata(folder, surroundings):
+    """Windows gives a Python from the Microsoft Store its own copy of these folders to write in."""
+    folder = str(folder).lower().replace("/", "\\") + "\\"
+    return any(place and folder.startswith(place.lower().rstrip("\\") + "\\") for place in map(surroundings.get, ("LOCALAPPDATA", "APPDATA")))
 
 
 def tell(state, done=0, total=0, text="", help="", part=""):
@@ -915,6 +924,7 @@ class Upscaler:
         self.news = ""  # for the menu: what was decided, and why
         self.stuck = collections.Counter()  # how often, for each card
         self.cards_seen, self.ncnn = False, None
+        self.woke, self.naps = -1e9, 0  # when the PC last woke up, and how often a way was started again for that
         # (graphics card, model, size of the parts it's cut into). None: the upscaler picks the card, 0: it picks the size. The parts are what needs
         # memory, and a part that takes over two seconds makes Windows think that the card hangs.
         # A small card has the running game in it too, which leaves perhaps half, so there they're small from the start.
@@ -1005,7 +1015,7 @@ class Upscaler:
         surroundings = {**os.environ, "DISABLE_LAYER_NV_OPTIMUS_1": "1", "DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1": "1",
                         "DISABLE_VULKAN_OBS_CAPTURE": "1"}
         begun = life = time.monotonic()
-        text, problem, percent, first = "", "", 0.0, None
+        text, problem, percent, first, tick = "", "", 0.0, None, begun
         seen, results = set(), []
         spent, did, sign = self.spent, self.did, 0.0
         self.speed = 0.0
@@ -1020,6 +1030,14 @@ class Upscaler:
                 while True:
                     ended = process.poll() is not None
                     now = time.monotonic()
+                    if now - tick > ASLEEP:
+                        # The time that all of it stood still doesn't count: else the card would seem stuck or slow, and the rest would be
+                        # made in a worse way.
+                        gap = now - tick
+                        note(f"nothing ran for {gap:.0f} seconds: the PC slept. That time doesn't count")
+                        begun, life, sign, self.woke = begun + gap, now, sign + gap, now
+                        first = (first[0] + gap, first[1]) if first else None
+                    tick = now
                     fresh = words.read_bytes().decode("utf-8", errors="replace")[len(text):]
                     text += fresh
                     there = [path for path in sorted(out.iterdir()) if path.name in dots and path.name not in seen and (ended or whole_png(path))]
@@ -1051,6 +1069,9 @@ class Upscaler:
                         sys.exit(1)
                     if failed := re.search(r"vk\w+ failed.*|.*[Dd]evice.?[Ll]ost.*", text):  # what comes after that is black
                         problem = failed[0].strip() + (" / invalid gpu" if "invalid gpu" in text else "")
+                        if now - self.woke < 120 and self.naps < 3:  # a card that was switched off forgets what it was at
+                            self.naps += 1
+                            problem = "asleep: " + problem
                         break
                     if ended:
                         if len(done) == len(results) and not there:
@@ -1123,6 +1144,8 @@ class Upscaler:
             if not todo:
                 break
             note(f"{self.words(way)}: {len(good)} good, {len(broken)} broken, {len(todo)} still to do. {problem}")
+            if problem.startswith("asleep"):  # the same way once more
+                continue
             if way == "processor" and broken and not problem:
                 todo.clear()  # no way can do those, so the game's own show: make()
                 break
@@ -1402,10 +1425,13 @@ class Meter:
         self.top, self.told, self.noted = 0.0, 0.0, time.monotonic()
         self.seen = collections.deque()  # (when, how much), of the last minutes
         self.way = None
+        self.keep = None  # writes down how many are left, after each one: the game may be closed at any time
 
     def finished(self, job):
         self.did += effort(job)
         self.done += 1
+        if self.keep:
+            self.keep(self.total - self.done, self.total)
 
     def left(self, much, now):
         """Seconds, or nothing when it's too early to tell."""
@@ -1531,7 +1557,8 @@ def one_at_a_time():
             except (OSError, ValueError):
                 pass
         time.sleep(0.25)
-    stop("They're being made already, in another window.")
+    stop("They're being made already, in another window. Close that one. If there's none, one from before still runs out of sight: "
+         "restart the PC, then try again.")
 
 
 def quiet_windows():
@@ -1599,6 +1626,7 @@ def main():
     stamp = MOD / "version.txt"
     before = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else ""
     names = MOD / MADE
+    note_found(before, textures)
     if before not in ("2", str(VERSION)) and not names.exists():
         for was, now in wrong.items():
             was, now = textures / f"{was}.dds", textures / f"{now}.dds"
@@ -1621,7 +1649,7 @@ def main():
     if not args.only:
         # From here on every single picture is right as it is, so the game can show those that there are.
         if todo:
-            (MOD / UNFINISHED).write_text(f"{len(todo)}\n", encoding="utf-8")
+            unfinished(len(todo), len(jobs))
         stamp.write_text(f"{VERSION}\n", encoding="utf-8")
     # The engine reads the list of mods from this file only. It adds what's new in the folder by itself.
     listing = MOD.parent / "mods.toml"
@@ -1636,6 +1664,7 @@ def main():
         no_room(need)
     begun = time.monotonic()
     meter = Meter(jobs, todo)
+    meter.keep = None if args.only else unfinished
     tell("busy", meter.done, meter.total, "Trying how fast the graphics card is", part=int(1000 * meter.did / meter.whole))
     portraits = big_portraits() if any(job[1] in REDRAWN for job in todo) else {}
     taken = {size_of(path) for path in textures.glob("*.dds")}
@@ -1657,9 +1686,60 @@ def main():
     tell("done", len(jobs), len(jobs))
 
 
+def unfinished(left, total):
+    """How many are still to make, and of how many: the menu and the report say so. Not having it doesn't stop anything."""
+    try:
+        fresh = MOD / (UNFINISHED + ".part")
+        fresh.write_text(f"{left}\n{total}\n", encoding="utf-8")
+        swap(fresh, MOD / UNFINISHED)
+    except OSError as error:
+        note(f"{UNFINISHED} can't be written: {error}")
+        (MOD / UNFINISHED).touch()
+
+
+def note_found(before, textures):
+    """What was in the folders as this began: leftovers of an earlier version or of a run that was cut off tell why it goes as it does."""
+    def read(name):
+        try:
+            return " ".join((MOD / name).read_text(encoding="utf-8", errors="replace").split()[:2]) or "empty"
+        except OSError:
+            return "none"
+    pictures = sum(1 for path in textures.glob("*.dds"))
+    tools = sorted(path.name for path in TOOLS.iterdir()) if TOOLS.exists() else []
+    note(f"found: version {before or 'none'}, {pictures} pictures, {UNFINISHED} {read(UNFINISHED)}, "
+         f"stopped.txt {'there' if (MOD / 'stopped.txt').exists() else 'none'}, {MADE} {'there' if (MOD / MADE).exists() else 'none'}; "
+         f"tools: {', '.join(tools[:12]) or 'none'}{f' and {len(tools) - 12} more' if len(tools) > 12 else ''}")
+
+
+def too_long_a_name(error, folder=None):
+    """Windows takes 260 letters for a file with its folders, and says "path not found" (3) or "name too long" (206) for more. The Python
+    packages go 110 letters deep."""
+    code = getattr(error, "winerror", None)
+    long = len(str(folder or TOOLS)) > 140
+    return code == 206 or getattr(error, "errno", None) == errno.ENAMETOOLONG or code == 3 and long
+
+
 def no_room(need=0):
     size = f"{need / 1e9:.0f} GB" if need else "about 5 GB"
     stop(f"There isn't enough room on the drive that the game is on. Make {size} free, then try again.")
+
+
+def failed(error):
+    """A mistake that nothing expected, said in words that tell the player what to do. Ends this when it knows such words."""
+    note(traceback.format_exc())
+    if getattr(error, "errno", None) == errno.ENOSPC or getattr(error, "winerror", None) == 112:
+        no_room()
+    if too_long_a_name(error):
+        stop("The game's folder has too long a name for Windows: some files in it can't be made. Move the whole folder to a short place, "
+             "such as C:\\Games\\SF3, then try again.")
+    if isinstance(error, PermissionError):
+        stop("Windows didn't let it write in the game's folder. If the folder is in Program Files or OneDrive, move it out of there. "
+             "If Windows Security said that it blocked Python, allow it, then try again.")
+    if isinstance(error, zipfile.BadZipFile):
+        stop("One of the game's files in assets\\zip is damaged. Copy the folder assets from your unpacked game again.")
+    if isinstance(error, MemoryError):
+        stop("There isn't enough memory. Close other programs and try again: it goes on where it was.")
+    tell("failed", text=clean(f"It stopped with a mistake: {error}. Press Copy report and send it.").replace("\n", " "))
 
 
 if __name__ == "__main__":
@@ -1669,15 +1749,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:  # nobody sees the window when the game runs this
-        note(traceback.format_exc())
-        if getattr(error, "errno", None) == errno.ENOSPC or getattr(error, "winerror", None) == 112:
-            no_room()
-        if isinstance(error, PermissionError):
-            stop("Windows didn't let it write in the game's folder. If the folder is in Program Files or OneDrive, move it out of there. "
-                 "If Windows Security said that it blocked Python, allow it, then try again.")
-        if isinstance(error, zipfile.BadZipFile):
-            stop("One of the game's files in assets\\zip is damaged. Copy the folder assets from your unpacked game again.")
-        if isinstance(error, MemoryError):
-            stop("There isn't enough memory. Close other programs and try again: it goes on where it was.")
-        tell("failed", text=clean(f"It stopped with a mistake: {error}. Press Copy report and send it.").replace("\n", " "))
+        failed(error)
         raise

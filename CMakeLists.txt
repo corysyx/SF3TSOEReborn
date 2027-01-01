@@ -60,8 +60,14 @@ add_custom_command(
 # applied at runtime via Window::SetIcon (see sf3tsoereborn_app.h). The .rc
 # needs an absolute path to the .ico since it's not necessarily emitted next
 # to it in an out-of-source build.
+# The program's file name, the same on every system (scripts/game_name.py has it too). The target, the project and the
+# name given to the toolkit stay sf3tsoereborn: the settings file and the logs are named after that one.
+set(SF3TSOEREBORN_FILE_NAME "USF3-Online")
+
 if(WIN32)
     set(SF3TSOEREBORN_ICON_ICO_PATH ${SF3TSOEREBORN_ICON_ICO})
+    # What Task Manager, the firewall's question and Properties show comes from the version block in the .rc
+    string(REPLACE "." "," SF3TSOEREBORN_VERSION_COMMAS "${SF3TSOEREBORN_VERSION},0")
     set(SF3TSOEREBORN_ICON_RC ${CMAKE_SOURCE_DIR}/src/sf3tsoereborn.generated.rc)
     configure_file(
         ${CMAKE_SOURCE_DIR}/src/sf3tsoereborn.rc.in
@@ -147,6 +153,8 @@ set(SF3TSOEREBORN_SOURCES
     src/menu/title_name.cpp
     src/video/crt_filter.cpp
     src/video/filter_row.cpp
+    src/video/large_pictures.cpp
+    src/video/large_pictures_pool.cpp
     src/video/window_mode.cpp
     src/moves/button_release.cpp
     src/moves/button_release_hook.cpp
@@ -195,6 +203,8 @@ else()
         ENABLE_EXPORTS ON
     )
 endif()
+
+set_target_properties(sf3tsoereborn PROPERTIES OUTPUT_NAME "${SF3TSOEREBORN_FILE_NAME}")
 
 rexglue_setup_target(sf3tsoereborn)
 
