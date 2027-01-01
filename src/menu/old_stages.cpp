@@ -366,6 +366,7 @@ struct Cell {
     bool always = false;   // by something that goes past behind all else, at all times
     bool copied = false;   // by a `Copy`, and not only mirrored
     bool mirrored = false; // one of the sides
+    bool front = false;    // `dot` is of something in front of the fighters
 };
 constexpr uint32_t kNowhere = 0xFFFFFFFF;
 constexpr size_t kDots = size_t(kWide) * size_t(kPage);
@@ -447,6 +448,7 @@ void Whole(Cells& picture)
 struct Showing {
     uint8_t onto = 0;
     bool behind = false;  // seen through the holes of what stands still, and not cut out to fit
+    uint8_t front = 0;    // kInFront: in front of the fighters. kAsStill: each dot is what stands still there once more, and in front if that is.
     uint8_t rounds = 0, when = 0;
     uint16_t again = 0;
     struct Step {
@@ -457,11 +459,17 @@ struct Showing {
     std::vector<Step> steps;
     std::vector<Step> counted;  // for the colours, when it isn't all of `steps` (MovingThing::counted)
 };
+enum : uint8_t { kInFront = 2, kAsStill = 3 };  // as moving.bin has them
 struct Together {
     std::array<Cells, 2> still;  // far, near
     std::vector<Raster> pictures;
     std::vector<Showing> things;  // from the back to the front
+    uint8_t front = 0;            // how deep the picture in front of the fighters is; 0: the stage has none
 };
+
+// In front of the fighters, by the disc's own number for how deep something is. Only on the near picture, which moves as the fighters do; the old
+// games have nothing else there.
+bool InFront(uint8_t onto, int depth) { return onto == kNear && depth < kFightersDepth; }
 
 // What stands still or moves, in the order that it's laid down. Things that stand still are in the recipe's order.
 struct Laid {
@@ -608,6 +616,7 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
 
     // What stands still, and for each dot how far to the front it is
     Together out;
+    int deepest = 0;  // of what's in front of the fighters
     std::array<std::vector<uint16_t>, 2> front;
     for (size_t which = 0; which < 2; ++which) {
         out.still[which].resize(kDots), front[which].resize(kDots);
@@ -626,7 +635,9 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         const Laid& laid = order[i];
         if (!laid.moves) {
             const uint8_t to = laid.kind == 0 ? onto[laid.which] : recipe.things[laid.which].onto;
-            const auto lay = [&](size_t at, Dot dot) { out.still[to][at].dot = dot, front[to][at] = uint16_t(i + 1); };
+            const bool in_front = InFront(to, laid.depth);
+            if (in_front) deepest = std::max(deepest, laid.depth);
+            const auto lay = [&](size_t at, Dot dot) { out.still[to][at].dot = dot, out.still[to][at].front = in_front, front[to][at] = uint16_t(i + 1); };
             if (laid.kind == 0) {
                 for (size_t at = 0; at < kDots; ++at)
                     if (There(layers[laid.which][at])) lay(at, layers[laid.which][at]);
@@ -640,6 +651,7 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         }
         const MovingThing& mover = movers[laid.which];
         if (mover.steps.empty() || mover.again >= mover.steps.size()) return {};
+        if (InFront(mover.onto, mover.depth)) deepest = std::max(deepest, int(mover.depth));
         std::set<std::pair<int, int>> places;
         for (const MovingStep& step : mover.steps) {
             if (step.which < 0) continue;
@@ -707,6 +719,10 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
     if (filled(out.still[kNear]) < 40000 || filled(out.still[kFar]) < 40000) return {};
     Whole(out.still[kFar]);
     SaveCorner(out.still, stage);
+    // Nothing of the far picture is in front of anybody, whatever was put there. And the picture in front of the fighters is as deep as the deepest
+    // thing on it, so that whatever the game draws between the two (a spark, a fireball) isn't hidden by more than it was.
+    for (Cell& cell : out.still[kFar]) cell.front = false;
+    out.front = uint8_t(deepest ? deepest : HasFrontPicture(stage.id) ? int(kUsualFront) : 0);
 
     // Which dots are the same as another one
     std::vector<std::pair<uint32_t, uint32_t>> same;
@@ -727,10 +743,11 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
         const size_t which = order[i].which;
         const MovingThing& mover = movers[which];
         const bool as_it_is = goes_past[which] || uncut[which];
-        Showing whole{mover.onto, goes_past[which], mover.rounds, mover.when, mover.again, {}, {}};
+        const uint8_t in_front = InFront(mover.onto, mover.depth) && !goes_past[which] ? kInFront : 0;
+        Showing whole{mover.onto, goes_past[which], in_front, mover.rounds, mover.when, mover.again, {}, {}};
         // The same again on mirrored edges and copied parts: far and near, left and right
         std::array<Showing, 4> others;
-        for (size_t part = 0; part < 4; ++part) others[part] = {uint8_t(part / 2), false, mover.rounds, mover.when, mover.again, {}, {}};
+        for (size_t part = 0; part < 4; ++part) others[part] = {uint8_t(part / 2), false, uint8_t(part / 2 == kNear ? in_front : 0), mover.rounds, mover.when, mover.again, {}, {}};
         std::map<std::array<int, 3>, std::array<Showing::Step, 5>> known;
         for (const MovingStep& step : mover.steps) {
             std::array<Showing::Step, 5> now;
@@ -835,7 +852,7 @@ std::optional<Together> PutTogether(const OldStage& stage, const MovingStage* mo
                 if (cell.from != kNowhere && front[cell.from / kDots][cell.from % kDots] > i) cover.dots[At(x, y)] = cell.dot;
             }
         std::ranges::fill(passed, 0);
-        Showing trees{mover.onto, false, 7, uint8_t(all_later ? kDecided : 0), 0, {pictures.Add(cover)}, {}};
+        Showing trees{mover.onto, false, uint8_t(mover.onto == kNear ? kAsStill : 0), 7, uint8_t(all_later ? kDecided : 0), 0, {pictures.Add(cover)}, {}};
         all_later = true;
         trees.steps[0].frames = 60;
         if (trees.steps[0].picture >= 0) out.things.push_back(std::move(trees));
@@ -1167,6 +1184,7 @@ std::optional<StageBytes> FromDisc(const fs::path& track, std::string_view path)
 std::optional<fs::path> FindDisc(const fs::path& folder)
 {
     std::error_code error;
+    if (fs::is_regular_file(folder, error)) return FromDisc(folder, "SFNG2/B0C.PK") ? std::optional(folder) : std::nullopt;
     int looked = 0;
     for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
         if (it.depth() >= 3) it.disable_recursion_pending();
@@ -1209,20 +1227,49 @@ void SaveCorner(std::array<Cells, 2>& still, const OldStage& stage)
     });
 }
 
-// The two pictures as the stage starts
-std::array<Picture, 2> AtFirst(const Together& all)
+// The two pictures as the stage starts, and which dots of the near one are in front of the fighters then
+struct First {
+    std::array<Picture, 2> pictures;
+    std::vector<bool> front;
+};
+First AtFirst(const Together& all)
 {
-    std::array<Picture, 2> out;
+    First out;
     for (size_t which = 0; which < 2; ++which)
-        for (const Cell& cell : all.still[which]) out[which].push_back(cell.dot);
+        for (const Cell& cell : all.still[which]) out.pictures[which].push_back(cell.dot);
+    for (const Cell& cell : all.still[kNear]) out.front.push_back(cell.front && There(cell));
     for (const Showing& thing : all.things) {
         const Showing::Step& step = thing.steps[0];
         if (!(thing.rounds & 1) || step.picture < 0 || StartsLater(thing.when)) continue;
         Each(all.pictures[size_t(step.picture)], step.left, step.top, [&](int x, int y, Dot dot) {
-            if (!thing.behind || !There(all.still[thing.onto][At(x, y)])) out[thing.onto][At(x, y)] = dot;
+            if (thing.behind && There(all.still[thing.onto][At(x, y)])) return;
+            out.pictures[thing.onto][At(x, y)] = dot;
+            if (thing.onto == kNear) out.front[At(x, y)] = thing.front == kInFront || (thing.front == kAsStill && all.still[kNear][At(x, y)].front && There(all.still[kNear][At(x, y)]));
         });
     }
     return out;
+}
+
+// The squares of the near picture where something can ever be in front of the fighters: only those get a box on the third picture's tiles.
+std::vector<bool> EverInFront(const Together& all)
+{
+    std::vector<bool> ever(size_t(kWide / kSquare) * size_t(kPage / kSquare));
+    const auto square = [](int x, int y) { return size_t(y / kSquare * (kWide / kSquare) + x / kSquare); };
+    for (int y = 0; y < kPage; ++y)
+        for (int x = 0; x < kWide; ++x)
+            if (const Cell& cell = all.still[kNear][At(x, y)]; cell.front && There(cell)) ever[square(x, y)] = true;
+    for (const Showing& thing : all.things) {
+        if (thing.front != kInFront || thing.onto != kNear) continue;
+        for (const Showing::Step& step : thing.steps) {
+            if (step.picture < 0) continue;
+            const Raster& raster = all.pictures[size_t(step.picture)];
+            // Where the loser or the camera was: it can be anywhere across
+            const int left = Anywhere(thing.when) ? 0 : std::max(0, step.left), right = Anywhere(thing.when) ? kWide : std::min(kWide, step.left + raster.wide);
+            for (int y = std::max(0, step.top) / kSquare * kSquare; y < std::min(kPage, step.top + raster.high); y += kSquare)
+                for (int x = left / kSquare * kSquare; x < right; x += kSquare) ever[square(x, y)] = true;
+        }
+    }
+    return ever;
 }
 
 void Little(StageBytes& out, uint32_t value, int bytes = 2)
@@ -1341,19 +1388,29 @@ std::optional<StageFiles> Finish(const Together& all, const OldStage& stage)
         return uint8_t(found);
     };
     const auto row_of = [&](int layer, int x, int y) { return fitted.of[size_t(layer * 2048 + y / kSquare * 64 + x / kSquare)]; };
-    const std::array<Picture, 2> first = AtFirst(all);
-    for (int layer = 0; layer < 2; ++layer)
+    const First first = AtFirst(all);
+    const std::vector<bool> ever = all.front ? EverInFront(all) : std::vector<bool>();
+    // The third picture, if there is one, has the near one's tiles and rows, and of its dots those in front of the fighters. A square where nothing
+    // ever is gets no box, so the game draws nothing for it.
+    for (int set = 0; set < (all.front ? 3 : 2); ++set)
         for (int tile = 0; tile < 32; ++tile) {
+            const int layer = std::min(set, int(kNear));
             if (!(tiles[layer] >> (31 - tile) & 1)) continue;
             StageBytes plain(size_t(kTile * kTile));
             std::array<int, 64> rows{};
-            for (int block = 0; block < 64; ++block) rows[size_t(block)] = row_of(layer, (tile % 8 * 8 + block % 8) * kSquare, (tile / 8 * 8 + block / 8) * kSquare);
+            std::array<bool, 64> done{};
+            for (int block = 0; block < 64; ++block) {
+                const int column = tile % 8 * 8 + block % 8, line = tile / 8 * 8 + block / 8;
+                rows[size_t(block)] = row_of(layer, column * kSquare, line * kSquare);
+                done[size_t(block)] = set == 2 && !ever[size_t(line * 64 + column)];
+            }
             for (int y = 0; y < kTile; ++y)
-                for (int x = 0; x < kTile; ++x)
-                    plain[size_t(y * kTile + x)] = number(rows[size_t(y / kSquare * 8 + x / kSquare)], first[size_t(layer)][At(tile % 8 * kTile + x, tile / 8 * kTile + y)]);
+                for (int x = 0; x < kTile; ++x) {
+                    const size_t at = At(tile % 8 * kTile + x, tile / 8 * kTile + y), block = size_t(y / kSquare * 8 + x / kSquare);
+                    if (set < 2 || (first.front[at] && !done[block])) plain[size_t(y * kTile + x)] = number(rows[block], first.pictures[size_t(layer)][at]);
+                }
             // The squares with the same row as boxes: row, first square, then how wide and how high, each less one
             StageBytes boxes;
-            std::array<bool, 64> done{};
             for (int block = 0; block < 64; ++block) {
                 if (done[size_t(block)]) continue;
                 const int row = rows[size_t(block)];
@@ -1383,7 +1440,7 @@ std::optional<StageFiles> Finish(const Together& all, const OldStage& stage)
         }
     // The game goes from tile to tile until it finds this and never looks at the file's size. Without it, it reads on into memory and crashes.
     files.pictures.insert(files.pictures.end(), std::begin(kEnd), std::end(kEnd));
-    const auto mark = FarMark({int32_t(stage.far_x), int32_t(stage.far_y)});
+    const auto mark = FarMark({int32_t(stage.far_x), int32_t(stage.far_y)}, all.front);
     files.pictures.insert(files.pictures.end(), mark.begin(), mark.end());
     if (all.things.empty()) return files;
 
@@ -1399,6 +1456,12 @@ std::optional<StageFiles> Finish(const Together& all, const OldStage& stage)
                 const uint8_t dot = number(row, all.still[size_t(layer)][At(x, y)].dot);
                 Little(plain, dot ? shown[size_t(row)][size_t(dot - 1)] : 0);
             }
+    // Which of the near picture's dots are in front of the fighters, eight to a byte
+    for (size_t at = 0; all.front && at < kDots; at += 8) {
+        uint8_t bits = 0;
+        for (size_t i = 0; i < 8; ++i) bits |= uint8_t((all.still[kNear][at + i].front && There(all.still[kNear][at + i])) << i);
+        plain.push_back(bits);
+    }
     Little(plain, uint32_t(all.pictures.size()));
     for (const Raster& one : all.pictures) {
         Little(plain, uint32_t(one.wide)), Little(plain, uint32_t(one.high));
@@ -1418,14 +1481,14 @@ std::optional<StageFiles> Finish(const Together& all, const OldStage& stage)
             else steps.push_back(step);
         }
         if (steps.size() > 0xFFFF) return {};
-        plain.insert(plain.end(), {thing.onto, uint8_t(thing.behind), thing.rounds, thing.when});
+        plain.insert(plain.end(), {thing.onto, uint8_t(thing.behind ? 1 : all.front ? thing.front : 0), thing.rounds, thing.when});
         Little(plain, uint32_t(again)), Little(plain, uint32_t(steps.size()));
         for (const Showing::Step& step : steps) Little(plain, step.frames), Little(plain, uint32_t(step.picture)), Little(plain, uint32_t(step.picture < 0 ? 0 : step.left)), Little(plain, uint32_t(step.picture < 0 ? 0 : step.top));
     }
     for (const char c : std::string_view("oMOV")) files.moving.push_back(uint8_t(c));
-    // The first version knows no `when`: what doesn't need it is as it always was
+    // The first version knows no `when`, and the second nothing in front of the fighters: what doesn't need them is as it always was
     const bool newer = std::ranges::any_of(all.things, [](const Showing& thing) { return thing.when; });
-    Little(files.moving, newer ? 2 : 1, 4), Little(files.moving, uint32_t(plain.size()), 4);
+    Little(files.moving, all.front ? 3 : newer ? 2 : 1, 4), Little(files.moving, uint32_t(plain.size()), 4);
     const StageBytes packed = Pack(plain);
     files.moving.insert(files.moving.end(), packed.begin(), packed.end());
     return files;
@@ -1440,7 +1503,29 @@ const OldStage* Named(std::string_view id)
     return it == all.end() ? nullptr : &*it;
 }
 
+// By the lists alone, without a disc
+bool SomethingInFront(std::string_view id)
+{
+    const OldStage* const stage = id == NightWaterfall().id ? &NightWaterfall() : Named(id);
+    if (!stage) return false;
+    const MovingStage* const moving = MovingOf(id);
+    return std::ranges::any_of(stage->recipe.things, [](const Thing& thing) { return InFront(thing.onto, thing.depth); }) ||
+           std::ranges::any_of(stage->recipe.boxes, [](const Box& box) { return InFront(box.onto, box.depth); }) ||
+           (moving && std::ranges::any_of(moving->things, [](const MovingThing& thing) { return InFront(thing.onto, thing.depth); }));
+}
+
 }  // namespace
+
+bool HasFrontPicture(std::string_view id)
+{
+    if (SomethingInFront(id)) return true;
+    // The game makes the tiles once for a match, so every place of it has them if one needs them
+    for (const RoundPlaces& places : AllRoundPlaces()) {
+        if (places.id != id && std::ranges::find(places.shown, id) == places.shown.end()) continue;
+        if (SomethingInFront(places.id) || std::ranges::any_of(places.shown, SomethingInFront)) return true;
+    }
+    return false;
+}
 
 std::optional<StageFiles> MakeStage(const OldStage& stage, std::span<const uint8_t> disc_pictures, std::span<const uint8_t> disc_game)
 {
@@ -1717,6 +1802,8 @@ std::string Save(const fs::path& folder, const OldStage& stage, const StageFiles
 }
 
 constexpr const char* kNoDisc = "No Double Impact disc in that folder. It needs the big file, Track 3, taken out of the zip.";
+constexpr int kFrontPictures = 1;  // goes up when something new has them made again that kMadeNow doesn't count
+constexpr const char* kDiscNote = "old-stages-disc.txt";  // in the data folder, beside the player's other notes
 
 std::optional<StageBytes> ProgramOf(const fs::path& track, int game) { return FromDisc(track, game == 1 ? "SFNG/SF3_1ST.BIN" : "SFNG2/SF3_2ND.BIN"); }
 
@@ -1755,7 +1842,48 @@ std::string AddStages(const fs::path& folder, const fs::path& data, const std::f
         const auto files = falls && bridge && programs[0] && programs[1] ? MakeNightWaterfall({*falls, *programs[0], *bridge, *programs[1]}) : std::nullopt;
         first = files ? Save(StageFolder(data, NightWaterfall().id), NightWaterfall(), *files) : "The stage " + std::string(NightWaterfall().name) + " on that disc couldn't be read";
     }
+    if (first.empty()) {
+        // For the next time that they have to be made again. Nothing depends on it being there.
+        std::error_code error;
+        const auto name = fs::absolute(*track, error).u8string();
+        std::ofstream(data / kDiscNote, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(name.data()), std::streamsize(name.size()));
+    }
     return missing > 1 ? first + " (and " + std::to_string(missing - 1) + " more)" : first;
+}
+
+bool FirstTry(const fs::path& data, const fs::path& disc)
+{
+    std::error_code error;
+    const auto name = disc.u8string();
+    const std::string now = std::to_string(kMadeNow) + "." + std::to_string(kFrontPictures) + " " + std::to_string(fs::file_size(disc, error)) + " " +
+                            std::string(name.begin(), name.end());
+    const fs::path file = data / "old-stages-tried.txt";
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (std::string{std::istreambuf_iterator<char>(in), {}} == now) return false;
+    }
+    // When that can't be written it isn't tried either: it would be tried for ever.
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    return bool(out.write(now.data(), std::streamsize(now.size())).flush());
+}
+
+void PutBackCutOffStages(const fs::path& data)
+{
+    std::error_code error;
+    const auto put_back = [&](const OldStage& stage) {
+        const fs::path folder = StageFolder(data, stage.id), old = folder.parent_path() / (folder.filename().string() + ".old");
+        if (!fs::exists(folder, error) && !error && fs::is_directory(old, error)) fs::rename(old, folder, error);
+    };
+    for (const OldStage& stage : OldStages()) put_back(stage);
+    put_back(NightWaterfall());
+}
+
+std::optional<fs::path> DiscOfLastTime(const fs::path& data)
+{
+    std::ifstream in(data / kDiscNote, std::ios::binary);
+    const std::string name{std::istreambuf_iterator<char>(in), {}};
+    if (name.empty() || name.size() > 4096) return {};
+    return FindDisc(fs::path(std::u8string(name.begin(), name.end())));
 }
 
 }  // namespace sf3tsoereborn::menu

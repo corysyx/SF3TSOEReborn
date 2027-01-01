@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace sf3tsoereborn::menu {
@@ -85,5 +86,8 @@ struct RoundPlaces {
     std::array<std::string_view, 3> shown;  // the folders in round 1 (always `id` itself), round 2, and from round 3 on. Three times itself: it's as in its first round in all.
 };
 std::span<const RoundPlaces> AllRoundPlaces();
+
+// Its fighter's song in the music packs: DLC_MP_01 is New Generation's, DLC_MP_02 2nd Impact's. Empty when there's none.
+std::string SongOfStage(int game, std::string_view fighter);
 
 }  // namespace sf3tsoereborn::menu

@@ -73,6 +73,27 @@ int main()
     CHECK(OldSongs().size() == 40 && places.size() == 40 && files.size() == 40 && first == 20 && !OldSongAt(60) && !OldSongAt(101));
     CHECK(OldSongFile(OldSongs()[0]) == "OLD_NG_03" && OldSongOnDisc(OldSongs()[0]) == "SFNG/M103.ADP" && OldSongOnDisc(*OldSongAt(140 + 0x1B)) == "SFNG2/M21B.ADP");
     CHECK(std::string(OldGameName(1)) == "New Generation" && std::string(OldGameName(2)) == "2nd Impact");
+    // Named as the disc's own sound test names them: the list of numbers and the list of names beside it, both in the order that OldSongs() has.
+    // Up to 2027-01-01 nine of these were "SHORT TUNE 6" and the like. The numbers are what players' files have, and stay.
+    {
+        constexpr const char* kFirst[] = {"VERSUS", "JUDGEMENT", "A NEW CHALLENGER", "A WINNER", "A WINNER (10 WINS)", "CONTINUE"};
+        constexpr int kNumbers[] = {0x03, 0x07, 0x06, 0x04, 0x05, 0x09};
+        constexpr const char* kLast[] = {"STAFF ROLL", "GAME OVER", "NAME ENTRY", "RANKING", "CAPCOM LOGO"};
+        constexpr int kLastNumbers[] = {0x1B, 0x0A, 0x1C, 0x08, 0x1E};
+        for (const int game : {1, 2}) {
+            const int from = game == 1 ? 100 : 140;
+            for (size_t i = game == 1 ? 0 : 1; i < std::size(kFirst); ++i)  // 2nd Impact's VERSUS isn't on the disc
+                CHECK(OldSongAt(from + kNumbers[i]) && OldSongAt(from + kNumbers[i])->name == std::string(kFirst[i]) && OldSongAt(from + kNumbers[i])->brief);
+            for (size_t i = 0; i < std::size(kLast); ++i) CHECK(OldSongAt(from + kLastNumbers[i]) && OldSongAt(from + kLastNumbers[i])->name == std::string(kLast[i]));
+            for (int ending = 1; ending <= 8; ++ending)
+                CHECK(OldSongAt(from + (ending < 8 ? 0x13 + ending : 0x1F))->name == "ENDING " + std::to_string(ending));
+        }
+        CHECK(!OldSongAt(140 + 0x03) && OldSongAt(140 + 0x25)->name == std::string("SHIN AKUMA") && OldSongAt(140 + 0x29)->name == std::string("BONUS GAME"));
+        CHECK(OldSongAt(100 + 0x20)->name == std::string("SHORT TUNE 32"));  // in neither list of the disc
+        // No two of one game have the same name: the menu shows them under their game's tab.
+        for (const OldSong& one : OldSongs())
+            for (const OldSong& other : OldSongs()) CHECK(&one == &other || one.game != other.game || std::string(one.name) != other.name);
+    }
 
     // The decoder: the left channel is the high half. 0x70 is the biggest step up on the left and the smallest on the right.
     const auto two = DecodeDiscSong(Bytes{0x70, 0x70, 0x8F});

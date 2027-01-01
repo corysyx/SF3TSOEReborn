@@ -133,6 +133,12 @@ void StepSmash(uint8_t* base, uint32_t fighter, const std::function<void(int ani
 // Whose animation a fighter is in, or 0 for one of his own. Longer than DonorNow: also while the game holds both for a moment after a hit,
 // and as he gets up from the landing, which it does outside of the move.
 int AnimationOwner(const uint8_t* base, uint32_t fighter);
+
+// Whose tables the game needs to go on in the animation that a fighter is in: the animation's owner, and the move's where that isn't one
+// of the four's attacks. The two differ when a Super Art is cancelled into somebody else's right after its first hit (the game allows that
+// with a stock left): the move is the new one at once, the animation the old one until the stop of the hit is over. With the new one's
+// tables the old one's number led outside of them, and the game stopped.
+int GoesOnAs(const uint8_t* base, uint32_t fighter);
 // Who an attack belongs to: a fighter's, or something's that he threw. As it lands, the game asks for the attacker's number to look up how
 // the other one flies and how much it hurts. 0: the attacker's own.
 int AttackOwner(const uint8_t* base, uint32_t attacker);

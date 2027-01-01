@@ -41,7 +41,7 @@ struct PickView {
     bool on = false, secret = false;  // secret: the other player, online
     int fighter = 0, look = 0, taken = -1;
     LooksThere there;
-    uint32_t start = 0;  // goes up each time that somebody starts to choose
+    uint32_t start = 0;  // goes up each time that the menu comes
 };
 std::array<PickView, 2> PickViews();  // pick_look_hook.cpp
 

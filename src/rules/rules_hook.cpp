@@ -11,6 +11,7 @@
 #include "rules/custom_combo.h"
 #include "rules/full_gauge.h"
 #include "rules/gauge_numbers.h"
+#include "rules/resurrection.h"
 
 #include <algorithm>
 #include <array>
@@ -430,6 +431,8 @@ REX_EXTERN(__imp__sub_822F95E0);
 REX_EXTERN(__imp__sub_82357B78);
 REX_EXTERN(__imp__sub_82358110);
 REX_EXTERN(__imp__sub_822C1378);
+REX_EXTERN(__imp__sub_822C16C0);
+REX_EXTERN(__imp__sub_822C1638);
 REX_EXTERN(sub_8233FAE0);  // (1 for the Raging Demon): the burst of light behind a K.O. by a Super Art
 REX_EXTERN(__imp__sub_822C0E38);
 REX_EXTERN(__imp__sub_822CC430);
@@ -445,7 +448,7 @@ namespace {
 // What the moves of all Super Arts start with: the screen goes dark, the flash, and the other fighter can't do a thing.
 void StopFight(const PPCContext& ctx, uint8_t* base, uint32_t fighter)
 {
-    constexpr int16_t kFrames = 50;
+    constexpr int16_t kFrames = sf3tsoereborn::rules::kStartStop;
     constexpr uint32_t kPlace = 15;  // in the middle, 72 up
     PPCContext call = ctx;  // a copy, further down the stack, so that the game's own call carries on untouched
     const uint32_t stack = (ctx.r1.u32 - 0x200) & ~0xFu, command = stack + 0x100;
@@ -537,11 +540,15 @@ REX_HOOK_RAW(sub_823416F8)
         PPCContext call = ctx;  // as in StopFight
         call.r1.u64 = (ctx.r1.u32 - 0x200) & ~0xFu;
         sub_8239E3D8(call, base);  // he stands before the fight stops, as his picture goes on meanwhile
-        StopFight(ctx, base, fighter);
+        // A Super Art can come out of that frame, by the same press, and the combo is over: no stop of ours before the Super Art's own.
+        if (sf3tsoereborn::rules::ComboLeft(base, fighter)) StopFight(ctx, base, fighter);
     }
     if (frames)
         if (const End end = sf3tsoereborn::rules::StepCombo(base, fighter, frames); end != End::kNot)
-            SayEnd(base, fighter, end == End::kTime ? "the time was up" : end == End::kHit ? "he was hit or thrown" : "the round was over");
+            SayEnd(base, fighter, end == End::kTime    ? "the time was up"
+                                  : end == End::kHit   ? "he was hit or thrown"
+                                  : end == End::kNever ? "he was hit or thrown in the frame that it began in, so it never did and the stock is back"
+                                                       : "the round was over");
     __imp__sub_823416F8(ctx, base);
 }
 
@@ -647,6 +654,34 @@ REX_HOOK_RAW(sub_82358110)
     if (ctx.r3.u32 && combo.CameOut()) sf3tsoereborn::rules::SayEndedBySuper(base, fighter);
 }
 
+// Whether a Gill who is knocked out gets up again (rules/resurrection.h). The game's own answer stands for the computer's; a person's never does.
+// A no here is the same no as with a gauge that isn't full: he's knocked out, the gauge stays, and the round ends as any other.
+REX_HOOK_RAW(sub_822C16C0)
+{
+    const uint32_t fighter = ctx.r3.u32;
+    __imp__sub_822C16C0(ctx, base);
+    if (!ctx.r3.u32 || !IsFighter(fighter) || sf3tsoereborn::rules::MayRevive(base, fighter)) return;
+    ctx.r3.u64 = 0;
+    // The game asks again for as long as he lies there: one line for each K.O. is enough. For the log only.
+    static std::array<std::chrono::steady_clock::time_point, 2> said;
+    const auto now = std::chrono::steady_clock::now();
+    auto& last = said[fighter == sf3tsoereborn::rules::kFighters ? 0 : 1];
+    if (now - last > std::chrono::seconds(2)) Say(fighter, "no Resurrection: that's only for the computer's Gill");
+    last = now;
+}
+
+// The judge of the round asks a second test of its own, and its yes takes the K.O. back (he counts as standing again). So with a no there, the
+// judge's must not run at all: a Gill who lies there while the judge waits for him to get up is a round without an end.
+REX_HOOK_RAW(sub_822C1638)
+{
+    const uint32_t fighter = ctx.r3.u32;
+    if (IsFighter(fighter) && !sf3tsoereborn::rules::MayRevive(base, fighter)) {
+        ctx.r3.u64 = 0;
+        return;
+    }
+    __imp__sub_822C1638(ctx, base);
+}
+
 // Nobody has an overhead in the air, so there it goes where the game asks for a taunt, just before throws and attacks.
 REX_HOOK_RAW(sub_8235A000)
 {
@@ -681,12 +716,14 @@ REX_HOOK_RAW(sub_823A4E20)
     constexpr uint32_t kOwner = 0x390, kState = 0x26, kAttacking = 4;
     const uint32_t at = ctx.r3.u32 + kOwner;
     const uint32_t owner = uint32_t(base[at]) << 24 | uint32_t(base[at + 1]) << 16 | uint32_t(base[at + 2]) << 8 | base[at + 3];
+    // One whose start was taken back is over, though a Super Art that came out at once has him attack.
+    const bool over = g_combo_frames && IsFighter(owner) && sf3tsoereborn::rules::FlashOver(base, ctx.r3.u32);
     const bool ours = g_combo_frames &&
                       IsFighter(owner) && sf3tsoereborn::rules::ComboLeft(base, owner);
-    if (!ours) return __imp__sub_823A4E20(ctx, base);
+    if (!ours && !over) return __imp__sub_823A4E20(ctx, base);
     const uint8_t state[] = {base[owner + kState], base[owner + kState + 1]};
     base[owner + kState] = 0;
-    base[owner + kState + 1] = kAttacking;
+    base[owner + kState + 1] = over ? 0 : kAttacking;
     __imp__sub_823A4E20(ctx, base);
     base[owner + kState] = state[0];
     base[owner + kState + 1] = state[1];

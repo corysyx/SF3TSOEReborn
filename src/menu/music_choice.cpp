@@ -70,6 +70,30 @@ struct Two {
 };
 constexpr Two kTwo[] = {{kNewGeneration, 9, "Sean", "Oro"}, {kSecondImpact, 0, "Alex", "Ken"}, {kSecondImpact, 9, "Sean", "Oro"}, {kSecondImpact, 11, "Yun", "Yang"}};
 
+// What a song of the two packs is called in its own game: the place, as the sound test of the Double Impact disc has it ("EGYPT (URIEN)"; São Paulo
+// spelled right). The packs' files are named after the place in 3rd Strike that they play at, and that's another one for some: 2nd Impact's Urien
+// is in Egypt and not in Mexico, New Generation's Sean in New York and not in Brazil, and Gill's place is "UNKNOWN" only in 3rd Strike. An old
+// stage said "Its normal song: Unknown, New Generation" before.
+struct Home {
+    int set, place, part;
+    const char* name;
+};
+constexpr Home kHomes[] = {
+    {kNewGeneration, 0, 0, "NEW YORK"}, {kNewGeneration, 1, 0, "MOSCOW"},   {kNewGeneration, 4, 0, "TOKYO"},      {kNewGeneration, 5, 0, "KYOTO"},
+    {kNewGeneration, 8, 0, "NAIROBI"},  {kNewGeneration, 9, 1, "NEW YORK"}, {kNewGeneration, 9, 2, "AMAZON"},     {kNewGeneration, 10, 0, "LONDON"},
+    {kNewGeneration, 11, 0, "HONG KONG"}, {kNewGeneration, 15, 0, "MEDITERRANEAN SEA"},
+    {kSecondImpact, 0, 1, "NEW YORK"},  {kSecondImpact, 0, 2, "SAN FRANCISCO"}, {kSecondImpact, 1, 0, "MOSCOW"},  {kSecondImpact, 2, 0, "MUNICH"},
+    {kSecondImpact, 4, 0, "TOKYO"},     {kSecondImpact, 5, 0, "KYOTO"},     {kSecondImpact, 7, 0, "MT. FUJI"},    {kSecondImpact, 8, 0, "NAIROBI"},
+    {kSecondImpact, 9, 1, "SAO PAULO"}, {kSecondImpact, 9, 2, "AMAZON"},    {kSecondImpact, 10, 0, "LONDON"},     {kSecondImpact, 11, 1, "HONG KONG"},
+    {kSecondImpact, 11, 2, "HONG KONG"}, {kSecondImpact, 14, 0, "EGYPT"},   {kSecondImpact, 15, 0, "HIDDEN SHRINE"},
+};
+// Nothing: it has none of its own there, and goes by the place in 3rd Strike (both songs of a place that has two, the menus' songs)
+const char* HomeOf(const SongRef& ref)
+{
+    const auto home = std::ranges::find_if(kHomes, [&](const Home& one) { return one.set == ref.set && one.place == ref.from && one.part == ref.part; });
+    return home == std::end(kHomes) ? nullptr : home->name;
+}
+
 // Its songs without those that come again
 std::vector<Song> EachOnce(const std::vector<Song>& songs)
 {
@@ -149,7 +173,7 @@ bool IsKey(std::string_view key)
     return !key.empty() && key.size() <= 40 && std::ranges::all_of(key, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
 }
 
-// "JAPAN SUZAKU" is "Japan Suzaku", and "BRAZIL (Oro)" "Brazil (Oro)".
+// "JAPAN SUZAKU" is "Japan Suzaku", and "AMAZON (Oro)" "Amazon (Oro)".
 std::string Titled(std::string text)
 {
     const auto letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '\''; };
@@ -633,13 +657,15 @@ std::vector<SongRow> SongRows(const MusicPacksSongs& packs, int set)
         const SongRef ref{uint8_t(set), uint8_t(named.place), 0};
         const bool pack = set == kNewGeneration || set == kSecondImpact;
         const auto two = std::ranges::find_if(kTwo, [&](const Two& one) { return one.set == set && one.place == named.place; });
+        // A pack's song has the name of its place in its own game, and a place's two songs together that of the place in 3rd Strike.
+        const auto name = [&](const SongRef& one) { return HomeOf(one) ? HomeOf(one) : named.name; };
         if (two == std::end(kTwo)) {
-            rows.push_back({ref, named.name, pack ? std::string(FightersOf(set, named)) : named.title});
+            rows.push_back({ref, name(ref), pack ? std::string(FightersOf(set, named)) : named.title});
             continue;
         }
         rows.push_back({ref, named.name, "Both, one each round"});
-        rows.push_back({{ref.set, ref.from, 1}, named.name, two->first});
-        rows.push_back({{ref.set, ref.from, 2}, named.name, two->second});
+        rows.push_back({{ref.set, ref.from, 1}, name({ref.set, ref.from, 1}), two->first});
+        rows.push_back({{ref.set, ref.from, 2}, name({ref.set, ref.from, 2}), two->second});
     }
     return rows;
 }
@@ -649,8 +675,8 @@ std::string SongName(const MusicPacksSongs& packs, const SongRef& ref)
     const auto rows = SongRows(packs, ref.set);
     const auto row = std::ranges::find(rows, ref, &SongRow::ref);
     if (row == rows.end()) return "";
-    const bool pack = ref.set == kNewGeneration || ref.set == kSecondImpact;
-    return row->name + (pack && ref.part ? " (" + row->about + ")" : "");
+    // With its fighter, as the disc's sound test says it: "NEW YORK (Alex)" and "NEW YORK (Sean)" are two songs of New Generation.
+    return row->name + (HomeOf(ref) ? " (" + row->about + ")" : "");
 }
 
 std::string SongTitle(const MusicPacksSongs& packs, const SongRef& ref)

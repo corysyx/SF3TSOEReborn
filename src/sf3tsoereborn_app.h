@@ -151,6 +151,8 @@ class Sf3tsoerebornApp : public rex::ReXApp {
     // With it the songs of the music packs. Which of them play is for the player to say (music_screen.h).
     sf3tsoereborn::menu::SetDlcFolder(user_data_root());
     sf3tsoereborn::menu::LookForOldStages(user_data_root());
+    // Not with two copies at once: both would write the same folders
+    if (!sf3tsoereborn::online::SeveralCopies()) sf3tsoereborn::menu::MakeOlderStagesAgain();
     const auto folders = sf3tsoereborn::menu::PrepareMusic(user_data_root(), game_data_root());
     sf3tsoereborn::colours::MountMenuRow(*runtime(), game_data_root(), user_data_root() / "colour_edit",
                                          folders);

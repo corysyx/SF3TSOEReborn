@@ -2,6 +2,9 @@
 // docs/old-stages-places-new-generation.json), and what to do at the sides chosen by looking at each one.
 #include "menu/old_stages_list.h"
 
+#include <algorithm>
+#include <iterator>
+
 namespace sf3tsoereborn::menu {
 namespace {
 
@@ -831,5 +834,23 @@ static_assert(NumbersAreRight(), "each stage has a number of its own, 0 to 62");
 
 std::span<const OldStage> OldStages() { return kStages; }
 std::span<const RoundPlaces> AllRoundPlaces() { return kRoundPlaces; }
+
+// Each of the disc's two programs has a list of the stages' songs by the fighter's number (0x8C1566CC in New Generation's, 0x8C1C6F58 in 2nd
+// Impact's), and its sound test names every song ("NEW YORK (SEAN)"). Which file of a pack is which song was found by comparing their sound with
+// the disc's; the packs play them a little slower and lower. New Generation's fair has nobody at home: the program's list has Gill's song there.
+std::string SongOfStage(int game, std::string_view fighter)
+{
+    struct Own { std::string_view fighter, first, second; };
+    constexpr Own kOwn[] = {
+        {"Alex", "NYC_A", "NYC_A"},   {"Ken", "SHI_A", "NYC_B"},    {"Ryu", "SHI_A", "SHI_A"},   {"Sean", "BRA_A", "BRA_A"},   {"Oro", "BRA_B", "BRA_B"},
+        {"Yun", "HON_A", "HON_A"},    {"Yang", "HON_A", "HON_B"},   {"Dudley", "LON_A", "LON_A"}, {"Necro", "ROS_A", "ROS_A"}, {"Ibuki", "KYO_A", "KYO_A"},
+        {"Elena", "AFR_A", "AFR_A"},  {"Gill", "GRE_A", "GRE_A"},   {"No fighter", "GRE_A", {}},  {"Hugo", {}, "GEM_A"},       {"Urien", {}, "MEX_A"},
+        {"Akuma", {}, "YAM_A"},
+    };
+    const auto own = std::ranges::find(kOwn, fighter, &Own::fighter);
+    if (own == std::end(kOwn) || (game != 1 && game != 2)) return {};
+    const auto song = game == 1 ? own->first : own->second;
+    return song.empty() ? std::string() : (game == 1 ? "DLC_MP_01_" : "DLC_MP_02_") + std::string(song);
+}
 
 }  // namespace sf3tsoereborn::menu

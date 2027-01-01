@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
+#include <utility>
 #include <vector>
 
 namespace sf3tsoereborn::colours {
@@ -36,6 +38,36 @@ Changes WithTurnedGill(const Changes& changes)
         for (const auto& [number, colour] : colours) both[row + kGillTurned][OnTurnedGill(number)] = colour;
     }
     return both;
+}
+
+void GlowInHisColours(const GlowRow& normal, const GlowRow& his, GlowRow& step)
+{
+    // The two sides, the eyes, the hair and the cloth: a step never takes a colour from another part. The same in the turned row. 32 is in none
+    // of his pictures, but a file may have it.
+    constexpr std::array<std::pair<int, int>, 6> kParts{{{1, 15}, {16, 16}, {17, 31}, {32, 32}, {33, 41}, {42, 47}}};
+    constexpr int kWhite = 3 * 31;
+    const auto light = [](Colour c) { return c.red + c.green + c.blue; };
+    const auto apart = [](Colour a, Colour b) {
+        const int red = a.red - b.red, green = a.green - b.green, blue = a.blue - b.blue;
+        return red * red + green * green + blue * blue;
+    };
+    for (const auto& [first, last] : kParts) {
+        for (int n = first; n <= last; ++n) {
+            const Colour shown = step[size_t(n)];
+            int from = n;  // the place whose normal colour this is, or is nearest to; of two that are as near, the one next to it
+            for (int j = first; j <= last; ++j) {
+                const int here = apart(normal[size_t(j)], shown), best = apart(normal[size_t(from)], shown);
+                if (here < best || (here == best && std::abs(j - n) < std::abs(from - n))) from = j;
+            }
+            if (his[size_t(from)] == normal[size_t(from)]) continue;
+            const int was = light(normal[size_t(from)]), now = light(shown);
+            const auto moved = [&](uint8_t part) {
+                return uint8_t(now > was ? part + (31 - part) * (now - was) / (kWhite - was) : now < was ? part * now / was : part);
+            };
+            const Colour mine = his[size_t(from)];
+            step[size_t(n)] = {moved(mine.red), moved(mine.green), moved(mine.blue)};
+        }
+    }
 }
 
 std::string ToText(const Changes& changes)

@@ -211,9 +211,9 @@ int main()
         std::fill(base + kNew, base + kNew + 0x700, uint8_t(0)), half(f + 0x334, 0xFFFF), half(kObject + 0x21C, 0), half(f + 0x400, 0), base[kInput + 0x11] = 0;
         ResetCombo(base, f);
         ready(2), half(f + 0x26, 0), half(f + 0x28, 0), base[kInput + 0x11] = 1;
-        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        CHECK(PressCombo(base, f, 240) == Press::kStarted && StepCombo(base, f, 240) == End::kNot);
         half(f + 0x26, 1), half(f + 0x28, 9);
-        CHECK(StepCombo(base, f, 240) == End::kHit);
+        CHECK(StepCombo(base, f, 240) == End::kHit);  // a frame after the one that it began in
         ready(2), half(f + 0x26, 0), half(f + 0x28, 0);
         CHECK(PressCombo(base, f, 1) == Press::kStarted && StepCombo(base, f, 1) == End::kTime && StepCombo(base, f, 1) == End::kNot);
         ready(2);
@@ -244,6 +244,93 @@ int main()
         CHECK(!ComboLeft(base, f) && base[kGauge + 0x23] == 1 && base[kGauge + 0x0A] == 0xFF && !base[kGauge + 0x13] && flags(f) == kOff);
         CHECK(base[f + 0x400] == 0 && base[f + 0x401] == 0 && base[display + 0x25] == 4);
         half(f + 0x26, 0), half(f + 0x28, 0), half(other + 0x26, 0);
+
+        // Hit while the fight still stops for the start. The game keeps the longer of two stops, so ours on him has to go: he stood in the hit
+        // for 49 frames while the other one was free after 9 (log of 2027-01-01, 17:33:52: started, and over as hit a frame later).
+        constexpr uint32_t kDarkObject = 0x8338B680 + 9 * 0x700, kFlashObject = 0x8338B680 + 10 * 0x700, kOwnThing = 0x8338B680 + 11 * 0x700;
+        const auto stops = [&](int own, int others, uint8_t frozen) {  // what the game's command 61 leaves, and the hit after it
+            half(f + 0x44, uint32_t(own)), half(other + 0x44, uint32_t(others)), base[other + 0x3F8] = frozen;
+            base[kDarkObject] = 1, half(kDarkObject + 8, 0xC2), half(kDarkObject + 0x24, 1), half(kDarkObject + 0x9A, uint32_t(-own));
+            base[kFlashObject] = 1, half(kFlashObject + 8, 0x29), word(kFlashObject + 0x390, f), base[kFlashObject + 0x6F2] = 0;
+            base[kOwnThing] = 1, half(kOwnThing + 8, 13), half(kOwnThing + 0x44, uint32_t(-own));
+            half(f + 0x334, 10), half(f + 0x336, 11), half(kFlashObject + 0x44, 0);
+        };
+        const auto hit_by = [&](uint32_t state, uint32_t kind) {
+            half(f + 0x26, state), half(f + 0x28, 12), half(f + 0x31E, kind), half(f + 0x314, uint32_t(-9));
+        };
+        const auto stand = [&] {
+            ResetCombo(base, f);
+            half(f + 0x26, 0), half(f + 0x28, 1), half(f + 0x2A, 0), half(f + 0x314, 0), half(f + 0x44, 0);
+            half(other + 0x44, 0), half(other + 0x26, 0);
+            base[f + 0x350] = base[other + 0x3F8] = 0, base[kInput + 0x11] = 1;
+            ready(2);
+        };
+        for (const uint32_t caught : {0u, 1u}) {  // in the frame that it began in, by his body or a throw: it never began
+            stand();
+            CHECK(PressCombo(base, f, 240) == Press::kStarted && base[kGauge + 0x23] == 1);
+            stops(-49, caught ? 0 : 9, 2), hit_by(caught ? 3 : 1, 1);
+            CHECK(StepCombo(base, f, 240) == End::kNever && !ComboLeft(base, f) && base[kGauge + 0x23] == 2 && flags(f) == kOff);
+            CHECK(base[f + 0x44] == 0 && base[f + 0x45] == 0 && base[f + 0x314] == 0xFF && base[f + 0x315] == 0xF7);  // the hit's own stop is next
+            CHECK(!base[other + 0x3F8] && base[other + 0x45] == (caught ? 0 : 9));  // the attacker's is the hit's: it stays
+            CHECK(base[kDarkObject + 0x9B] == 1 && FlashOver(base, kFlashObject) && !base[kOwnThing + 0x45]);
+            CHECK(!base[kGauge + 0x0A] && base[kGauge + 0x19] == 33);
+            CHECK(StepCombo(base, f, 240) == End::kNot);
+        }
+        stand();  // three frames later, by something that wasn't stopped: it began, so the stock is gone, but the stop ends for everybody
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        stops(-49, 50, 2);
+        for (int i = 0; i < 3; ++i) CHECK(StepCombo(base, f, 240) == End::kNot && ComboLeft(base, f) == 240);
+        stops(-46, 47, 1), hit_by(1, 4);
+        CHECK(StepCombo(base, f, 240) == End::kHit && base[kGauge + 0x23] == 1 && !base[f + 0x45] && !base[other + 0x45] && !base[other + 0x3F8]);
+        CHECK(base[kDarkObject + 0x9B] == 1 && FlashOver(base, kFlashObject));
+        stand();  // after the 50 frames: a hit ends it as always, and nobody's stop is ours any more
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        for (int i = 0; i < 60; ++i) StepCombo(base, f, 240);
+        stops(-5, 7, 0), hit_by(1, 4), half(kDarkObject + 0x9A, 30);
+        CHECK(StepCombo(base, f, 240) == End::kHit && base[f + 0x45] == 0xFB && base[other + 0x45] == 7);
+        CHECK(base[kDarkObject + 0x9B] == 30 && !FlashOver(base, kFlashObject));
+        stand();  // the other one started too, in the same frame: the stop on him is the other's
+        CHECK(PressCombo(base, f, 240) == Press::kStarted);
+        stops(50, -50, 0), hit_by(1, 1);
+        CHECK(StepCombo(base, f, 240) == End::kNever && base[f + 0x45] == 50 && base[other + 0x45] == 0xCE);
+        CHECK(base[kDarkObject + 0x9B] == 0xCE && !FlashOver(base, kFlashObject));
+        // A Super Art out of the same press as a combo out of an attack. Before the fight is stopped for the combo there's nothing to take back;
+        // after it, ours goes, as the Super Art brings its own (log, 17:37:12: both in one frame, and the stop twice).
+        for (const bool stopped : {false, true}) {
+            stand();
+            half(f + 0x26, 4), half(f + 0x28, 0), half(f + 0x2A, 1), half(other + 0x26, 1), base[kInput + 0x11] = 1;
+            Touched(base, f);
+            CHECK(CancelCombo(base, f, 240) && ComboLeft(base, f) == 240);
+            if (stopped) {
+                stops(-50, 50, 2);
+                CHECK(StepCombo(base, f, 240) == End::kNot);
+            } else {
+                stops(0, -7, 0);
+            }
+            {
+                SuperInCombo none(base, f);  // asked, and none came out: all as it was
+                CHECK(!ComboLeft(base, f));
+            }
+            CHECK(ComboLeft(base, f) == 240 && base[f + 0x45] == (stopped ? 0xCE : 0));
+            {
+                SuperInCombo combo(base, f);
+                CHECK(combo.CameOut());
+            }
+            CHECK(!ComboLeft(base, f) && base[kGauge + 0x23] == 1 && !base[f + 0x45] && base[other + 0x45] == (stopped ? 0 : 0xF9));
+            CHECK(FlashOver(base, kFlashObject) == stopped && base[kDarkObject + 0x9B] == (stopped ? 1 : 0));
+            half(other + 0x26, 0);
+        }
+        // Out of an attack and hit in that frame: the first step is in the frame of the start, the hit shows in the next.
+        stand();
+        half(f + 0x26, 4), half(f + 0x28, 0), half(f + 0x2A, 1), half(other + 0x26, 1);
+        Touched(base, f);
+        CHECK(CancelCombo(base, f, 240) && StepCombo(base, f, 240) == End::kNot);
+        stops(-49, 50, 2), hit_by(1, 4);
+        CHECK(StepCombo(base, f, 240) == End::kNever && base[kGauge + 0x23] == 2 && !base[other + 0x45]);
+        stand();
+        for (const uint32_t object : {kDarkObject, kFlashObject, kOwnThing}) std::fill(base + object, base + object + 0x700, uint8_t(0));
+        for (uint32_t i = 0; i < 8; ++i) half(f + 0x334 + 2 * i, 0xFFFF);
+        base[kInput + 0x11] = 0;
 
         // The K.O.: the purple burst is for the winner's own combo, and not for a Super Art
         constexpr uint32_t kDown = 0x834305C0, kLastHit = 0x83431098, kBurst = 0x8338B680 + 7 * 0x700;

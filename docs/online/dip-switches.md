@@ -87,6 +87,28 @@ and spent everything. `src/rules/full_gauge.*` goes around both functions, so th
 Akuma with +3 needs 2 of 5 and keeps 3, with the part-filled stock. NORMAL and -1 are as before.
 The game's own code was run with it for every fighter, Super Art and setting.
 
+### Gill's Resurrection: the computer's only (2027-01-01)
+
+Asked for by the user: a Gill that a person plays is knocked out like anybody; only the computer's Gill, the boss at the end of arcade, gets up again.
+
+- The game's own test is `0x822C16C0` (fighter): Super Arts not switched off (`+0x394`, bits `0xC0000000`), a gauge of his kind (`+8` is 3: all three of
+  Gill's Super Arts have it, so it doesn't matter which one was picked) and ready (`+0x0A` is 1). The fighter's routines ask it in two places, as he goes down (`0x8239BF28`)
+  and while he lies there (`0x8239C188`). On yes `0x82358C90` starts move `0x15` and the gauge is spent. No input leads there.
+  **The judge of the round (`0x822C1378`) asks a copy of its own, `0x822C1638`**, each frame: its yes takes the K.O. back. Both are hooked: with the first
+  one alone he lay there and the round never ended (seen in the emulator with the judge running).
+- **Hooked** in `rules_hook.cpp`, the rule is `rules/resurrection.h`: the game's yes stands only for a fighter that the computer plays (`+3` of his record is 0,
+  from `0x8343102A` + player) and not in training or parry training (mode `0x83435412` 3 or 4), where the dummy would get up again and again. A no is the same no
+  as with a gauge that isn't full: he stays down, the gauge isn't spent, and the round ends as any other.
+- The record is saved whole for winding back and the mode never changes in a match, so both PCs agree. It changes the fight: `kOnlineVersion` 35.
+- **The game's own switch "Super Arts" (35) off** sets those two bits, so it already takes Resurrection away from everybody, the computer too. That stays as
+  it is; ours only ever says no more often. There is no switch for Resurrection alone, and we made none.
+- Replays: a replay made with an older build in which a person's Gill got up again goes wrong from that K.O. on (he stays down while the recording goes on).
+  Replays of the computer's Gill, and all new ones, are as recorded.
+- Checked with the game's own code in the emulator, Gill knocked out with a full gauge: a person's as player 1 (versus) and player 2 (online, and arcade) got up
+  before and stays down now, with the stock still there and the test asked just twice; the computer's in arcade gets up before and now, on either side; the
+  dummy in training stays down now. `tests/host/full_gauge_test.cpp` has the rule. **Not yet in the real game**; the end of the round after it (win pose,
+  the next round) wasn't run. With the judge running, the K.O. is decided in the same frame, and everything after it is the same, as for a Gill without a full gauge.
+
 The screen shows picture `0x4D` + stocks and `0x51` (none stored) or `0x54` + the most, from the list at `0x82E488F8`, 140 bytes each
 (`0x82200F70`). There are only pictures for 0 to 4 and 1 to 3, so 5 stocks showed a small blue 1, and a most of 5 a red 2 or a II.
 `src/rules/gauge_numbers.*` makes the others from the timer's digits in the same file (`hirez/hud/main`), sized and tinted.
@@ -121,6 +143,27 @@ In the air it's asked for at the taunt check `0x8235A000`, and only starts from 
 `0x8239E3D8`), as his picture goes on during the stop at the start. The other fighter's hit stun waits meanwhile, so the combo counter goes on.
 Not out of a move that missed or was parried, a Super Art (`+0x350`, bits `0x60`), a throw, or off the ground. That leaves out a few normals that hop: Hugo's
 crouching HP and HK, Q's HP and crouching HK. With the switch off or no stock the buttons do what they always did.
+
+**Hit as it starts** (fixed 2027-01-01, from an online play test: "custom combos buggy on start and start up frames when hit"; the log had a combo that
+started "standing free" and was over as hit 17 ms later). A fighter's frame comes before the game looks for hits, so the buttons and a hit can fall into the same frame. The
+command that stops the fight gave him -50 and the other one 50; the hit then gave the attacker its own 9, and the game keeps the longer of two stops for the one who's hit
+(`0x82341828`, in `+0x44` and `+0x314`). So he stood in the hit for 49 frames in the dark, the attacker was free after 9 and could hit again for nothing, and the stock was gone.
+In the emulator, all 20 fighters as either player: 40 frames more in the hit than without the buttons, 52 frames of dark. Now:
+
+- `+0x46F` of the fighter counts his frames since the start, 1 to 50, then 0 (`kSince`; 0xFF out of an attack until the fight is stopped).
+- Hit or thrown **in the frame that it began in**: it never began (`End::kNever`). The stock is back, and everything below is taken back as well. That's what the game does
+  with a move that's pressed in the frame of a hit, and with a Super Art that's hit before its flash.
+- Hit **later, while the fight still stops** (something that wasn't stopped; the shadows of the other one's own combo, mostly): the combo is over and the stock is spent, as always, and
+  the stop ends for everybody (`EndStart`): his own stop goes, so that his next frame takes the hit's from `+0x314` as after any hit; the other one's `+0x3F8` goes, and his stop too
+  unless it's the hit's own (`+0x31E` of the one who's hit is 1 when a fighter's body hit him); what both have out and their shadows' fireballs go on; the dark (object `0xC2`, frames left
+  at `+0x9A`, `0x82391BA0`) gets one frame left and ends by itself; and the flash (object `0x29`) is marked at `+0x6F2`, which has `0x823A4E20` see a fighter who doesn't attack.
+- Once his own stop is over nothing of this is done, nor when the stop on him is the other one's (both started: his is 50, not -50).
+
+**A Super Art out of the same press** (same day; the log had "starts out of a special move" and "it ended: a Super Art" in one frame). Out of an attack the fighter stands and the game does
+one frame of him before the fight stops, and the motion of a Super Art with both mediums as its button brings it out right there, or in his own frame after it. Our stop was then
+on the Super Art's first frame, and its own came on top: 100 frames, the dark twice. Now the fight isn't stopped when the combo is gone after that frame, and a Super Art that ends a
+combo within its 50 frames takes our stop back (`SuperInCombo::CameOut`). It costs both, as before: a stock for the combo, which is what lets it come out of a move that can't be
+cancelled, and the Super Art's own price. With one stock it's the combo alone.
 
 **Not once the round is decided** (fixed 2026-12-31, from an online play test: "the Super Art finish background, but purple"). The game lets the winner press buttons after a K.O. or when the
 time is up, and still asks `0x823598B8`. So both mediums started a new combo there: the dark screen and a Super Art's flash (`0x823A5300`; its colours are row 57 of the list, which is purple), and a
@@ -191,7 +234,7 @@ waits for a gauge that isn't in use any more and would never see that.
   switches of their own; training mode does it too (`0x8232E680`). Ours clears `0x01300006` of `+0x398`.
 - A fighter's record is `0x474` bytes at `0x82F073C0`, and the rollback saves both whole. Bytes `0x468` to `0x473` are never used by the
   game: the frames left are at `+0x468`, the gauge's own `+0x13` at `+0x46A`, what the attack has touched at `+0x46B`, how long both mediums still count
-  at `+0x46C`, and fireballs of his own and of his shadows at `+0x46D` and `+0x46E` (for the power and the log). The rest is free.
+  at `+0x46C`, fireballs of his own and of his shadows at `+0x46D` and `+0x46E` (for the power and the log), and the frames since the start at `+0x46F`. The rest is free.
 - `+0x24` 4 = fighting; `+0x26` 0 free, 1 hit or guarding (`+0x28` 4 to 7 = guarding), 2 throwing, 3 thrown, 4 attacking; `+0x68`
   height; `+0x390` input (byte `0x10` LP+LK, `0x11` MP+MK, `0x12` HP+HK); `+0x221` what the move may be cancelled into now
   (`0x40` Super Art, `0x20` special, `0x10` target combo, `0x08` chain, `0x02` dash, `0x01` high jump); `+0x2E3` it touched.

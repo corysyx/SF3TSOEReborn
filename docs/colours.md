@@ -33,6 +33,29 @@ the game. `plNNplm.bin` (16 rows) hasn't been looked at; it may be the pictures 
 | `0x833771A0` | The two-byte colours in use: 0x800 bytes for each player, and the outfit a second time 0x400 further on |
 | `0x8230B5A0` | (first row, count) Sends rows from there to the graphics card. Player 2 starts at row 16 |
 
+## Gill glows
+
+Found on 2027-01-01, after a match where both Gills had colours of their own and both looked as always.
+
+- As a round starts, `0x8232F130` makes an object of kind `0xC5` for each Gill (`0x8232EDC8` runs it). From the moment he first stands, every four frames it has
+  `0x8232F0E0` (the object, the steps, a row of the table) copy **colours 0 to 47 of both his rows** (0 and 8 of his 16) from steps that are in the program:
+  21 of them, for each outfit and each way he faces (`0x82E385E8` has the four lists: `0x820FB280`, `0x820FB328`, `0x820FB3D0`, `0x820FB478`; a step is
+  frames, a mark for the last one, and 64 colours). Light runs down each side, the lower legs and the hair flare up, the cloth shimmers.
+- So of what the file gives, only colours 48 to 63 were ever seen in a fight, and every part that Colour Edit has for him is below 48. The menus draw him
+  themselves and showed the changes; the fight never did. Nobody else has such an object: in fights of all 20 fighters against themselves, run with the game's
+  own code, nothing but this and the copying of files wrote a fighter's rows (Twelve's rows are kept and put back around his copy of the opponent, whose
+  colours come from a file of their own, as the game means it).
+- **Hooked** (`sub_8232F0E0` in `colour_hook.cpp`): after the game has painted a step, `GlowInHisColours` (`colour_set.cpp`) puts the player's colours into it.
+  Nearly every colour of a step is one of the row's own from another place in the same part; it becomes his colour from that place. The few others are his
+  colour from the nearest place, lighter or darker by as much. With nothing changed a step stays exactly the game's.
+- The fight doesn't change: the step counter is the object's own and isn't touched, and the table of colours isn't among what's kept for winding back. Both PCs
+  do the same with the colours that came for the other player, so `kOnlineVersion` stays.
+- A fighter is drawn with row 0 or row 8 by the way he faces (`0x822EF440`: `+0xA` and `+0x233`), and `0x822EF340` copies that row for the graphics card each
+  frame (`0x8230AFC8`). For the others row 8 is the outfit a second time; for Gill it's him turned around.
+- Checked: the real steps of both outfits and both rows with each part changed, and each colour alone; whole emulated fights with the player's own file, on
+  either side of the screen, and knocked out (the glow stops on its first step, in his colours); `first_match_test` and the two PCs in `tests/host`.
+  **Not yet seen in the running game.** Resurrection itself wasn't run: by the code the glow waits through it and goes on.
+
 ## The player's own colours
 
 `data/colours/NN.txt`, one for each fighter, by the game's number (02 is Ryu). The format is in `src/colours/colour_set.h`. Online, the
@@ -83,6 +106,30 @@ part is picked again, `FindDye` finds the chart's colour and both sliders from t
 - Online both PCs go through the menu with the same buttons, so each must know which packs the other has: a byte in the greeting (`Greeting::packs`, `kOnlineVersion` 19). The other player's box only says that he's choosing.
 - **Checked** with this code itself on the game's own steps in an emulator: both players, packs in any order, the same fighter twice, time running out; the colours in the fight; and as two PCs of which one has no
   packs. **Not yet seen in the running game.**
+
+### Online the menu's frames are played again
+
+Online the game plays each frame at once with a guess of the friend's buttons, and when they arrive it winds back and plays the frames again (`0x821FBE58`, up to about a dozen, many times a
+second). The log of 1 January 2027 has one pick of a look two to four times within 150 ms. What comes back by itself is what the game saves (420 places, `0x821F8128`): the step, the row
+with our choice, fighter, outfit, the controllers, the timer. The players themselves (`*0x83358608`: outfit `+0x3AC`, pack, full set) aren't saved, and nothing of ours is. Two things went wrong
+with that until 1 January, both found by `tests/host/two_pcs` (scene "wound back"):
+
+- **The menu on the screen went back in time.** The overlay is drawn by another thread. Each frame that was played again wrote its own, older, picture of the menu: the cursor jumped back to
+  where it was some frames ago, a menu whose look was already taken came back for an instant, and each time the frame with the fighter's pick came back the menu's colours and picture were read
+  from disk again. Now only a frame that's played for the first time shows or hides the menu (`menu::FramePlayedAgain`, from the hook of `0x821FBE58` in `music_rewind_hook.cpp`), and the
+  looks are read when a menu comes, not when picking starts.
+- **The same fighter for both, the second picked just before the first takes a look.** The game gives the second player another outfit if the first has that one already (`0x822217C8`), and reads
+  the first player's outfit from the player himself, where taking a look writes. Played again, the frame of the second pick found the look's outfit there that was only taken some frames later,
+  so the two PCs could give the second player different outfits, and his menu started in different places on them. Before the game's own picking step runs, the other player now gets the outfit
+  of that frame back (`OutfitOfThisFrame`). It changes nothing without winding back.
+
+The scene plays the real hooks on two PCs, with random buttons (fast presses, held arrows, arrows together with attacks, the same fighter twice, Gill, the time running out), the friend's
+buttons up to 12 frames late, and the same buttons again without any delay: both PCs must end in the same place as without delay, show the looks that the buttons lead to (our own and the
+friend's), never let the screen see an older menu, and bring each menu once. The game around the hooks is a model written from the disassembly (`pc.cpp`), not the game itself. **Not yet
+seen between two PCs.** Not changed: a frame that's played again plays its sounds again, as the game's own do, and sends the full set again (the same one).
+
+One thing stays, and belongs to this kind of online play: with the same fighter for both, a player can take a look that the friend took a frame earlier, before the friend's buttons are here.
+His menu closes, and some frames later it's back with that look greyed out, as it is on the friend's PC all along. He picks another one. Both PCs end the same.
 
 ## Online: both players see each other's colours
 

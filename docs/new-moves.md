@@ -65,7 +65,7 @@ Ken's in every frame, height, box and hit, without the fire, on the motion of th
 A row on the main menu, under COLOUR & PROJECTILE. For each fighter the player makes up to five versions: any special move or Super Art taken off, any of the new moves added, and a name.
 
 - `move_table.inc` has every fighter's moves: which of his 56 commands each one is, its motion, and the pictures and times of its animation for the preview. All of it was read from the game. The names of the Super Arts are the game's; which command belongs to which Super Art comes from `sub_822C22F8`.
-- Gill has his four special moves and two of his Super Arts. His Resurrection isn't there: it comes by itself, and what the game does without it isn't known. All six were tried in the emulator: on, off, and the special
+- Gill has his four special moves and two of his Super Arts. His Resurrection isn't there: it comes by itself, and since 2027-01-01 only for the computer's Gill (`docs/online/dip-switches.md`). All six were tried in the emulator: on, off, and the special
   moves with each other's motions.
 - Taking a move off: its command gets the game's own mark for one that the fighter doesn't have (0xFFFF), each time before `sub_8233AA40` reads his inputs. Tried in the emulator for nearly every move of all 19: the move is gone, and what else its motion can be (a Shoryuken in a double quarter circle) comes out as before.
 - Kept in `data/custom-moves.txt`. The first time Ryu, Ken and Sean have one called NEW MOVES, with all of theirs.
@@ -204,6 +204,17 @@ Messatsu-Gouhadou, Messatsu-Goushoryu and Messatsu-Gourasen. Sean also gets the 
 **The Shin Dragon Smash** is Ryu's Shin Shoryuken up to its last hit, with Sean's own poses (`SmashPicture`). It's told from it by the fourth of the four lines, which are the same and of which the game never uses
 the last. When the last hit lands, `StepSmash` makes it Sean's own Dragon Smash in the air: 38 frames up with the opponent at his side, then a hit of the EX one, and the opponent goes down at 14 dots a frame. It's all in the game's own
 memory, and is worked out again each frame from the speed that he has. When the Shin Shoryuken would miss or be blocked, it goes on as that one does. It takes 63 where the Shin Shoryuken takes 58 (of 160, on Alex).
+
+**He hung in the air** (2027-01-01, a match of corysyx's; fixed in version 35). `DonorNow` told the part that's his own from Ryu's by the animation that he's in: one of Sean's own
+attacks or landings meant "the Dragon Smash in the air, nothing is borrowed". But he's in one of those too as the Super Art starts right out of a landing (after his Dragon Smash, a Dive Flip, a
+blocked Shin Dragon Smash) or out of a special move of his own. His own code then started move 20 with his own animation 67, the strike of the EX Dragon Smash: both fists up, a few dots above
+the ground, drifting backwards, with a hit in it, and no end. The round couldn't end either, as the game waits for the winner to stand. Now it goes by the move's number, which `StepSmash` sets
+to his own (24) at the last hit. Found and checked in the emulator with the game's own end of a round (life that runs out, slow motion, win pose), which the earlier checks didn't have.
+
+**One Super Art out of another** (found 2027-01-01 by fights with random buttons, fixed in version 35). With a stock left the game lets a Super Art be cancelled into another one right after its first
+hit, which nobody could do with one Super Art. The move is the new one at once, the animation the old one until the stop of the hit is over; then `sub_822F77E0` goes on in it. That went by the move's
+owner (`DonorNow`): Ryu's Shin Shoryuken into Ken's Shoryu-Reppa or Shinryu-Ken looked for Ryu's animation 68 in Ken's list, read outside of the game's memory, and the emulator stopped there; the real game
+wasn't tried. Now it goes by whose animation he's in (`GoesOnAs`), and the second Super Art comes out.
 
 **Checked** in the emulator, from the buttons on, against the real ones: 186 comparisons, near, middle and far, hitting and blocked. 154 are the same in every frame, with the same damage. The others are only at the edge of the
 screen, 2 dots apart, as each fighter has his own width there. Then fights with random inputs on both sides and up to four added each. **Not checked: the running game.**

@@ -1,6 +1,8 @@
 // Choosing one of a fighter's looks right after he's picked, before the Super Art. Picking goes in steps for each player (0x83436520): 2 a
 // fighter, 3 waiting, 4 a Super Art, 5 ready. While the menu is there step 4 isn't run, so the game waits for it as it does for a Super Art.
 // Every PC in an online match goes through the same steps with the same buttons, so nothing here may go by what only one of them knows.
+// It also winds frames back and plays them again, up to a dozen at a time and many times a second. What the game saves for that comes back by
+// itself; the players themselves (0x83358608) and everything of ours don't.
 
 #ifndef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
@@ -19,6 +21,7 @@
 #include "colours/pack_looks.h"
 #include "colours/pick_look.h"
 #include "demo/demo.h"
+#include "menu/music_rewind_hook.h"
 #include "moves/new_moves_hook.h"
 #include "online/play_online.h"
 
@@ -114,8 +117,18 @@ void Start(uint8_t* base, uint32_t player, uint32_t row_at)
     }
     g_chose[player] = -1;
     PutHalf(base, row_at, KeepPicking(FreeLook(now, TakenBy(base, player ^ 1), there)));
-    const std::lock_guard lock(g_mutex);
-    ++g_views[player].start;
+}
+
+// When a fighter is picked, the game gives him another outfit if the other player has the same fighter in that one already (0x822217C8). It asks
+// the other player himself for his outfit, where Take has put the look's. Played again, a frame before that look was taken would find it there
+// already: this PC then gave another outfit than the other PC, and the menu started in another place. So he gets the outfit of this frame back.
+void OutfitOfThisFrame(uint8_t* base, uint32_t player)
+{
+    constexpr uint8_t kSecondSet = 7;  // the outfits of the game's second set are counted from here (0x82327D78)
+    if (!OwnPlayer(base) || !Half(base, kPickedOf + 2 * player)) return;
+    const uint32_t who = PlayerOn(base, player);
+    const uint8_t outfit = base[kOutfitOf + player];
+    if (who) *rex::memory::GuestPtr<uint8_t*>(base, who + kOutfit) = outfit >= kSecondSet ? uint8_t(outfit - kSecondSet) : outfit;
 }
 
 // The game keeps the look as the outfit, and the pack for each fighter as the player's setting. That one is only lent: the setting stays his.
@@ -155,16 +168,24 @@ void Take(const PPCContext& ctx, uint8_t* base, uint32_t player, const PickingLo
     REXLOG_INFO("[colours] player {} chose {} of fighter {}{}", player + 1, LookName(int(fighter), now.Look()), fighter, slot ? "" : "; that pack isn't on this PC");
 }
 
+// The screen is drawn by another thread, whenever it likes. A frame that's played again is an old one, and the frame of now follows it: shown,
+// the cursor jumped back to where it was a moment ago, and a menu whose look was taken came back for an instant.
+constexpr auto kGoneAfter = std::chrono::milliseconds(300);
+
 void Show(const uint8_t* base, uint32_t player, const PickingLook& now, const LooksThere& there)
 {
+    if (sf3tsoereborn::menu::FramePlayedAgain()) return;
     const auto own = OwnPlayer(base);
+    const int fighter = base[kFighterOf + player];
     const std::lock_guard lock(g_mutex);
     PickView& view = g_views[player];
-    view = {true, own && *own != player, base[kFighterOf + player], now.Look(), TakenBy(base, player ^ 1), there, view.start};
+    const bool starts = !view.on || view.fighter != fighter || Clock::now() - g_seen[player] > kGoneAfter;
+    view = {true, own && *own != player, fighter, now.Look(), TakenBy(base, player ^ 1), there, view.start + starts};
     g_seen[player] = Clock::now();
 }
 void Hide(uint32_t player)
 {
+    if (sf3tsoereborn::menu::FramePlayedAgain()) return;
     const std::lock_guard lock(g_mutex);
     g_views[player].on = false;
 }
@@ -173,11 +194,10 @@ void Hide(uint32_t player)
 
 std::array<PickView, 2> sf3tsoereborn::colours::PickViews()
 {
-    using namespace std::chrono_literals;
     const std::lock_guard lock(g_mutex);
     auto views = g_views;
     for (size_t i = 0; i < views.size(); ++i)
-        if (Clock::now() - g_seen[i] > 300ms) views[i].on = false;  // the game went somewhere else
+        if (Clock::now() - g_seen[i] > kGoneAfter) views[i].on = false;  // the game went somewhere else
     return views;
 }
 
@@ -188,7 +208,7 @@ REX_HOOK_RAW(sub_822DC5C0)
     sf3tsoereborn::demo::Picking();
     const uint32_t step_at = kStepOf + 4 * player, row_at = kRowOf + 2 * player;
     const uint8_t step = base[step_at];
-    if (step == kPicksFighter) sf3tsoereborn::moves::PicksAgain(int(player));
+    if (step == kPicksFighter) sf3tsoereborn::moves::PicksAgain(int(player)), OutfitOfThisFrame(base, player ^ 1);
     if (!base[kPlayed] || !base[kHumanOf + kEachFighter * player] || step < kPicksFighter || !IsPickingLook(uint16_t(Half(base, row_at)))) {
         __imp__sub_822DC5C0(ctx, base);
         if (base[kPlayed] && base[kHumanOf + kEachFighter * player] && step == kPicksFighter && base[step_at] == kPicksFighter + 1) Start(base, player, row_at);

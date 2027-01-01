@@ -9,6 +9,7 @@
 #ifdef SF3TSOEREBORN_TU  // the addresses are for the game without a title update
 
 bool sf3tsoereborn::menu::FirstSongOfMatch() { return true; }
+bool sf3tsoereborn::menu::FramePlayedAgain() { return false; }
 
 #else
 
@@ -117,6 +118,7 @@ void Settle(const PPCContext& ctx, uint8_t* base)
 }  // namespace
 
 bool sf3tsoereborn::menu::FirstSongOfMatch() { return g_match.Ask(); }
+bool sf3tsoereborn::menu::FramePlayedAgain() { return t_again.has_value(); }
 
 REX_HOOK_RAW(sub_821FBE58)
 {

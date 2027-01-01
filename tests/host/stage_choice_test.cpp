@@ -1,13 +1,17 @@
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <random>
 #include <set>
+#include <span>
+#include <string>
 
 #include "check.h"
 #include "menu/red_moon.h"
 #include "menu/stage_choice.h"
+#include "menu/stage_plate.h"
 #if __has_include("menu/old_stages_list.h")
 #include "menu/old_stages_list.h"
 #endif
@@ -214,9 +218,109 @@ void Plates()
 
 }  // namespace
 
+// What a player reads of each old stage, and the song that it has: checked against the player's own Double Impact disc on 2027-01-01.
+void NamesAndSongs()
+{
+#if __has_include("menu/old_stages_list.h")
+    const auto all = OldStages();
+    CHECK(all.size() == 33);
+    // The place as the disc's own STAGE SELECT has it, in the order of the fighters' numbers, and the song's number in the disc's list of the
+    // stages' songs (0x8C1566CC in New Generation's program, 0x8C1C6F58 in 2nd Impact's). Number 6 of New Generation is the fair, which no
+    // fighter has: the list has Gill's song there.
+    struct Home { const char* fighter; const char* city; int song; };
+    constexpr Home kFirst[] = {{"Gill", "MEDITERRANEAN SEA", 0x13}, {"Alex", "NEW YORK", 0x0B}, {"Ryu", "TOKYO", 0x0C}, {"Yun", "HONG KONG", 0x0D}, {"Dudley", "LONDON", 0x0E},
+                               {"Necro", "MOSCOW", 0x0F}, {"No fighter", "", 0x13}, {"Ibuki", "KYOTO", 0x10}, {"Elena", "NAIROBI", 0x11}, {"Oro", "AMAZON", 0x12},
+                               {"Yang", "HONG KONG", 0x0D}, {"Ken", "TOKYO", 0x0C}, {"Sean", "NEW YORK", 0x1D}};
+    constexpr Home kSecond[] = {{"Gill", "HIDDEN SHRINE", 0x13}, {"Alex", "NEW YORK", 0x0B}, {"Ryu", "TOKYO", 0x0C}, {"Yun", "HONG KONG", 0x0D}, {"Dudley", "LONDON", 0x0E},
+                                {"Necro", "MOSCOW", 0x0F}, {"Hugo", "MUNICH", 0x20}, {"Ibuki", "KYOTO", 0x10}, {"Elena", "NAIROBI", 0x11}, {"Oro", "AMAZON", 0x12},
+                                {"Yang", "HONG KONG", 0x22}, {"Ken", "SAN FRANCISCO", 0x21}, {"Sean", "SAO PAULO", 0x1D}, {"Urien", "EGYPT", 0x23}, {"Akuma", "MT FUJI", 0x24}};
+    // Which file of the packs is which of the disc's songs: by their sound (docs/old-stages.md)
+    const std::map<int, std::string> files{{0x0B, "NYC_A"}, {0x0C, "SHI_A"}, {0x0D, "HON_A"}, {0x0E, "LON_A"}, {0x0F, "ROS_A"}, {0x10, "KYO_A"}, {0x11, "AFR_A"}, {0x12, "BRA_B"},
+                                           {0x13, "GRE_A"}, {0x1D, "BRA_A"}, {0x20, "GEM_A"}, {0x21, "NYC_B"}, {0x22, "HON_B"}, {0x23, "MEX_A"}, {0x24, "YAM_A"}};
+    const std::map<std::string_view, std::string_view> countries{{"NEW YORK", "AMERICA"}, {"SAN FRANCISCO", "AMERICA"}, {"TOKYO", "JAPAN"}, {"KYOTO", "JAPAN"}, {"MT FUJI", "JAPAN"},
+                                                                  {"HONG KONG", "HONG KONG"}, {"LONDON", "ENGLAND"}, {"MOSCOW", "RUSSIA"}, {"MUNICH", "GERMANY"}, {"NAIROBI", "KENYA"},
+                                                                  {"AMAZON", "AMAZON"}, {"SAO PAULO", "BRAZIL"}, {"EGYPT", "EGYPT"}, {"MEDITERRANEAN SEA", "MEDITERRANEAN SEA"},
+                                                                  {"HIDDEN SHRINE", "EGYPT"}, {"", "GERMANY"}};
+    std::set<std::string_view> fighters_seen[3];
+    for (const OldStage& stage : all) {
+        CHECK(stage.game == 1 || stage.game == 2);
+        const std::span<const Home> homes = stage.game == 1 ? std::span<const Home>(kFirst) : kSecond;
+        const auto home = std::ranges::find(homes, stage.fighter, [](const Home& one) { return std::string_view(one.fighter); });
+        CHECK(home != homes.end());
+        if (home == homes.end()) continue;
+        fighters_seen[stage.game].insert(stage.fighter);
+        // The song: the one that the disc's program starts on that fighter's stage, from the pack of the stage's own game
+        CHECK(SongOfStage(stage.game, stage.fighter) == (stage.game == 1 ? "DLC_MP_01_" : "DLC_MP_02_") + files.at(home->song));
+        // The first line: the country of the disc's place, or that place itself where it names no town. That Gill's hidden shrine is in Egypt is
+        // ours, from its look (an obelisk and sphinxes); the disc doesn't say where it is.
+        CHECK(stage.lines[0] == countries.at(home->city));
+        // The third: whose it is, and which game's. "NEW GENERATION" alone for the fair
+        const std::string game = stage.game == 1 ? "NEW GENERATION" : "2ND IMPACT";
+        std::string who(stage.fighter);
+        for (char& c : who) c = char(std::toupper(static_cast<unsigned char>(c)));
+        CHECK(stage.lines[2] == (stage.fighter == "No fighter" ? game : who + " " + game));
+        CHECK(stage.id.starts_with(stage.game == 1 ? "ng-" : "2i-") || stage.id == "san-francisco");
+        // The second line is the name, in the plate's letters: "Mt. Fuji Retreat" is "MT FUJI RETREAT", and São Paulo has no ã there
+        std::string plain;
+        for (const char c : stage.name) {
+            if (static_cast<unsigned char>(c) == 0xC3) continue;                   // the first byte of ã
+            if (static_cast<unsigned char>(c) == 0xA3) plain += 'A';               // and its second
+            else if (c != '.' && c != ',') plain += char(std::toupper(static_cast<unsigned char>(c)));
+        }
+        CHECK(stage.lines[1] == plain);
+        // Nothing is made smaller to fit, and nothing is left out: every line is as large as the game's own (the numbers are 0.92 of that)
+        for (size_t line = 0; line < 3; ++line) {
+            PlateLines alone;
+            alone[line] = std::string(stage.lines[line]);
+            const auto pieces = PlatePieces(alone);
+            CHECK(pieces.size() >= size_t(std::ranges::count_if(stage.lines[line], [](char c) { return c != ' '; })));
+            for (const PlatePiece& piece : pieces) CHECK(piece.size == 1 || (line > 0 && std::fabs(piece.size - 0.92f) < 0.001f));
+        }
+    }
+    // Every fighter of each game has a stage, and New Generation's fair is there
+    CHECK(fighters_seen[1].size() == std::size(kFirst) && fighters_seen[2].size() == std::size(kSecond));
+    CHECK(SongOfStage(1, "Hugo").empty() && SongOfStage(2, "No fighter").empty() && SongOfStage(3, "Ryu").empty() && SongOfStage(1, "Nobody").empty());
+
+    // No two stages read the same on the page. The same place in both games has the same name on purpose (these three and no others), and the
+    // third line says which game it is; within one game no name comes twice, so the Music menu's tabs have each name once.
+    std::set<std::string_view> same_place;
+    for (const OldStage& one : all)
+        for (const OldStage& other : all) {
+            if (&one == &other) continue;
+            CHECK(one.lines != other.lines && one.id != other.id && (one.game != other.game || one.name != other.name));
+            if (one.lines[1] != other.lines[1]) continue;
+            CHECK(one.game != other.game && one.lines[0] == other.lines[0]);
+            same_place.insert(one.lines[1]);
+        }
+    CHECK(same_place == std::set<std::string_view>{"TRAMWAY STOP", "ANTIQUE SHOP", "OKTOBERFEST"});
+    // None has a name of the game's own 19 stages, nor the red moon's
+    for (const OldStage& stage : all)
+        for (const char* games : {"GILL STAGE", "MAIN STREET", "CLUB METRO", "SUBWAY STATION", "SUZAKU CASTLE ROOFTOP", "KOUSYU STREET", "THE DOJO OF RINDO-KAN", "MOSQUE", "SHOPPING DISTRICT",
+                                  "SANTOS HARBOR", "SAVANNA", "ORMECA RUINS", "A ROAD IN KYOTO", "CHINESE RESTAURANT", "HOME SWEET HOME", "RED MOON"})
+            CHECK(stage.lines[1] != games);
+
+    // Another place from round 2 on, as the disc's table of places by rounds has it (0x8C18A804). Each is a stage of the same game, and one that is
+    // picked by itself is in the list too.
+    for (const RoundPlaces& places : AllRoundPlaces()) {
+        CHECK(places.shown[0] == places.id && NumberOf(places.id));
+        for (const std::string_view shown : places.shown) CHECK(shown.substr(0, 3) == places.id.substr(0, 3) && (NumberOf(shown) || shown == "2i-waterfall-at-night"));
+    }
+    const auto rounds = [](std::string_view id) {
+        const auto all_places = AllRoundPlaces();
+        const auto found = std::ranges::find(all_places, id, &RoundPlaces::id);
+        return found == all_places.end() ? std::string() : std::string(found->shown[1]) + " " + std::string(found->shown[2]);
+    };
+    CHECK(rounds("ng-ryu-village") == "ng-hot-spring ng-hot-spring" && rounds("ng-hot-spring") == "ng-ryu-village ng-ryu-village");
+    CHECK(rounds("ng-hong-kong-street") == "ng-antique-shop ng-antique-shop" && rounds("ng-antique-shop") == "ng-hong-kong-street ng-hong-kong-street");
+    CHECK(rounds("ng-london-night") == "ng-london-dusk ng-london-dusk" && rounds("ng-ninja-village-day") == "ng-ninja-village-dusk ng-ninja-village-night");
+    CHECK(rounds("ng-hanging-bridge") == "ng-waterfall ng-waterfall" && rounds("ng-london-dusk").empty() && rounds("ng-waterfall").empty());
+#endif
+}
+
 int main()
 {
     Numbers();
+    NamesAndSongs();
     AroundThePage();
     TheRedMoon();
     Red();

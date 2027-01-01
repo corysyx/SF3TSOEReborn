@@ -2,13 +2,19 @@
 // The game shows the still stage without this file. While playing, the parts of the two pictures that change are put together anew from this and
 // written over the game's own tiles; nothing of it is in what's kept for a match online.
 //
-//   "oMOV", u32 version (1 or 2), u32 length of the rest unpacked, then the rest as one zlib stream:
+//   "oMOV", u32 version (1 to 3), u32 length of the rest unpacked, then the rest as one zlib stream:
 //   u8 rows[2][32 * 64]       for each square of 16 by 16 (far, near; from the left upper one, line by line): its row of 64 colours in bg130.bin
 //   u16 still[2][512 * 1024]  the two pictures without what moves, 1555 as in bg130.bin (0: nothing there)
+//   u8 front[512 * 1024 / 8]  only in version 3: a bit for each dot of the near `still` (the lowest for the first of eight) that's in front of the fighters
 //   u16 count, then of each picture of something: u16 wide, u16 high, u16 dots[wide * high]  (0: nothing there; already mirrored, colours final)
-//   u16 count, then of each thing, from the back to the front: u8 onto (0 far, 1 near), u8 behind (1: only seen through the holes of `still`),
+//   u16 count, then of each thing, from the back to the front: u8 onto (0 far, 1 near), u8 behind (1: only seen through the holes of `still`; in version 3
+//     also 2: in front of the fighters, and 3: each of its dots is in front where `front` says so, for what's drawn once more over something that passed),
 //     u8 rounds (bits: first, second, all later ones), u8 when, u16 again, u16 steps, and of each step: u16 frames, i16 picture (-1: none), i16 left, i16 top
 //     on the 1024 by 512 picture
+//
+// In front of the fighters (version 3, and only with a stage13.ppg that has the third picture, old_stage_file.h): the game draws that picture over them,
+// and it moves with the near one. It has whatever dot of the near picture is on top and in front, and nothing elsewhere, so a railing is drawn twice: on the
+// near picture as always, and once more in front. A square of it has the near one's row of colours, or no box in its tile when nothing is ever in front there.
 //
 // `when` is 0 in version 1. Its bits:
 //   0x03  the steps start: 0 with the match, 1 with each round, 2 as a round is decided (K.O., both at once, or time over), and it isn't there before
@@ -35,6 +41,8 @@ namespace sf3tsoereborn::menu {
 
 inline constexpr int kLayers = 2, kLayerWide = 1024, kLayerHigh = 512, kSquareSide = 16, kSquaresAcross = 64, kSquaresOfLayer = 2048;
 inline constexpr int kTileSide = 128, kTilesOfLayer = 32;  // 8 by 4
+// The two pictures, and as a third set of tiles what of the near one is in front of the fighters. Squares and tiles count on through all three.
+inline constexpr int kFarOne = 0, kNearOne = 1, kFrontOne = 2, kTileSets = 3;
 inline constexpr size_t kMostOfMoving = 64 << 20;          // unpacked; what's bigger isn't one of ours
 
 // A time in a match, in ticks of 1/60 s
@@ -57,7 +65,7 @@ public:
                                               std::string& wrong);
 
     // Only what's different is put together anew. Changed() are then the squares that look different from before; the first time, from stage13.ppg.
-    // A square is 2048 * layer + 64 * line + column.
+    // A square is 2048 * layer + 64 * line + column, and layer 2 is what's in front of the fighters.
     void Go(const StageMoment& moment);
     void Go(uint32_t tick, int round) { Go(StageMoment{.tick = tick, .round = round, .in_round = tick}); }
     std::span<const uint16_t> Changed() const { return changed_; }
@@ -67,7 +75,8 @@ public:
     std::array<uint8_t, kTileSide * kTileSide> Tile(int layer, int tile) const;  // as stage13.ppg has it unpacked
 
     size_t Things() const { return things_.size(); }
-    std::array<bool, kLayers * kTilesOfLayer> TilesTouched() const;  // the only ones that can ever change
+    std::array<bool, kTileSets * kTilesOfLayer> TilesTouched() const;  // the only ones that can ever change
+    bool HasFront() const { return has_front_; }  // stage13.ppg has the third picture
     // Which step a thing is at, or -1. For tests.
     int StepOf(size_t thing, uint32_t tick) const;
 
@@ -81,9 +90,11 @@ private:
         int16_t picture, left, top;
     };
     enum Start : uint8_t { kWithMatch, kWithRound, kDecided };
+    enum Front : uint8_t { kBehindFighters, kInFront, kAsStill };
     struct Thing {
         uint8_t onto;
         bool behind;
+        Front front;
         uint8_t rounds;
         Start start;
         bool ends, by_loser, by_camera, for_ibuki;
@@ -97,15 +108,18 @@ private:
     bool ReadMoving(std::span<const uint8_t> moving, std::string& wrong);
     Box Around(const Thing& thing, int step) const;  // cut off at the picture's edges
     template <class What> void EachSquare(const Thing& thing, int step, What&& what) const;
-    bool PutTogether(uint16_t square);  // whether it looks different now
+    void PutTogether(uint16_t square);  // into `changed_` if it looks different now, and so its square in front of the fighters
+    bool FrontStill(size_t dot) const { return front_still_[dot / 8] >> (dot % 8) & 1; }  // a dot of the near picture
     uint8_t Number(uint8_t row, uint16_t dot);
 
-    std::vector<uint8_t> rows_;             // of each square; 0xFF where the game has no tile
+    std::vector<uint8_t> rows_;             // of each square of all three; 0xFF where the game has no tile, or the tile no box
+    std::vector<uint8_t> front_still_;      // a bit for each dot of the near `still_`
+    bool has_front_ = false;
     std::vector<uint16_t> still_, dots_;    // both layers; all pictures
     std::vector<Picture> pictures_;
     std::vector<Thing> things_;
     std::vector<uint16_t> colours_;         // 64 rows of 64
-    std::vector<uint8_t> shown_, own_;      // the numbers of both layers: now, and as the tiles came
+    std::vector<uint8_t> shown_, own_;      // the numbers of all three: now, and as the tiles came
     std::array<std::unique_ptr<std::array<uint8_t, 0x8000>>, 64> numbers_;  // of each colour in a row, 0: not looked for yet
     std::vector<uint8_t> marked_;           // squares to put together
     std::vector<uint16_t> touched_;         // all where something ever is

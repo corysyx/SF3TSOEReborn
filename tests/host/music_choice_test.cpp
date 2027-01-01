@@ -684,7 +684,9 @@ int main(int count, char** words)
         I pick(all, {}, own, old);
         press(pick, {P::kDown, P::kA});
         CHECK(pick.Rows().size() > 25 && std::ranges::is_sorted(pick.Rows(), {}, &Picked::key) && pick.SortNow() == Sort::kName && !pick.Lengths());
-        CHECK(pick.Rows()[0].name == "America" && pick.Rows()[0].from == "Both, one each round" && std::ranges::count(pick.Rows(), "Jazzy NYC '99", &Picked::name) == 2);
+        // The packs' songs by their place in their own game (Oro's is "AMAZON" on the disc), and a place's two together by the place in 3rd Strike
+        CHECK(pick.Rows()[0].name == "Amazon" && pick.Rows()[0].from == "Oro" && std::ranges::count(pick.Rows(), "Jazzy NYC '99", &Picked::name) == 2);
+        CHECK(std::ranges::any_of(pick.Rows(), [](const Picked& song) { return song.name == "America" && song.from == "Both, one each round"; }));
         const auto letter = [&] { return pick.Rows()[size_t(pick.RowAt())].key[0]; };
         std::string letters;
         while (pick.RowAt()) press(pick, {P::kUp});
@@ -706,7 +708,37 @@ int main(int count, char** words)
         pick.SetLengths({{"G0", 100}, {"G1", 61}, {"TWO9_A", 30}});
         CHECK(pick.Lengths() && pick.Rows()[size_t(pick.RowAt())].ref == was_on && press(pick, {P::kBack, P::kBack}) == Wish::kSave && pick.SortNow() == Sort::kLength);
         CHECK(pick.Rows()[0].ref == SongRef(2, 9, 1) && pick.Rows()[1].seconds == std::vector<int>{61} && pick.Rows().back().seconds.empty());
-        CHECK(SongLabel(all, {kArranged, 0, 0}) == "Jazzy NYC '99, Arranged" && SongLabel(all, {2, 9, 2}) == "Brazil (Oro), 2nd Impact" && SongLabel(all, {kOtherSongs, 58, 0}) == "Game Over");
+        CHECK(SongLabel(all, {kArranged, 0, 0}) == "Jazzy NYC '99, Arranged" && SongLabel(all, {2, 9, 2}) == "Amazon (Oro), 2nd Impact" && SongLabel(all, {kOtherSongs, 58, 0}) == "Game Over");
+        // A pack's song is called by its place in its own game, as the Double Impact disc's sound test has it, and not by the place in 3rd Strike
+        // that the pack's file is named after: Urien's was "Mexico, 2nd Impact" and Gill's "Unknown, New Generation". The numbers stay as they are.
+        {
+            MusicPacksSongs both{{1, Pack("ONE", {0, 1, 4, 5, 8, 9, 10, 11, 15})}, {2, Pack("TWO", {0, 1, 2, 4, 5, 7, 8, 9, 10, 11, 14, 15})}};
+            both[kArranged] = ArrangedSongs(game);
+            const auto label = [&](int set, int place, int part = 0) { return SongLabel(both, {uint8_t(set), uint8_t(place), uint8_t(part)}); };
+            CHECK(label(1, 0) == "New York (Alex), New Generation" && label(1, 1) == "Moscow (Necro), New Generation" && label(1, 4) == "Tokyo (Ryu, Ken), New Generation");
+            CHECK(label(1, 5) == "Kyoto (Ibuki), New Generation" && label(1, 8) == "Nairobi (Elena), New Generation" && label(1, 9, 1) == "New York (Sean), New Generation");
+            CHECK(label(1, 9, 2) == "Amazon (Oro), New Generation" && label(1, 10) == "London (Dudley), New Generation" && label(1, 11) == "Hong Kong (Yun, Yang), New Generation");
+            CHECK(label(1, 15) == "Mediterranean Sea (Gill), New Generation" && label(1, 9) == "Brazil, New Generation");
+            CHECK(label(2, 0, 1) == "New York (Alex), 2nd Impact" && label(2, 0, 2) == "San Francisco (Ken), 2nd Impact" && label(2, 0) == "America, 2nd Impact");
+            CHECK(label(2, 1) == "Moscow (Necro), 2nd Impact" && label(2, 2) == "Munich (Hugo), 2nd Impact" && label(2, 4) == "Tokyo (Ryu), 2nd Impact" && label(2, 5) == "Kyoto (Ibuki), 2nd Impact");
+            CHECK(label(2, 7) == "Mt. Fuji (Akuma), 2nd Impact" && label(2, 8) == "Nairobi (Elena), 2nd Impact" && label(2, 9, 1) == "Sao Paulo (Sean), 2nd Impact");
+            CHECK(label(2, 9, 2) == "Amazon (Oro), 2nd Impact" && label(2, 10) == "London (Dudley), 2nd Impact" && label(2, 11, 1) == "Hong Kong (Yun), 2nd Impact");
+            CHECK(label(2, 11, 2) == "Hong Kong (Yang), 2nd Impact" && label(2, 14) == "Egypt (Urien), 2nd Impact" && label(2, 15) == "Hidden Shrine (Gill), 2nd Impact");
+            CHECK(label(2, 9) == "Brazil, 2nd Impact" && label(2, 11) == "Hong Kong, 2nd Impact" && label(kArranged, 14) == "Crazy Chili Dog, Arranged" && label(kArranged, 15) == "Psych Out, Arranged");
+            // No two songs of one set are called the same, and each row has its fighter beside it.
+            for (const int set : {1, 2}) {
+                const auto rows = SongRows(both, set);
+                CHECK(rows.size() == (set == 1 ? 13u : 20u));  // with the character select's and the main menu's
+                for (const SongRow& one : rows) {
+                    CHECK(!one.name.empty() && (one.ref.from >= 16 || !one.about.empty()));
+                    CHECK(one.name != "UNKNOWN" && one.name != "MEXICO" && one.name != "JAPAN HOUSYU" && one.name != "JAPAN SUZAKU");
+                    for (const SongRow& other : rows) CHECK(one.ref == other.ref || SongName(both, one.ref) != SongName(both, other.ref));
+                }
+            }
+            // The place in 3rd Strike still finds them: that's what a saved "14=2" and "ng-beer-fair=2:2" mean.
+            CHECK(SongOfFighter(2, "Urien", "") == SongRef(2, 14, 0) && SongOfFighter(2, "", "GERMANY") == SongRef(2, 2, 0) && SongOfFighter(1, "Sean", "") == SongRef(1, 9, 1));
+            CHECK(ToText(MusicChoiceFrom("14=2 15=1 ng-beer-fair=2:2 ng-hot-spring=2:0:2")) == "14=2 15=1 ng-beer-fair=2:2 ng-hot-spring=2:0:2");
+        }
     }
 
     // What's made from the Double Impact disc (old_music.h), and the arranged set's second song for the character select
@@ -971,7 +1003,8 @@ int main(int count, char** words)
             CHECK(have.empty() || sorts.size() == 3);
             // The new tab and rows were reached, and used
             CHECK(among_fighters > 2000 && files > 20);
-            CHECK(have.empty() || (most_themes > 5 && theme_lists > 3 && theme_orders > 100 && theme_said > 5 && switched > 20 && with_q > 0 && all_off > 20 && trained > 100 && won > 100));
+            // (theme_lists was 5 with all songs, and is 3 since the packs' songs have other names and so another order by name: 2027-01-01)
+            CHECK(have.empty() || (most_themes > 5 && theme_lists > 2 && theme_orders > 100 && theme_said > 5 && switched > 20 && with_q > 0 && all_off > 20 && trained > 100 && won > 100));
             CHECK(theirs > 20 && setups_made + setups_gone + setups_named + setups_used + resets == 0);
             if (g_failed) std::printf("themes %zu, lists %zu, orders %zu, said %zu, switched %zu, q %zu, all off %zu, training %zu, win %zu\n", most_themes, theme_lists, theme_orders, theme_said, switched, with_q, all_off, trained, won);
             if (g_failed) std::printf("pages %zu tabs %zu lists %zu uses %zu deleted %zu orders %zu asked %zu replaced %zu copied %zu advanced %zu said %zu sorts %zu\n", pages.size(), tabs.size(), most_lists, most_uses, deleted, orders.size(), asked, replaced, copied, advanced, said, sorts.size());

@@ -24,7 +24,4 @@ struct StageOfMatch {
 // The one that was picked for the match; nothing for the game's own stages.
 std::optional<StageOfMatch> OldStageOfMatch();
 
-// Its fighter's song in the music packs: DLC_MP_01 is New Generation's, DLC_MP_02 2nd Impact's. Empty when there's none.
-std::string SongOfStage(int game, std::string_view fighter);
-
 }  // namespace sf3tsoereborn::menu

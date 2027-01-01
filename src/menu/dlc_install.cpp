@@ -275,6 +275,32 @@ void MakeFromPickedFolder(bool stages)
 }  // namespace
 
 void MakeStagesFromPickedFolder() { MakeFromPickedFolder(true); }
+
+void MakeOlderStagesAgain()
+{
+    if (!OldStagesStill()) return;
+    Start(DlcWork::kLooking, [] {
+        fs::path data;
+        Tell([&](DlcWork& now) {
+            now.stage = true;
+            data = TheWork().data;
+        });
+        auto disc = DiscOfLastTime(data);
+        if (!disc) disc = FindDisc(Downloads());
+        if (!disc) {
+            REXLOG_INFO("[stages] the disc isn't where it was, so the older stages stay as they are until they're made again from the Extras page");
+            Tell([](DlcWork& now) { now.state = DlcWork::kNothing, now.stage = false; });
+            return;
+        }
+        if (!FirstTry(data, *disc)) {
+            REXLOG_INFO("[stages] some stages are still older ones: making them again from this disc was tried before. The Extras page can do it");
+            Tell([](DlcWork& now) { now.state = DlcWork::kNothing, now.stage = false; });
+            return;
+        }
+        REXLOG_INFO("[stages] older stages are made again by themselves, from a disc that's still here");
+        MakeStages(*disc, true, false);
+    });
+}
 void MakeSongsFromPickedFolder() { MakeFromPickedFolder(false); }
 
 void StopMakingSongs() { TheWork().stop = true; }

@@ -1,6 +1,7 @@
 // What we look for in an old stage's files before the game gets them, with made-up ones. With <folder of a stage>: that one.
 #include "menu/old_stage_file.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -43,6 +44,24 @@ int main(int count, char** words)
     CHECK(LookThrough(file)->speed == speed);
     CHECK(!LookThrough(std::span(file).first(Pictures(kAllTiles).size() + 15))->speed);
 
+    // In front of the fighters: a third picture of as many tiles as the near one has, and how deep it is in the mark's 13th byte. One without the other
+    // isn't a stage, and neither is one that's as deep as the fighters or deeper.
+    {
+        const auto with = [&](int tiles, uint8_t front) {
+            Bytes all = Pictures(tiles);
+            const auto its = FarMark(speed, front);
+            all.insert(all.end(), its.begin(), its.end());
+            return LookThrough(all);
+        };
+        const auto front = FarMark(speed, 20);
+        CHECK(front[12] == 20 && std::ranges::equal(std::span(front).first(12), std::span(mark).first(12)) && !front[13] && !front[14] && !front[15]);
+        CHECK(with(kAllTiles + kFrontTiles, 20) && with(kAllTiles + kFrontTiles, 20)->front == 20 && with(kAllTiles + kFrontTiles, 20)->speed == speed);
+        CHECK(IsWhole(*with(kAllTiles + kFrontTiles, 20)) && IsWhole(*with(kAllTiles + kFrontTiles, 2)) && IsWhole(*with(kAllTiles + kFrontTiles, kFightersDepth - 1)));
+        CHECK(IsWhole(*with(kAllTiles, 0)) && IsWhole(*LookThrough(Pictures(kAllTiles))));
+        CHECK(!IsWhole(*with(kAllTiles, 20)) && !IsWhole(*with(kAllTiles + kFrontTiles, 0)) && !IsWhole(*with(kAllTiles + kFrontTiles, kFightersDepth)));
+        CHECK(!IsWhole(*with(kOwnTiles, 0)) && !IsWhole(*with(kAllTiles + kFrontTiles + 1, 20)) && !IsWhole(*LookThrough(Pictures(kAllTiles + kFrontTiles))));
+    }
+
     // In a fight: Ryu's waterfall goes half as far as the near picture, the jungle three quarters
     CHECK((FarShift({0x8000, 0x8000}, {612, 40}, {512, 0}) == FarStep{50 - 75, 20 - 35}) && FarShift({0x8000, 0x8000}, {512, 0}, {512, 0}) == FarStep{});
     CHECK(FarShift({}, {700, 64}, {512, 0}) == FarStep{});
@@ -68,6 +87,18 @@ int main(int count, char** words)
     Save(folder / "Colors" / "bg130.bin", Bytes(kColoursRoom, 7));
     const auto stage = ReadOldStage(folder, wrong);
     CHECK(stage && stage->pictures == Pictures(kAllTiles) && stage->colours == Bytes(kColoursRoom, 7));
+    {
+        // With the third picture, and not with only the tiles or only the mark of it
+        Bytes third = Pictures(kAllTiles + kFrontTiles), marked = third, short_one = Pictures(kAllTiles);
+        const auto its = FarMark({}, 20);
+        marked.insert(marked.end(), its.begin(), its.end()), short_one.insert(short_one.end(), its.begin(), its.end());
+        Save(folder / "Stage" / "stage13.ppg", marked);
+        CHECK(ReadOldStage(folder, wrong));
+        Save(folder / "Stage" / "stage13.ppg", third);
+        CHECK(!ReadOldStage(folder, wrong));
+        Save(folder / "Stage" / "stage13.ppg", short_one);
+        CHECK(!ReadOldStage(folder, wrong));
+    }
     Save(folder / "Stage" / "stage13.ppg", Pictures(kOwnTiles));
     CHECK(ReadOldStage(folder, wrong));
     Save(folder / "Stage" / "stage13.ppg", Pictures(kAllTiles - 1));

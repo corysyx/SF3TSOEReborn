@@ -258,18 +258,21 @@ goes to another player. **Made and checked here with a real disc's files; not ye
   for any place and any playlist. In the files they are set 6 (the other music) with the numbers below, so that nothing which goes by a whole set changes:
   "Everything > New Generation", a place's own song, the ready-made playlists (also "hidden music") are as before. RANDOM draws the 13 that are 25 seconds
   or longer and none of the short ones. A song in a playlist whose file isn't there is left out, as one of a pack that's away, and is called "Needs the old songs".
-- **The names** are ours, from who asks for each number in the disc's program and from the order of its sound test; nobody has listened yet. Where the
-  program doesn't say clearly, the name is only the number ("Short Tune 6"). `M202` and `M203` are in the program's list but not on the disc.
+- **The names** are the disc's own. Its sound test has a list of song numbers (`0x8C4D3924` in New Generation's program, `0x8C60F1C8` in 2nd
+  Impact's) and beside it a list of names in the same order: OPENING TITLE, PLAYER SELECT, VERSUS, JUDGEMENT, A NEW CHALLENGER, A WINNER, A WINNER (10
+  WINS), CONTINUE, the stages ("NEW YORK (ALEX)", "EGYPT (URIEN)", ...), SHIN AKUMA, BONUS GAME, ENDING 1 to 8, STAFF ROLL, GAME OVER, NAME ENTRY, RANKING,
+  CAPCOM LOGO. Until 2027-01-01 nine of them were only numbers ("Short Tune 6") or guesses ("Winner 1"). New Generation's number 32 (`M120`) is in
+  neither list, so it's still "Short Tune 32". Nobody has listened yet. `M202` and `M203` are in the program's list but not on the disc.
 - **Character Select 2** (`66_p_se2`, number 69): the arranged set's second song for the character select, 20 seconds that repeat. The game has its files and
   never asks for it; it's now in "Other music", and like the other short ones RANDOM leaves it out.
 
 | In the menu | On the disc | Game | Number in set 6 | Length | Repeats | In RANDOM | Why that name |
 |---|---|---|---|---|---|---|---|
-| Short Tune 3 | `SFNG/M103.ADP` | New Generation | 103 | 0:05 | heard once | no | third in the sound test; maybe the VS screen |
-| Short Tune 7 | `SFNG/M107.ADP` | New Generation | 107 | 0:08 | heard once | no | not known |
-| Short Tune 6 | `SFNG/M106.ADP` | New Generation | 106 | 0:03 | heard once | no | not known |
-| Winner 1 | `SFNG/M104.ADP` | New Generation | 104 | 0:06 | heard once | no | one routine asks for 4 or 5 when a fight is over |
-| Winner 2 | `SFNG/M105.ADP` | New Generation | 105 | 0:06 | heard once | no | as Winner 1 |
+| Versus | `SFNG/M103.ADP` | New Generation | 103 | 0:05 | heard once | no | the disc's sound test |
+| Judgement | `SFNG/M107.ADP` | New Generation | 107 | 0:08 | heard once | no | the disc's sound test |
+| A New Challenger | `SFNG/M106.ADP` | New Generation | 106 | 0:03 | heard once | no | the disc's sound test |
+| A Winner | `SFNG/M104.ADP` | New Generation | 104 | 0:06 | heard once | no | the disc's sound test |
+| A Winner (10 Wins) | `SFNG/M105.ADP` | New Generation | 105 | 0:06 | heard once | no | the disc's sound test |
 | Continue | `SFNG/M109.ADP` | New Generation | 109 | 0:24 | from 9.6 s | no | asked for right after a countdown of ten |
 | Ending 1 | `SFNG/M114.ADP` | New Generation | 120 | 0:48 | heard once | yes | the endings' part of the program; heard once |
 | Ending 2 | `SFNG/M115.ADP` | New Generation | 121 | 0:27 | from 2.1 s | yes | the endings' part |
@@ -280,15 +283,15 @@ goes to another player. **Made and checked here with a real disc's files; not ye
 | Ending 7 | `SFNG/M11A.ADP` | New Generation | 126 | 0:18 | from 2.7 s | no | the endings' part |
 | Ending 8 | `SFNG/M11F.ADP` | New Generation | 131 | 0:28 | from 2.6 s | yes | the endings' part |
 | Staff Roll | `SFNG/M11B.ADP` | New Generation | 127 | 2:02 | from 105.7 s | yes | asked for after every ending |
-| Short Tune 10 | `SFNG/M10A.ADP` | New Generation | 110 | 0:05 | heard once | no | next number after Continue; maybe game over |
-| Short Tune 28 | `SFNG/M11C.ADP` | New Generation | 128 | 0:05 | from 1.6 s | no | short loop; maybe the name entry |
-| Short Tune 8 | `SFNG/M108.ADP` | New Generation | 108 | 0:04 | heard once | no | not known |
-| Short Tune 30 | `SFNG/M11E.ADP` | New Generation | 130 | 0:05 | heard once | no | asked for by something in a fight; maybe Gill rising |
-| Short Tune 32 | `SFNG/M120.ADP` | New Generation | 132 | 0:18 | heard once | no | not known |
-| Short Tune 7 | `SFNG2/M207.ADP` | 2nd Impact | 147 | 0:08 | heard once | no | not known |
-| Short Tune 6 | `SFNG2/M206.ADP` | 2nd Impact | 146 | 0:04 | heard once | no | not known |
-| Winner 1 | `SFNG2/M204.ADP` | 2nd Impact | 144 | 0:06 | heard once | no | one routine asks for 4 or 5 when a fight is over |
-| Winner 2 | `SFNG2/M205.ADP` | 2nd Impact | 145 | 0:07 | heard once | no | as Winner 1 |
+| Game Over | `SFNG/M10A.ADP` | New Generation | 110 | 0:05 | heard once | no | the disc's sound test |
+| Name Entry | `SFNG/M11C.ADP` | New Generation | 128 | 0:05 | from 1.6 s | no | the disc's sound test |
+| Ranking | `SFNG/M108.ADP` | New Generation | 108 | 0:04 | heard once | no | the disc's sound test |
+| Capcom Logo | `SFNG/M11E.ADP` | New Generation | 130 | 0:05 | heard once | no | the disc's sound test |
+| Short Tune 32 | `SFNG/M120.ADP` | New Generation | 132 | 0:18 | heard once | no | not in the disc's sound test |
+| Judgement | `SFNG2/M207.ADP` | 2nd Impact | 147 | 0:08 | heard once | no | the disc's sound test |
+| A New Challenger | `SFNG2/M206.ADP` | 2nd Impact | 146 | 0:04 | heard once | no | the disc's sound test |
+| A Winner | `SFNG2/M204.ADP` | 2nd Impact | 144 | 0:06 | heard once | no | the disc's sound test |
+| A Winner (10 Wins) | `SFNG2/M205.ADP` | 2nd Impact | 145 | 0:07 | heard once | no | the disc's sound test |
 | Continue | `SFNG2/M209.ADP` | 2nd Impact | 149 | 0:09 | from 2.2 s | no | asked for right after a countdown of ten |
 | Shin Akuma | `SFNG2/M225.ADP` | 2nd Impact | 177 | 1:27 | from 9.0 s | yes | number 15 in the list of the stages' songs, after Akuma's |
 | Bonus Game | `SFNG2/M229.ADP` | 2nd Impact | 181 | 0:18 | from 3.6 s | no | number 16, the last, in that list |
@@ -301,10 +304,10 @@ goes to another player. **Made and checked here with a real disc's files; not ye
 | Ending 7 | `SFNG2/M21A.ADP` | 2nd Impact | 166 | 0:17 | from 1.5 s | no | the endings' part |
 | Ending 8 | `SFNG2/M21F.ADP` | 2nd Impact | 171 | 0:27 | from 1.8 s | yes | the endings' part |
 | Staff Roll | `SFNG2/M21B.ADP` | 2nd Impact | 167 | 2:03 | from 8.2 s | yes | asked for after every ending |
-| Short Tune 10 | `SFNG2/M20A.ADP` | 2nd Impact | 150 | 0:04 | heard once | no | next number after Continue; maybe game over |
-| Short Tune 28 | `SFNG2/M21C.ADP` | 2nd Impact | 168 | 0:09 | from 2.0 s | no | short loop; maybe the name entry |
-| Short Tune 8 | `SFNG2/M208.ADP` | 2nd Impact | 148 | 0:04 | heard once | no | not known |
-| Short Tune 30 | `SFNG2/M21E.ADP` | 2nd Impact | 170 | 0:05 | heard once | no | asked for by something in a fight; maybe Gill rising |
+| Game Over | `SFNG2/M20A.ADP` | 2nd Impact | 150 | 0:04 | heard once | no | the disc's sound test |
+| Name Entry | `SFNG2/M21C.ADP` | 2nd Impact | 168 | 0:09 | from 2.0 s | no | the disc's sound test |
+| Ranking | `SFNG2/M208.ADP` | 2nd Impact | 148 | 0:04 | heard once | no | the disc's sound test |
+| Capcom Logo | `SFNG2/M21E.ADP` | 2nd Impact | 170 | 0:05 | heard once | no | the disc's sound test |
 
 ## Still to do
 

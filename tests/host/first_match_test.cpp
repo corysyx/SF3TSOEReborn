@@ -25,6 +25,7 @@ using namespace sf3tsoereborn::colours;
 REX_EXTERN(sub_8230A300);
 REX_EXTERN(sub_8230A170);
 REX_EXTERN(sub_8222D8E8);
+REX_EXTERN(sub_8232F0E0);
 
 namespace {
 
@@ -182,6 +183,71 @@ void Shared(uint32_t own)
     g_mine = {}, g_my_sparks = {};
 }
 
+// Gill glows: the game paints the first 48 colours of both his rows again and again from steps of its own, and the player's colours have to be in
+// every one of them. The step here has each colour of a side from the place after it, as the light runs down him, and one of the hair darker.
+Colour OfGill(int row, int number)
+{
+    const int as = row >= kGillTurned ? OnTurnedGill(number) : number;
+    return {uint8_t(as % 32), uint8_t(8 + row % kGillTurned), uint8_t(as / 2)};
+}
+Colour GillsStep(int row, int number)
+{
+    const bool side = (number >= 1 && number < 15) || (number >= 17 && number < 31);
+    const Colour c = OfGill(row, side ? number + 1 : number);
+    return number == 33 ? Colour{uint8_t(c.red / 2), uint8_t(c.green / 2), uint8_t(c.blue / 2)} : c;
+}
+void LoadGill(uint32_t side)
+{
+    const uint32_t file = kFileAt + 0x4000 * side, block = 5 + side;
+    for (int row = 0; row < 2 * kGillTurned; ++row)
+        for (int i = 0; i < kColours; ++i) {
+            const uint16_t value = ToGame(OfGill(row, i));
+            const uint32_t at = file + uint32_t(2 * (row * kColours + i));
+            g_base[at] = uint8_t(value), g_base[at + 1] = uint8_t(value >> 8);
+        }
+    Put(kBlocks + 12 * block, file), Put(kBlocks + 12 * block + 4, uint32_t(kGillFile)), Put(kBlocks + 12 * block + 8, 0);
+    PPCContext ctx{};
+    ctx.r3.u64 = side, ctx.r4.u64 = block, ctx.r5.u64 = 1;
+    sub_8230A300(ctx, g_base);
+}
+void Glow(uint32_t row)
+{
+    PPCContext ctx{};
+    ctx.r5.u64 = kTable + 0x80 * row;
+    sub_8232F0E0(ctx, g_base);
+}
+void GillGlows()
+{
+    Put(0x83358554, 0);  // not online: both are this PC's
+    const Colour fire{1, 20, 2}, fire2{2, 21, 3}, hair{4, 6, 20}, far{9, 9, 9};
+    for (const int outfit : {0, 1}) {
+        g_mine = {{outfit, {{17, fire}, {18, fire2}, {33, hair}, {60, far}}}};
+        for (const uint32_t side : {0u, 1u}) g_base[kFighterOf + side] = kGill, PutOutfit(side, outfit), LoadGill(side);
+        g_mine = {};
+        LoadGill(1);  // the second Gill is as the game has him
+        for (const uint32_t row : {0u, 8u}) {
+            const bool turned = row == 8;
+            const int file_row = outfit + (turned ? kGillTurned : 0), first = turned ? 1 : 17;
+            CHECK(InRow(row, first) == fire && InRow(row, 60) == far);  // as the file gives it, until the glow starts
+            Glow(row), Glow(16 + row);
+            // The light has moved on by one place, in his colours; what he didn't change is as the game painted it
+            CHECK(InRow(row, first) == fire2 && InRow(row, first + 1) == GillsStep(file_row, first + 1) && InRow(row, first + 14) == GillsStep(file_row, first + 14));
+            const Colour flared = InRow(row, 33);
+            CHECK(flared.blue < hair.blue && flared.blue > 2 * flared.green && flared.green >= flared.red && flared != GillsStep(file_row, 33));  // his hair, darker
+            CHECK(InRow(row, 34) == GillsStep(file_row, 34) && InRow(row, 60) == far);  // the glow stops at 47
+            for (int i = 0; i < kGillGlows; ++i) CHECK(InRow(row, i) == GillsStep(file_row, i) || i == first || i == 33);
+            for (int i = 0; i < kGillGlows; ++i) CHECK(InRow(16 + row, i) == GillsStep(file_row, i));
+        }
+    }
+    // Another fighter in that place afterwards: nothing of Gill's is left to paint with
+    g_mine = {{0, {{17, fire}}}};
+    g_base[kFighterOf] = kGill, PutOutfit(0, 0), LoadGill(0);
+    g_base[kFighterOf] = 2, Load(0);
+    Glow(0);
+    for (int i = 0; i < kGillGlows; ++i) CHECK(InRow(0, i) == GillsStep(0, i));
+    g_mine = {};
+}
+
 }  // namespace
 
 rex::system::KernelState* rex::system::kernel_state() { return &g_kernel; }
@@ -223,7 +289,16 @@ REX_HOOK_RAW(__imp__sub_8222D8E8)
     std::copy_n(base + Player(ctx.r5.u32) + 0x2AC, kFullSize, base + ctx.r4.u32);
     ctx.r3.u64 = 1;
 }
-REX_HOOK_RAW(__imp__sub_8230A300)  // the picked outfit twice, and the effects
+REX_HOOK_RAW(__imp__sub_8232F0E0)  // a step of Gill's glow: 48 colours of the row, by where the row is
+{
+    const uint32_t at = ctx.r5.u32, side = (at - kTable) / 0x800;
+    const int row = base[kOutfitOf + side] + ((at - kTable) % 0x800 ? kGillTurned : 0);
+    for (int i = 0; i < kGillGlows; ++i) {
+        const uint16_t value = ToGame(GillsStep(row, i));
+        base[at + 2 * uint32_t(i)] = uint8_t(value >> 8), base[at + 2 * uint32_t(i) + 1] = uint8_t(value);
+    }
+}
+REX_HOOK_RAW(__imp__sub_8230A300)  // the picked outfit twice (Gill: the second time turned around), and the effects
 {
     if (uint8_t(ctx.r5.u32) != 1) return;  // the shared colours: the test puts them there itself
     const uint32_t side = ctx.r3.u32, file = Get(kBlocks + 12 * ctx.r4.u32), to = kTable + 0x800 * side;
@@ -231,7 +306,7 @@ REX_HOOK_RAW(__imp__sub_8230A300)  // the picked outfit twice, and the effects
         for (uint32_t i = 0; i < 0x80; i += 2)
             base[to + 0x80 * into + i] = base[file + 0x80 * from + i + 1], base[to + 0x80 * into + i + 1] = base[file + 0x80 * from + i];
     };
-    row(base[kOutfitOf + side], 0), row(base[kOutfitOf + side], 8);
+    row(base[kOutfitOf + side], 0), row(base[kOutfitOf + side] + (base[kFighterOf + side] == kGill ? uint32_t(kGillTurned) : 0u), 8);
     for (uint32_t i = 0; i < 6; ++i) row(16 + i, 1 + i), row(16 + i, 9 + i);
 }
 
@@ -244,6 +319,7 @@ int main()
                 for (const bool same : {false, true})
                     for (const int picks : {1, 3}) Match(own, shows, fighter, same, picks);
     for (const uint32_t own : {0u, 1u}) Shared(own);
+    GillGlows();
     if (!g_failed) std::puts("first match OK");
     return g_failed != 0;
 }

@@ -588,6 +588,26 @@ void WhoseMove()
         is(number, 0, 1, kDiveFlipLine);
         CHECK(!DonorNow(fighter.data(), 0));
     }
+    // Sean's Shin Dragon Smash is Ryu's until it becomes his own Dragon Smash (move 24), whichever animation he's in. Out of a landing or an
+    // attack of his own he's still in one of his own animations as it starts: it was taken for the end then, and he hung in the air.
+    constexpr uint32_t kSmashLine = 0x82DF3AAE, kShinShoryuken = 20, kOwnDragonSmash = 24, kAnimation = 0x200;
+    for (const uint32_t animation : {0x82D9699Cu, 0x82DC5DE0u, 0x82DE8C90u, 0x82CE7974u}) {  // a landing and an attack of his own, Ryu's, a kick
+        put(kAnimation, animation >> 16), put(kAnimation + 2, animation);
+        is(kSean, 4, kShinShoryuken, kSmashLine);
+        CHECK(DonorNow(fighter.data(), 0) == kRyu);
+        is(kSean, 4, kOwnDragonSmash, kSmashLine);
+        CHECK(!DonorNow(fighter.data(), 0));
+    }
+    // A Super Art cancelled into somebody else's right after its first hit: the move is Ken's, the animation still Ryu's. To go on in it
+    // the game needs Ryu's tables, for Ryu himself his own; with Ken's it read outside of them.
+    constexpr uint32_t kKensSuper = 0x82DF4180, kRyusHits = 0x82DE8F28, kStanding = 0x82CE7974;
+    put(kAnimation, kRyusHits >> 16), put(kAnimation + 2, kRyusHits & 0xFFFF);
+    is(kSean, 4, kShinShoryuken, kKensSuper);
+    CHECK(DonorNow(fighter.data(), 0) == kKen && GoesOnAs(fighter.data(), 0) == kRyu);
+    is(kRyu, 4, kShinShoryuken, kKensSuper);
+    CHECK(DonorNow(fighter.data(), 0) == kKen && GoesOnAs(fighter.data(), 0) == 0);
+    put(kAnimation, kStanding >> 16), put(kAnimation + 2, kStanding & 0xFFFF);  // not one of the four's attacks: the move's owner, as before
+    CHECK(GoesOnAs(fighter.data(), 0) == kKen);
 }
 
 int main()

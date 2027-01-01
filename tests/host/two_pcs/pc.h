@@ -45,8 +45,9 @@ struct Order {
         kHostAs, kJoinAs, kReplyAs, kStateAs,  // the link alone, as version `a`; `b`: with an address server
         kMatch,         // an online match is made: `a` our side, `b` and `c` the packs set in the two profiles
         kMatchOver,
-        kSelect,        // the character select, afresh
-        kPick,          // one frame of it: `a` and `b` the two controllers, `c` the fighters under the cursors
+        kSelect,        // the character select, afresh; `a`: 1 with the game's waits (kSlow)
+        kPick,          // one frame of it: `a` and `b` the two controllers, `c` the fighters under the cursors, and kTimeIsUp, kAgain
+        kKeep, kBack,   // what the game saves for winding back, into and out of place `a`
         kLoad,          // the colour file of player `a` has loaded
         kFight, kSwapSides, kSee,
         kArrived,       // `a`: nothing of the game's messages is on its way; text: what the friend's link sent of how he looks
@@ -54,9 +55,14 @@ struct Order {
     } what;
     int a = 0, b = 0, c = 0;
 };
+// More of a frame, in `c` of kPick: the timer has run out; the frame is one that was wound back and is played again (0x821FBE58)
+inline constexpr int kTimeIsUp = 0x10000, kAgain = 0x20000, kKeptPlaces = 32;
 struct Answer {
     int state = 0, a = 0, b = 0;
     std::array<int, 2> step{}, kept{}, outfit{};
+    // The menu after picking as the screen has it now (PickViews), and what was heard and sent so far
+    std::array<int, 2> menu_on{}, menu_look{}, menu_starts{};
+    int sounds = 0, sets_sent = 0;
     Seen seen;
 };
 

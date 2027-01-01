@@ -13,6 +13,11 @@
 //
 // The red moon (red_moon.h) is the game's stage 14 and needs only its colours changed, as they're copied (colours/colour_hook.cpp). Here is just when.
 //
+// What an old stage has in front of the fighters (a railing, a post, rain) is a third picture, on tiles of its own right after the near one's in the same file.
+// The jungle has two, so the game is told of one more while it makes the tiles, and while it draws: which pictures there are, how deep each is and where
+// each is on the screen are all kept for a match online, so they're the jungle's again as soon as the drawing is done. The third one goes wherever the
+// near one is, and is there whenever that is.
+//
 // And the far picture has a speed of its own. The game's table of speeds is copied into the part of its memory that's kept for a match online, with the
 // place of the far picture that comes of it, so both stay the jungle's. The picture is moved for as long as it's drawn and then put back.
 
@@ -36,8 +41,13 @@
 namespace {
 
 constexpr uint32_t kStage = 0x83388E63;     // a byte
-constexpr uint32_t kFarTiles = 0x8210226C;  // of stage 13, a bit for each of the 32, the first on top
-constexpr uint32_t kOfTheJungle = 0xFFFFFF38, kAll = 0xFFFFFFFF;
+constexpr uint32_t kFarTiles = 0x8210226C;  // of stage 13, a bit for each of the 32, the first on top; then the near picture's, then a third one's
+constexpr uint32_t kOfTheJungle = 0xFFFFFF38, kAll = 0xFFFFFFFF, kNearOfTheJungle = 0x3FFFFFFF, kThirdTiles = kFarTiles + 8;
+constexpr uint32_t kPicturesMade = 0x83388E71;  // a byte: of how many pictures the tiles are made. 2 for the jungle.
+// While it draws: a bit for each picture that's shown (two bytes), and the depth of each (a byte)
+constexpr uint32_t kShown = 0x8338B34A, kDepths = 0x8338B350;
+constexpr uint32_t kNearBit = 2, kThirdBit = 4, kThird = 2;
+constexpr uint8_t kPicturesOfTheJungle = 2;
 
 // Everything that's loaded for a stage is asked for at once, as a group with the stage's number and 20
 constexpr uint32_t kFirstGroup = 20, kGroupOfTheJungle = kFirstGroup + 13, kStages = 22;
@@ -55,6 +65,7 @@ constexpr uint32_t kUp = 0x54, kAcross = 0x58, kOtherAcross = 0x90, kOtherUp = 0
 constexpr uint32_t kGroup = 8, kNumber = 9;
 constexpr uint8_t kScenery = 0, kStandingPicture = 5;
 constexpr uint32_t kStoreInUse = 0x83389F00;  // which of the places for drawn pictures is in use, and within one where that begins
+constexpr uint32_t kPicturesOfStage = 0x83376C00;  // those of the stage's pictures, 8 bytes each
 constexpr uint32_t kStoreStart = 0x48;
 
 // Only the game's own thread uses these.
@@ -62,6 +73,7 @@ std::optional<sf3tsoereborn::menu::OldStageFiles> g_files;  // for the stage tha
 bool g_old = false;  // an old stage is on the screen
 bool g_red = false;  // the stage that's being loaded, or was last, is the red moon
 std::optional<sf3tsoereborn::menu::FarSpeed> g_far;  // and this is how fast its far picture moves, when that isn't the jungle's speed
+uint8_t g_front = 0;  // and this is how deep its picture in front of the fighters is; 0: it has none
 
 uint8_t* At(uint8_t* base, uint32_t address) { return rex::memory::GuestPtr<uint8_t*>(base, address); }
 uint32_t Read(const uint8_t* at) { return uint32_t(at[0]) << 24 | uint32_t(at[1]) << 16 | uint32_t(at[2]) << 8 | at[3]; }
@@ -79,18 +91,23 @@ std::optional<sf3tsoereborn::menu::StagePictures> Loaded(uint8_t* base)
     return file.empty() ? std::nullopt : sf3tsoereborn::menu::LookThrough(file);
 }
 
-void TakeSpeed(const std::optional<sf3tsoereborn::menu::StagePictures>& loaded)
+// The third picture only if the game made its tiles: another place of the same match can't bring one along.
+void TakeSpeed(const std::optional<sf3tsoereborn::menu::StagePictures>& loaded, bool first = false)
 {
     g_far.reset();
     if (loaded && loaded->speed && *loaded->speed != sf3tsoereborn::menu::FarSpeed{}) g_far = loaded->speed;
+    const uint8_t front = loaded && sf3tsoereborn::menu::IsWhole(*loaded) ? loaded->front : 0;
+    g_front = first || g_front ? front : 0;
 }
 
-bool Write(uint8_t* base, uint32_t value)
+bool Write(uint8_t* base, uint32_t far_one, uint32_t third)
 {
+    constexpr uint32_t kSize = kThirdTiles + 4 - kFarTiles;
     auto* heap = REX_KERNEL_MEMORY()->LookupHeap(kFarTiles);
-    if (!heap || !heap->Protect(kFarTiles, 4, rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite)) return false;
-    Put(At(base, kFarTiles), value);
-    heap->Protect(kFarTiles, 4, rex::memory::kMemoryProtectRead);
+    if (!heap || !heap->Protect(kFarTiles, kSize, rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite)) return false;
+    Put(At(base, kFarTiles), far_one);
+    Put(At(base, kThirdTiles), third);
+    heap->Protect(kFarTiles, kSize, rex::memory::kMemoryProtectRead);
     return true;
 }
 
@@ -153,23 +170,31 @@ REX_HOOK_RAW(sub_822CD028)
 {
     g_old = false;
     g_far.reset();
+    g_front = 0;
     sf3tsoereborn::menu::PictureGoes(0);
     sf3tsoereborn::menu::BeforeTiles(base);
-    if (*At(base, kStage) == 13 && Read(At(base, kFarTiles)) == kOfTheJungle) {
-        if (const auto loaded = Loaded(base); loaded && loaded->tiles == sf3tsoereborn::menu::kAllTiles) {
+    if (*At(base, kStage) == 13 && Read(At(base, kFarTiles)) == kOfTheJungle && Read(At(base, kThirdTiles)) == 0) {
+        if (const auto loaded = Loaded(base); loaded && sf3tsoereborn::menu::IsWhole(*loaded)) {
             g_old = true;
-            TakeSpeed(loaded);
+            TakeSpeed(loaded, true);
         }
     }
-    const bool told = g_old && Write(base, kAll);
+    // The third picture has the tiles that the near one has. Without the jungle's two pictures there it's left out.
+    uint8_t* const made = At(base, kPicturesMade);
+    if (g_front && *made != kPicturesOfTheJungle) g_front = 0;
+    const bool told = g_old && Write(base, kAll, g_front ? kNearOfTheJungle : 0);
     if (told) {
         const auto speed = g_far.value_or(sf3tsoereborn::menu::FarSpeed{});
-        REXLOG_INFO("[stages] an old stage, with all its tiles; the far picture moves {} across and {} up", speed.x / 65536.0, speed.y / 65536.0);
+        REXLOG_INFO("[stages] an old stage, with all its tiles; the far picture moves {} across and {} up{}", speed.x / 65536.0, speed.y / 65536.0,
+                    g_front ? "; it has something in front of the fighters" : "");
+        if (g_front) *made = kPicturesOfTheJungle + 1;
     } else if (g_old) {
         REXLOG_ERROR("[stages] couldn't tell the game about the old stage's tiles");
+        g_front = 0;
     }
     __imp__sub_822CD028(ctx, base);
-    if (told) Write(base, kOfTheJungle);
+    if (told && g_front) *made = kPicturesOfTheJungle;
+    if (told) Write(base, kOfTheJungle, 0);
     if (told) sf3tsoereborn::menu::TilesAreMade(base);
 }
 
@@ -193,25 +218,42 @@ REX_HOOK_RAW(sub_8232CFB0)
 }
 
 // (): draws the stage's pictures and works out where all that stands on them goes. Nothing in it keeps where the far picture is, so it's
-// moved by as much as its own speed differs from the jungle's, and put back. The screens after a fight are drawn by it too, while the stage's number is still
+// moved by as much as its own speed differs from the jungle's, and put back. The picture in front of the fighters is there for just as long. The screens after a fight are drawn by it too, while the stage's number is still
 // there: FarShift leaves those alone.
 REX_EXTERN(__imp__sub_822D6090);
 
 REX_HOOK_RAW(sub_822D6090)
 {
     if (sf3tsoereborn::menu::StageIsDrawn(base)) TakeSpeed(Loaded(base));
-    if (!g_far || *At(base, kStage) != 13) return __imp__sub_822D6090(ctx, base);
+    if ((!g_far && !g_front) || *At(base, kStage) != 13) return __imp__sub_822D6090(ctx, base);
     const uint8_t moved = *At(base, kMovedByItself);
     const uint8_t* near_one = At(base, kNear);
     const sf3tsoereborn::menu::FarStep now{Short(near_one + (moved & 0x0F ? kOtherAcross : kAcross)), Short(near_one + (moved & 0xF0 ? kOtherUp : kUp))};
-    const auto shift = sf3tsoereborn::menu::FarShift(*g_far, now, {Short(near_one + kBeganAcross), Short(near_one + kBeganUp)});
-    if (shift == sf3tsoereborn::menu::FarStep{}) return __imp__sub_822D6090(ctx, base);
+    const auto shift = g_far ? sf3tsoereborn::menu::FarShift(*g_far, now, {Short(near_one + kBeganAcross), Short(near_one + kBeganUp)}) : sf3tsoereborn::menu::FarStep{};
     uint8_t* scroll = At(base, kScroll);
-    const uint32_t kept = Read(scroll);
+    uint8_t* shown = At(base, kShown);
+    uint8_t* depth = At(base, kDepths + kThird);
+    // Whatever hides the near picture (a super art's own background) hides what's in front of the fighters with it
+    const bool front = g_front && shown[1] & kNearBit && !(shown[1] & kThirdBit);
+    if (shift == sf3tsoereborn::menu::FarStep{} && !front) return __imp__sub_822D6090(ctx, base);
+    const uint32_t kept = Read(scroll), kept_third = Read(scroll + 4 * kThird);
+    const uint8_t kept_shown = shown[1], kept_depth = *depth;
     PutShort(scroll, Short(scroll) + shift.across);
     PutShort(scroll + 2, Short(scroll + 2) + shift.up);
+    if (front) {
+        Put(scroll + 4 * kThird, Read(scroll + 4));
+        shown[1] |= kThirdBit;
+        *depth = g_front;
+    }
     __imp__sub_822D6090(ctx, base);
     Put(scroll, kept);
+    if (front) {
+        Put(scroll + 4 * kThird, kept_third);
+        shown[1] = kept_shown;
+        *depth = kept_depth;
+        // Which picture was drawn last is kept for a match online too: without the third it's the near one
+        if (uint8_t* const last = At(base, kStoreInUse); Read(last) == kPicturesOfStage + 8 * kThird) Put(last, kPicturesOfStage + 8);
+    }
 }
 
 // (place for drawn pictures, object, 0): draws a piece of scenery. Its one caller, 0x822EF190, doesn't look at what it returns.

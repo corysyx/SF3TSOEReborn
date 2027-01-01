@@ -99,7 +99,8 @@ constexpr uint32_t kSmashLine = 3 * kLineSize;
 
 constexpr uint32_t kAnimation = 0x200, kStep = 0x204, kStepSize = 0x20C, kLeftOfStep = 0x214;  // of a fighter: where its steps are; the step, in halves
 constexpr uint32_t kSeansAttacks = 0x82DC37D0, kSeansAttacksEnd = 0x82DC6260, kSeansLandings = 0x82D95980, kSeansLandingsEnd = 0x82D973A0;
-bool InSeansOwn(uint32_t animation) { return (animation >= kSeansAttacks && animation < kSeansAttacksEnd) || (animation >= kSeansLandings && animation < kSeansLandingsEnd); }
+// The Shin Dragon Smash becomes this move of his own at its last hit (StepSmash): from there on nothing is borrowed.
+constexpr uint32_t kSmashMove = 24;
 
 // The one that a fighter is in the middle of, up to its landing: its line stays the same through all that can follow, also the throw that the
 // Dive Flip can become. A throw of his own has a line of its own.
@@ -444,23 +445,43 @@ void Settle(uint8_t* base, uint32_t fighter, const Plan& plan)
 
 int DonorNow(const uint8_t* base, uint32_t fighter)
 {
-    if (const Taken* const taken = TakenNow(base, fighter)) return taken->choice == kShinSmash && InSeansOwn(Word(base, fighter + kAnimation)) ? 0 : taken->donor;
+    // It goes by the move and not by whose animation he's in: right out of a landing or a special move of his own he's still in one of his own
+    // animations as the Super Art starts, and his own code then started it with his own animation of that number, in which he hung in the air.
+    if (const Taken* const taken = TakenNow(base, fighter)) return taken->choice == kShinSmash && Half(base, fighter + kMove) == kSmashMove ? 0 : taken->donor;
     const Doing now = DoingNow(base, fighter);
     return now.donor && uint32_t(now.donor->fighter) != Half(base, fighter + kNumber) ? now.donor->fighter : 0;
 }
 
-int AnimationOwner(const uint8_t* base, uint32_t fighter)
+namespace {
+
+// Whose list of attacks or landings an animation is in: the four who can have each other's moves
+int ListOwner(uint32_t animation)
 {
     struct Range { int fighter; uint32_t from, to; };
     static constexpr Range kRanges[] = {  // attacks, landings; of Ryu's scripts, some have poses for the Denjin Hadoken
         {kRyu, 0x82D83880, 0x82D84380},
         {kRyu, 0x82DE69E0, 0x82DE9130}, {kRyu, 0x82D84670, 0x82D865A0}, {kKen, 0x82DD14D0, 0x82DD3B80}, {kKen, 0x82DE9130, 0x82DEA8E0},
         {kAkuma, 0x82D79070, 0x82D7C5D0}, {kAkuma, 0x82CC1580, 0x82CC3AD0}, {kAkuma, 0x82CE685C, 0x82CE6A8C}, {kSean, kSeansAttacks, kSeansAttacksEnd}, {kSean, kSeansLandings, kSeansLandingsEnd}};
-    const uint32_t at = Word(base, fighter + kAnimation), number = Half(base, fighter + kNumber);
+    const auto found = std::ranges::find_if(kRanges, [&](const Range& each) { return animation >= each.from && animation < each.to; });
+    return found == std::end(kRanges) ? 0 : found->fighter;
+}
+
+}  // namespace
+
+int AnimationOwner(const uint8_t* base, uint32_t fighter)
+{
+    const uint32_t number = Half(base, fighter + kNumber);
     if (!PicturesOf(int(number))) return 0;
-    for (const Range& range : kRanges)
-        if (at >= range.from && at < range.to) return uint32_t(range.fighter) == number ? 0 : range.fighter;
-    return 0;
+    const int owner = ListOwner(Word(base, fighter + kAnimation));
+    return uint32_t(owner) == number ? 0 : owner;
+}
+
+int GoesOnAs(const uint8_t* base, uint32_t fighter)
+{
+    const uint32_t number = Half(base, fighter + kNumber);
+    if (PicturesOf(int(number)))
+        if (const int owner = ListOwner(Word(base, fighter + kAnimation))) return uint32_t(owner) == number ? 0 : owner;
+    return DonorNow(base, fighter);
 }
 
 int AttackOwner(const uint8_t* base, uint32_t attacker)
@@ -598,7 +619,7 @@ void StepSmash(uint8_t* base, uint32_t fighter, const std::function<void(int ani
     constexpr uint32_t kAnimationNumber = 0x208;
     constexpr int kPoses = 66, kStrikes = 67;                                            // Sean's Dragon Smash, heavy and EX
     constexpr uint32_t kGettingReady = 0x82DE8C90, kHits = 0x82DE8F28;                    // two of Ryu's animations
-    constexpr uint32_t kHurt = 1, kInTheAir = 2, kDragonSmash = 24;                       // a state, a phase, a move
+    constexpr uint32_t kHurt = 1, kInTheAir = 2, kDragonSmash = kSmashMove;               // a state, a phase, a move
     constexpr int kFrames = 38, kSlower = 10432, kFastFall = -44564, kThrownDown = -14 * 65536, kStopFrames = 6;  // 115 dots up
     const uint32_t other = Word(base, fighter + kOther), animation = Word(base, fighter + kAnimation), step = StepNow(base, fighter);
     const auto draw = [&](uint32_t picture) { PutHalf(base, fighter + kPicture, kSeansPictures + picture); };

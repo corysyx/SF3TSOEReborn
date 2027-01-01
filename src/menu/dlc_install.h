@@ -28,6 +28,9 @@ void InstallDlcFromPickedFolder();  // asks which one, in Windows' own window
 // old_stages.h and old_music.h; the same, for the folder of the player's Double Impact disc: all the stages, and then the songs that the music packs
 // don't have. A problem with the songs leaves the stages as they are, and the other way round.
 void MakeStagesFromPickedFolder();
+// As the game starts: stages that were made by an older version and lack something now are made again by themselves, if the disc is still where
+// it was the last time, or in the player's Downloads. Otherwise they stay as they are, and the Extras page says what to do.
+void MakeOlderStagesAgain();
 void MakeSongsFromPickedFolder();  // only the songs, for who has the stages
 void StopMakingSongs();            // nothing is changed then
 void RemoveOldSongs();

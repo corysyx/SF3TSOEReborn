@@ -32,7 +32,7 @@ std::optional<std::vector<uint8_t>> Read(const std::filesystem::path& path, size
 
 }  // namespace
 
-std::array<uint8_t, kFarMark> FarMark(FarSpeed speed)
+std::array<uint8_t, kFarMark> FarMark(FarSpeed speed, uint8_t front)
 {
     std::array<uint8_t, kFarMark> mark{};
     std::ranges::copy(kMark, mark.begin());
@@ -40,6 +40,7 @@ std::array<uint8_t, kFarMark> FarMark(FarSpeed speed)
         mark[4 + i] = uint8_t(uint32_t(speed.x) >> (24 - 8 * i));
         mark[8 + i] = uint8_t(uint32_t(speed.y) >> (24 - 8 * i));
     }
+    mark[12] = front;
     return mark;
 }
 
@@ -64,8 +65,18 @@ std::optional<StagePictures> LookThrough(std::span<const uint8_t> file)
     }
     if (!Is(file, at, kEnd)) return {};
     at += kEnd.size();
-    if (Is(file, at, kMark) && file.size() - at >= kFarMark) found.speed = FarSpeed{int32_t(Big(file, at + 4)), int32_t(Big(file, at + 8))};
+    if (Is(file, at, kMark) && file.size() - at >= kFarMark) {
+        found.speed = FarSpeed{int32_t(Big(file, at + 4)), int32_t(Big(file, at + 8))};
+        found.front = file[at + 12];
+    }
     return found;
+}
+
+bool IsWhole(const StagePictures& pictures)
+{
+    // A depth that the game has no place for, or one behind the fighters, isn't one of ours
+    if (pictures.front >= kFightersDepth) return false;
+    return pictures.tiles == (pictures.front ? kAllTiles + kFrontTiles : kAllTiles);
 }
 
 std::optional<OldStageFiles> ReadOldStage(const std::filesystem::path& folder, std::string& wrong)
@@ -77,7 +88,7 @@ std::optional<OldStageFiles> ReadOldStage(const std::filesystem::path& folder, s
         return {};
     }
     const auto found = LookThrough(*pictures);
-    if (!found || (found->tiles != kAllTiles && found->tiles != kOwnTiles) || colours->size() != kColoursRoom) {
+    if (!found || (!IsWhole(*found) && found->tiles != kOwnTiles) || colours->size() != kColoursRoom) {
         wrong = !found ? "the pictures have no end" : colours->size() != kColoursRoom ? "colours are missing" : "not the tiles that the game asks for";
         return {};
     }

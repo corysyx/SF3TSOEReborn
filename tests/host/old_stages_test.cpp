@@ -123,6 +123,10 @@ int main(int count, char** words)
         CHECK(text.find("\nmade ") != std::string::npos);
     }
     CHECK(ids.contains("san-francisco"));
+    // In front of the fighters, by the lists: the village's railing, and the hot spring because a match goes from one to the other
+    CHECK(HasFrontPicture("ng-ryu-village") && HasFrontPicture("ng-hot-spring") && HasFrontPicture("ng-london-dusk") && HasFrontPicture(NightWaterfall().id));
+    CHECK(!HasFrontPicture("san-francisco") && !HasFrontPicture("2i-snowy-hot-spring") && !HasFrontPicture("no such stage"));
+    CHECK(std::ranges::count_if(OldStages(), [](const OldStage& stage) { return HasFrontPicture(stage.id); }) == 21);
     {
         // The same made-up disc by another list: one thing turned round, and one that isn't there
         OldStage stage = *std::ranges::find(OldStages(), "san-francisco", &OldStage::id);
@@ -211,6 +215,44 @@ int main(int count, char** words)
             const MovingStage wrong_count{stage.id, instead, {}, not_there};
             CHECK(!MakeStage(stage, &wrong_count, disc, game));
         }
+        {
+            // In front of the fighters: what's less deep than they are, whether it stands still (20) or moves (22). The file gets a third picture right after
+            // the near one's tiles, with just those dots, and all else is what it would be with the same things behind the fighters.
+            OldStage other = stage;
+            const Thing standing[]{{kNear, 80, 0, 1, 300, 300, 0, false, false, false}, {kNear, 20, 0, 2, 600, 400, 0, false, false, false}};
+            const Thing behind[]{{kNear, 80, 0, 1, 300, 300, 0, false, false, false}, {kNear, 50, 0, 2, 600, 400, 0, false, false, false}};
+            const MovingStep falls[]{{5, 3, 200, 350}, {5, 3, 200, 366}};
+            const MovingThing petals[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 0, second}, {kNear, 22, 0, 0, false, false, false, 7, {}, 0, falls}};
+            const MovingThing leaves[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 0, second}, {kNear, 50, 0, 0, false, false, false, 7, {}, 0, falls}};
+            const MovingStage in_front{other.id, {}, {}, petals}, not_in_front{other.id, {}, {}, leaves};
+            other.recipe.things = standing;
+            const auto made = MakeStage(other, &in_front, disc, game), alone = MakeStage(other, nullptr, disc, game);
+            other.recipe.things = behind;
+            const auto usual = MakeStage(other, &not_in_front, disc, game);
+            const auto look = made ? LookThrough(made->pictures) : std::nullopt, look_alone = alone ? LookThrough(alone->pictures) : std::nullopt;
+            const auto look_usual = usual ? LookThrough(usual->pictures) : std::nullopt;
+            CHECK(look && look->tiles == kAllTiles + kFrontTiles && look->front == 22 && IsWhole(*look) && made->moving.size() > 16 && made->moving[4] == 3);
+            CHECK(look_alone && look_alone->tiles == kAllTiles + kFrontTiles && look_alone->front == 20 && alone->moving.empty());
+            CHECK(look_usual && look_usual->tiles == kAllTiles && !look_usual->front && usual->moving.size() > 16 && usual->moving[4] == 1);
+            if (look && look_usual && look->tiles == kAllTiles + kFrontTiles && look_usual->tiles == kAllTiles) {
+                CHECK(made->colours == usual->colours && std::ranges::equal(std::span(made->pictures).first(look->starts[kAllTiles]), std::span(usual->pictures).first(look->starts[kAllTiles])));
+                // The third picture: the two things' 16 by 16 dots and nothing else, the same numbers as on the near one; boxes only where they are
+                size_t dots = 0, boxes = 0, off = 0;
+                const auto& b = made->pictures;
+                const auto big = [&](size_t i) { return size_t(b[i]) << 24 | size_t(b[i + 1]) << 16 | size_t(b[i + 2]) << 8 | b[i + 3]; };
+                const auto tile = [&](int which) {
+                    const size_t at = look->starts[size_t(which)], from = at + 16 + 3 * big(at + 12);
+                    return sf3tsoereborn::lobby::Inflate(std::span(b).subspan(from + 2, at + big(at + 4) - from - 6), 16384);
+                };
+                for (int i = 0; i < kFrontTiles; ++i) {
+                    const auto front = tile(kAllTiles + i), near = tile(kAllTiles - kFrontTiles + i);
+                    CHECK(front && near);
+                    boxes += big(look->starts[size_t(kAllTiles + i)] + 12);
+                    for (size_t k = 0; front && near && k < 16384; ++k) dots += (*front)[k] != 0, off += (*front)[k] && (*front)[k] != (*near)[k];
+                }
+                CHECK(dots == 2 * 256 && !off && boxes >= 2 && boxes <= 12);
+            }
+        }
         // Two that come when the round is decided: one that counts from the loser, and in half its size from its second step on. The still thing goes then.
         const MovingStep comes[]{{4, 1, -20, 300}, {6, 1, -10, 300, 32}};
         const MovingThing later[]{{kNear, 80, 0, 0, false, false, false, 7, {}, 0, std::span(steps).first(1), 64, kUntilDecided},
@@ -262,17 +304,39 @@ int main(int count, char** words)
             std::error_code none;
             const auto size = std::filesystem::file_size(StageFolder(words[2], stage.id) / "moving.bin", none);
             CHECK(ids.contains(stage.id) ? !none && size < (3u << 20) : bool(none));
-            CHECK(look && look->tiles == kAllTiles && look->speed == (FarSpeed{int32_t(stage.far_x), int32_t(stage.far_y)}));
+            CHECK(look && IsWhole(*look) && (look->front != 0) == HasFrontPicture(stage.id) && look->speed == (FarSpeed{int32_t(stage.far_x), int32_t(stage.far_y)}));
         }
         {
             // Elena's second place in 2nd Impact, which isn't in the list
             std::string wrong;
             const auto real = ReadOldStage(StageFolder(words[2], NightWaterfall().id), wrong);
             const auto look = real ? LookThrough(real->pictures) : std::nullopt;
-            CHECK(look && look->tiles == kAllTiles && look->speed == (FarSpeed{0x8000, 0x8000}) && std::filesystem::exists(StageFolder(words[2], NightWaterfall().id) / "moving.bin"));
+            CHECK(look && IsWhole(*look) && look->front && look->speed == (FarSpeed{0x8000, 0x8000}) && std::filesystem::exists(StageFolder(words[2], NightWaterfall().id) / "moving.bin"));
+            // Where the disc was, for the next time
+            const auto again = DiscOfLastTime(words[2]);
+            CHECK(again && FromDisc(*again, "SFNG2/B0C.PK"));
         }
         CHECK(!AddStages(words[2], words[2]).empty());
         for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(words[2]) / "stages")) CHECK(!entry.path().has_extension());
+    }
+    {
+        // Made again by itself once for each disc; and a stage whose saving was cut off between its two steps comes back
+        namespace fs = std::filesystem;
+        const fs::path data = fs::temp_directory_path() / ("old-stages-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto id = OldStages().front().id, next = OldStages()[1].id;
+        fs::create_directories(data / "stages" / (std::string(id) + ".old"));
+        fs::create_directories(data / "stages" / (std::string(next) + ".old"));
+        fs::create_directories(StageFolder(data, next));
+        std::ofstream(data / "stages" / (std::string(id) + ".old") / "stage.txt") << "mine";
+        PutBackCutOffStages(data);
+        CHECK(fs::exists(StageFolder(data, id) / "stage.txt") && !fs::exists(data / "stages" / (std::string(id) + ".old")));
+        CHECK(fs::is_empty(StageFolder(data, next)) && fs::exists(data / "stages" / (std::string(next) + ".old")));
+        std::ofstream(data / "disc") << "one";
+        CHECK(FirstTry(data, data / "disc") && !FirstTry(data, data / "disc"));
+        std::ofstream(data / "disc") << "another";
+        CHECK(FirstTry(data, data / "disc") && !FirstTry(data, data / "disc"));
+        CHECK(!FirstTry(data / "not there", data / "disc"));
+        fs::remove_all(data);
     }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;

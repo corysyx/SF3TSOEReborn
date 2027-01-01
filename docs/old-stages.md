@@ -21,7 +21,7 @@ and the file has only those that are set. **The file has to end with `pEND`**: t
 to tile until it finds that, and never looks at the file's size. Stage 13 has `FFFFFF38` and `3FFFFFFF`, 64 rows, and little else, so it's the one that the pier stands in for.
 
 **How fast the far picture moves** goes right behind the `pEND` of an old stage's `stage13.ppg`, 16 bytes: `oSTG`, the speed across and the speed up (65536 for as fast
-as the near one, big end first), four zeros. `FarMark` in `src/menu/old_stage_file.h` makes them. The game never sees them; `src/menu/old_stages_hook.cpp` takes them out of the
+as the near one, big end first), how deep the picture in front of the fighters is (a byte; 0: the stage has none, see "In front of the fighters"), three zeros. `FarMark` in `src/menu/old_stage_file.h` makes them. The game never sees them; `src/menu/old_stages_hook.cpp` takes them out of the
 loaded file and moves the far picture only while it's drawn (`sub_822D6090`), to 512 + (near - 512) * speed, and up * speed. The game's own table of speeds (`0x82100A18`) is
 copied into the state that's kept for a match online, so it isn't touched. The same function
 draws the screens after a fight, with the stage's number still there and things of theirs on the far picture's layer; there the near one's beginning (`0x83388F70`) is 0 and in a fight 512, so with 0
@@ -31,6 +31,9 @@ nothing is moved. (Before that, the winner and what he says stood 512 * (0.75 - 
 files, for every match; both of ours are read there. `sub_82383420` would start to read one in the background and gets the bytes instead. The place for the pictures is
 300,116 bytes (a list of sizes in the game, `0x82E35F70`, not the file's), so a stage can't be bigger, with the 16 bytes. The colours are 8192. No folder is put on top of
 the game's files: the list of those, with their sizes, is made once as the program starts.
+
+**In front of the fighters** (a railing, a post, rain): a third picture, on 30 tiles more right behind the near one's in `stage13.ppg`. Below, under
+"In front of the fighters".
 
 **What moves** is in `moving.bin` beside the two files (format in `src/menu/old_stage_moving_file.h`). Without it, or when it's broken or from another making than
 `stage13.ppg`, the stage stands still and the log says why. The game's own stages are never touched.
@@ -89,8 +92,81 @@ stage 15 is Shin Akuma's: Akuma's pictures, things and song with red colours. Th
 teal there. Rows 300 to 316 of the game's list are written nowhere else, and the list isn't kept for a match online. Every match copies them anew, so Akuma's own stage is green again. In Music it has Akuma's song until
 it gets one of its own.
 
-**Music**: each has its fighter's song from Music Pack 1 (New Generation) or 2 (2nd Impact), or Urien's without the pack (`SongOfStage`). Which song is whose was found by comparing all 25
-songs of the packs with those on the disc, whose program lists them by fighter: every one had one clear match. The packs play them at 0.84 of the speed that we took for the disc's files.
+**Music**: each has its fighter's song from Music Pack 1 (New Generation) or 2 (2nd Impact), or Urien's without the pack (`SongOfStage`, in `old_stages_list.cpp`). Which song is
+whose comes from the disc three times over, and all three agree (checked again on 2027-01-01): each program's list of the stages' songs by the fighter's number (`0x8C1566CC`,
+`0x8C1C6F58`), its sound test (a list of numbers, `0x8C4D3924` and `0x8C60F1C8`, with a list of names in the same order: "NEW YORK (SEAN)", "EGYPT (URIEN)"), and the sound: all 16 of
+pack 2's files and pack 1's Alex were compared with the disc's songs by the notes that sound, and each had one clear match (0.91 to 0.99 against 0.59 at most for the next).
+Pack 1's other nine weren't at hand to compare. The packs play them at 0.84 of the speed that we took for the disc's files. New Generation's fair (slot 6, nobody's) has Gill's song,
+because the program's list has number 0x13 there. Ours is one song for the whole match, also where the place changes with the round.
+
+**Names**: the disc's own STAGE SELECT names only the town ("NEW YORK(ALEX)", "TOKYO(KEN)", "MEDITERRANEAN SEA", "HIDDEN SHRINE", "MT.FUJI"). The second line of each plate ("GRAFFITI
+ALLEY") is ours, from what the picture shows. The first is the country of the disc's town, or the disc's word where it has no town (AMAZON, MEDITERRANEAN SEA); that Gill's hidden
+shrine is in Egypt is ours too. The same place in both games has the same name (TRAMWAY STOP, ANTIQUE SHOP, OKTOBERFEST) and the third line says which game. In the Music menu a pack's
+song has the disc's name for its place ("Egypt (Urien), 2nd Impact"), not that of the place in 3rd Strike that its file is named after ("Mexico"): `kHomes` in `music_choice.cpp`.
+`tests/host/stage_choice_test.cpp` (`NamesAndSongs`) holds all of this against the disc's tables.
+
+## In front of the fighters
+
+A railing, a post or rain that the old games draw over whoever fights. Until 1 Jan 2027 ours were all on the near picture, so the fighters stood on top
+of Ryu's railing.
+
+- **How deep something is** is one number in both old games and in this one: a bigger one is further back. The disc's tables have it for every picture
+  and thing (`z` in the two `.json` files): far picture 94 (some 104, 114), near one 84 (94, 104), third one 104, things on them 67 to 104, and
+  **2 to 23 for what's in front of the fighters**. Nothing of theirs is between 24 and 66.
+- **This game**: `0x833889C0` has a number for each depth, 128 of them (`0x823012E8`: (1 + 512 * depth) times a constant; a smaller one is nearer), and
+  every picture and object is drawn at its depth's number. A picture's depth is a byte at `0x8338B350` + picture, copied from `0x821022D8` + 4 * stage
+  as the stage loads (94, 84 for nearly all; the fourth, the K.O. burst, is 70). An object's is at `+0x58`; both fighters have 48.
+  Which pictures are drawn: a bit each in `0x8338B34A` (two bytes). Where each is: `0x834402A0` + 4 * picture. All three are kept for a match online.
+- **The game's own stages** (read from its tables, and each run for 12 frames in the emulator without fighters): stage 10 has its second picture at
+  depth 20, in front of whoever fights. The others have pictures only behind (84 to 116) and objects in front at depth 10 to 14: stage 1 one, 4 two,
+  6 one, 7 one, 8 three, 9 one, 12 one, 14 one, 15 five, 16 two, 17 two, 18 twelve; 0, 2, 3, 5, 11, 13 and 19 none. They're the game's own and nothing
+  of ours touches them.
+- **Ours**: what's less deep than the fighters (`kFightersDepth`, 48) and on the near picture is drawn twice: on the near picture as always, and once
+  more on a third picture that the game draws in front. That one has the near picture's 30 tiles again, right behind them in `stage13.ppg` (92 tiles),
+  with the near one's rows of colours and only the dots that are in front; a square where nothing ever is has no box, so the game draws nothing for it.
+  Its depth is the deepest of what's on it (2 to 23), in the 13th byte of the 16 behind `pEND`, so that what the game draws between the two isn't hidden
+  by more than in the old game.
+- **In the game** (`src/menu/old_stages_hook.cpp`). Stage 13 has two pictures. While the game makes the tiles (`sub_822CD028`) it's told of a third
+  mask of tiles (`0x82102274`, the near one's `0x3FFFFFFF`) and of three pictures to make (`0x83388E71`), and both are put back right after. While it draws
+  (`sub_822D6090`) the third picture's bit is set if the near one's is, its depth is the file's, and its place is the near one's; after the drawing all
+  three are as they were, and so is `0x83389F00` (which picture was drawn last). So all that's kept for a match online is the jungle's. A super art's
+  background and the K.O. burst hide the near picture by its bit (`0x821028F8` + stage says which pictures), and ours goes with it. The game lets go of
+  all three pictures' tiles by itself (`0x822CCF50`).
+- **What moves** (`moving.bin`, version 3): a bit for each dot of the near `still` that's in front, and each thing says whether it is. While playing,
+  the dot on top of the near picture goes onto the third one too if what it belongs to is in front. So rain falls in front of the fighters, and
+  Elena's vulture flies past in front of them after a K.O. as on the disc.
+- **A match with two places** has both with the third picture if one needs it (`HasFrontPicture`), since the game makes the tiles once: the hot
+  spring has an empty one for the village's railing.
+- **Stages made before** have no third picture and look as they did. The Extras page says that there's more now; as the game starts they're made again by
+  themselves when the disc is still where it was (`old-stages-disc.txt` in the data folder, written from this version on) or in the Downloads folder.
+  Once for each version and disc (`old-stages-tried.txt`): a stage that can't be made from it would else have all of them made at every start.
+  The two pictures, the colours and what moves on them come out the same, byte for byte; a stage with nothing in front has the very same files.
+
+What's in front, by the disc's own numbers (depth in brackets). All of it was on the near picture, behind the fighters.
+
+| Stage (folder) | In front of the fighters |
+| --- | --- |
+| `ng-ryu-village` | the bridge's railing (20); falling petals (22) |
+| `ng-hot-spring` | nothing; a third picture only for the village's |
+| `ng-new-york-alley` | four heaps of rubbish along the front (22); the cat at the right (20) |
+| `ng-new-york-christmas` | the fire hydrant (20) |
+| `ng-hong-kong-street`, `2i-hong-kong-street` | the shop's sign at the right (23) |
+| `ng-antique-shop`, `2i-antique-shop` | the incense burner (20); the bamboo in its pot (23) |
+| `ng-london-night` | the rain (20) |
+| `ng-london-dusk` | nothing; only for the night's |
+| `ng-laboratory`, `2i-laboratory-train` | the chain at the left and the pipe at the right (2) |
+| `ng-beer-fair`, `2i-beer-fair` | the crate (20, round 1 only); the posts with the rope (19) |
+| `ng-beer-fair-closed` | the posts with the rope (19) |
+| `ng-ninja-village-day`, `-dusk`, `-night` | the grass with its flowers (18); by night also leaves that fall (22) |
+| `ng-hanging-bridge`, `2i-bridge-at-night` | the two leaning trunks with their ropes, and the ropes below (20); the vulture once it has flown off (10; on the post it's 67, behind) |
+| `ng-waterfall`, `2i-waterfall-at-night` | nothing; only for the bridge's |
+| the other twelve | nothing, and no third picture |
+
+Proven with the game's own code in an emulator, run with the real hooks: the game makes 92 tiles; it draws
+the third picture at the depth's number (0.17 for 22, the fighters' 0.375, the near picture's 0.66) with the near one's tiles at the near one's
+place; it's gone while the near one is hidden; all 420 places kept for a match online are the same as with the files of before, over 130 frames; a
+match that begins at the hot spring has the village's railing in round 2. Not seen on a real graphics card.
+
 
 ## What moves while playing
 
@@ -230,7 +306,7 @@ So what's left needs something that the stage's files and the game's reader don'
   to 35 s. It can't be seen.
 - **15 pictures of the man at the table in São Paulo** (2nd Impact's `B0D`, 26 to 40) that no run showed, neither with a round decided nor with a hit
   beside him. Not known when the disc shows them, so nothing is done with them. The same file has no second picture of the flag.
-- The rest is under "Not done" below: the vulture in front of the fighters, the bridge that gives way, the boards at the waterfall, the child's curve,
+- The rest is under "Not done" below: the bridge that gives way, the boards at the waterfall, the child's curve,
   the petals.
 
 ### Rounds and K.O. in the disc's programs
@@ -245,6 +321,6 @@ Read from both programs and from runs with their switches set by hand. Addresses
 - **Is the round decided?** One question (`0x8C085B08`, `0x8C0D7E70`) that only four kinds of things ask: the bear in the hot spring (18), who bows and roars from then on; Elena's vulture (53), the
   same in both games; a man in New Generation's Winter Street (61) who is only there in a look that isn't ours; and Ibuki's companions (82), who also ask whether the loser is fighter 7.
   The winner's side is `0x8C54528B`, the loser's `0x8C54528C`. Setting all of it by hand on every stage changed only one thing more: in Ryu's village up to 30 petals fall at once from then on, and not 16.
-- **Not done**: the last part of the vulture's flight is in front of the fighters on the disc, ours is always behind them. Then the bridge gives way and everybody falls, and at the start of round 2 the boards at the
+- **Not done**: the bridge gives way and everybody falls, and at the start of round 2 the boards at the
   waterfall fall into place: that can't be shown with fighters who stand there. The child of Ibuki's companions falls in a slightly different curve for each place on the disc; ours is the one for
   the middle. The man in white isn't mirrored when she looks the other way. The petals stay as many as they are. People who are startled by a hit close by (`0x8C085A1E`, `0x8C085BA0`) go on as if nothing were.

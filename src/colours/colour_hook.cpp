@@ -268,6 +268,24 @@ std::string PaintedFrom(const uint8_t* base, uint32_t player)
     return from;
 }
 
+// Gill's two rows as his file has them, and with what this player changed: his glow is painted from the game's own steps (GlowInHisColours).
+struct GillsRows {
+    bool changed = false;
+    std::array<GlowRow, 2> normal{}, his{};  // as he stands, and turned around
+};
+std::array<GillsRows, 2> g_gills;  // only the game's own thread uses it
+
+std::array<GlowRow, 2> GlowRowsOf(std::span<const uint8_t> file, int outfit)
+{
+    std::array<GlowRow, 2> rows{};
+    for (size_t turned = 0; turned < 2; ++turned)
+        for (size_t i = 0; i < size_t(kGillGlows); ++i) {
+            const size_t at = ((size_t(outfit) + turned * size_t(kGillTurned)) * kColours + i) * 2;
+            rows[turned][i] = FromGame(uint16_t(file[at] | file[at + 1] << 8));
+        }
+    return rows;
+}
+
 REX_EXTERN(__imp__sub_8230A300);
 // (player 0 or 1, memory block, what kind of colours, a place)
 REX_HOOK_RAW(sub_8230A300)
@@ -313,13 +331,17 @@ REX_HOOK_RAW(sub_8230A300)
         }
         Worn worn{fighter, outfit, {}, own && *own != uint32_t(player)};
         g_shared.players[size_t(player)].clear();
+        g_gills[size_t(player)] = {};
         look.emplace();
         const int wears = worn.other ? -1 : LookWorn(base, uint32_t(player), fighter, outfit);
         const bool freed = file && base[kBlocks + 12 * uint32_t(block) + kFreedAfter];
         if (fighter == kGill && file && size >= kGillFile && outfit < kGillLooks) {
-            // He's painted from the file, which has him twice. The full set is only how the other player's colours get here.
+            // He's painted from the file, which has him twice, and as soon as he stands from the steps of his glow (sub_8232F0E0 below), which
+            // need both rows with and without the changes. The full set is only how the other player's colours get here.
             const std::span<uint8_t> colours{rex::memory::GuestPtr<uint8_t*>(base, file), kGillFile};
             if (!freed) gill_as_he_was.assign(colours.begin(), colours.end()), gill_back = colours.data();
+            GillsRows& rows = g_gills[size_t(player)];
+            rows.normal = GlowRowsOf(colours, outfit);
             if (!worn.other) {
                 const Changes changes = LoadChanges(fighter);
                 if (const auto found = wears < 0 ? changes.end() : changes.find(RowOfLook(wears)); found != changes.end()) worn.colours = found->second;
@@ -331,6 +353,8 @@ REX_HOOK_RAW(sub_8230A300)
                     if (const Colour theirs = FromFull(&full[4 * size_t(i)]); !Close(theirs, normal[size_t(i)])) worn.colours[i] = theirs;
                 Apply(WithTurnedGill({{outfit, worn.colours}}), colours);
             }
+            rows.his = GlowRowsOf(colours, outfit);
+            rows.changed = rows.his != rows.normal;
             REXLOG_INFO("[colours] player {}: Gill, outfit {}, {} colours changed{}", player + 1, outfit, worn.colours.size(), worn.other ? " by the other player" : "");
         }
         if (fighter != kGill && fighter < kFighters && file && size >= kFighterFileSize) {
@@ -406,6 +430,32 @@ REX_HOOK_RAW(sub_8230A300)
     PrepareBelt(base, player, own_belt);
     PrepareNewThrown(ctx, base, player, fighter);
     PrepareProjectiles(ctx, base, player, fighter, look->swaps);
+}
+
+// (Gill's glow, its steps, a row of the table): paints colours 0 to 47 of the row with the step that the glow is at. Every four frames for both
+// of his rows, and once when he's knocked out; nothing else paints them in a fight. The step itself is in the glow's own memory and isn't touched,
+// so the fight and winding back are as before: this only puts the player's colours into what was just painted.
+REX_EXTERN(__imp__sub_8232F0E0);
+
+REX_HOOK_RAW(sub_8232F0E0)
+{
+    constexpr uint32_t kEach = 0x800, kTurnedRow = 0x400;  // a player's rows, and how far on his turned one is
+    const uint32_t at = ctx.r5.u32;
+    __imp__sub_8232F0E0(ctx, base);
+    if (at < kTable || at >= kTable + 2 * kEach || (at - kTable) % kTurnedRow) return;
+    const uint32_t player = (at - kTable) / kEach;
+    const size_t turned = (at - kTable) % kEach ? 1 : 0;
+    const GillsRows& rows = g_gills[player];
+    if (!rows.changed || base[kFighterOf + player] != kGill) return;
+    GlowRow step;
+    for (size_t i = 0; i < step.size(); ++i) step[i] = FromGame(uint16_t(base[at + 2 * i] << 8 | base[at + 2 * i + 1]));
+    const GlowRow painted = step;
+    GlowInHisColours(rows.normal[turned], rows.his[turned], step);
+    for (size_t i = 1; i < step.size(); ++i) {
+        if (step[i] == painted[i]) continue;
+        const uint16_t value = ToGame(step[i]);
+        base[at + 2 * i] = uint8_t(value >> 8), base[at + 2 * i + 1] = uint8_t(value);
+    }
 }
 
 // (the list of players, 64 colours out, player 0 or 1): 1 when it gave a set. Each colour is four bytes: opaque, red, green, blue.

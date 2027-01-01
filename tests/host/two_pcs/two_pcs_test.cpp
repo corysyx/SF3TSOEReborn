@@ -6,6 +6,7 @@
 //   two_pcs_test [words]              only the scenes whose name has one of the words in it
 //   SF3_PLAYER_COLOURS=<folder>       with the files of a real player as well (a copy of data/colours); they're only read
 //   SF3_SEED=<number>                 another line; the number is printed
+//   SF3_SELECTS=<number>              how many character selects the scene "wound back" plays with random buttons (24)
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -26,6 +27,7 @@
 #include <random>
 #include <set>
 #include <thread>
+#include <tuple>
 
 #include "colours/effects.h"
 #include "colours/fighter_picture.h"
@@ -349,7 +351,9 @@ void Judge(const Seen& seen, const Pc& viewer, const std::array<Wearing, 2>& wor
         const int belts = fighter == 2 ? kBelt : -1;
         if (fighter == 2) Check(Alike(seen.body[size_t(side)][kBelt], body[kBelt]), who + "Ryu's belt has the wrong colour", about + (belt ? "a colour of its own" : "black"));
         Check(Unlike(seen.body[size_t(side)], body, belts) == 0, who + "the fighter has the wrong colours" + outfit, about + Which(seen.body[size_t(side)], body));
-        Check(Unlike(seen.rows[first], body, belts) == 0 && Unlike(seen.rows[first + 8], body, belts) == 0, who + "his shadows and what else has the outfit's 15-bit colours are wrong" + outfit, about + Which(seen.rows[first], body));
+        Palette second = body;  // Gill's is him turned around, with the fire and the ice on the other side
+        for (int i = 1; fighter == kGill && i < kColours; ++i) second[size_t(i)] = body[size_t(OnTurnedGill(i))];
+        Check(Unlike(seen.rows[first], body, belts) == 0 && Unlike(seen.rows[first + 8], second, belts) == 0, who + "his shadows and what else has the outfit's 15-bit colours are wrong" + outfit, about + Which(seen.rows[first], body));
 
         if (fighter != kGill) {
             bool right = true;
@@ -960,6 +964,285 @@ void Versions(Trio& pcs)
     }
 }
 
+// ---- wound back ----
+// The character select as online play runs it: each PC plays its own buttons at once and guesses the friend's (the same as last), and when they
+// arrive and were another, it winds back to that frame and plays on from there again. Whatever the weather on the line, both PCs must end where
+// a game without any delay ends, and show it.
+
+struct Pressed {
+    uint16_t buttons = 0;
+    bool operator==(const Pressed&) const = default;
+};
+struct Script {
+    std::array<int, 2> fighter{};
+    std::array<std::vector<Pressed>, 2> pads;  // each side's controller, frame by frame
+    int time_is_up = 0;                        // from this frame on
+    int Frames() const { return int(pads[0].size()); }
+};
+struct Storm {
+    int least = 0, most = 0;  // frames until the friend's buttons are here; more than the least when packets are lost
+    int needless = 0;         // percent: winds back although the guess was right
+    bool Calm() const { return most == 0 && !needless; }
+};
+
+constexpr int kQuietEnd = 16, kFurthestBack = 12;
+
+Script MakeScript(std::minstd_rand& random)
+{
+    const auto upto = [&](int most) { return int(random() % unsigned(most + 1)); };
+    Script script;
+    constexpr std::array<int, 6> kSome{2, 14, 15, 9, 11, kGill};
+    script.fighter[0] = kSome[size_t(upto(5))];
+    script.fighter[1] = upto(9) < 5 ? script.fighter[0] : kSome[size_t(upto(5))];
+    const int frames = 90 + upto(70);
+    script.time_is_up = frames - 20 - upto(upto(3) ? 10 : 60);
+    constexpr std::array<uint16_t, 6> kAttacks{0x10, 0x20, 0x40, 0x100, 0x200, 0x400};
+    constexpr std::array<uint16_t, 4> kArrows{kPickUp, kPickDown, kPickLeft, kPickRight};
+    for (auto& pad : script.pads) {
+        pad.assign(size_t(frames + kQuietEnd), {});
+        int at = upto(upto(2) ? 12 : 70);
+        const auto hold = [&](uint16_t buttons, int for_frames) {
+            for (int i = 0; i < for_frames && at < frames; ++i) pad[size_t(at++)].buttons |= buttons;
+        };
+        const bool picks = upto(9) != 0;  // or lets the time run out
+        if (picks) hold(kAttacks[size_t(upto(5))], 1 + upto(6));
+        const int hurry = upto(3);        // 0: presses on at once
+        at += hurry ? upto(25) : upto(2);
+        for (int moves = upto(14); moves > 0 && at < frames; --moves) {
+            const int kind = upto(11);
+            if (kind < 7) hold(kArrows[size_t(upto(3))], 1 + upto(upto(3) ? 2 : 12));
+            else if (kind < 9) hold(uint16_t(kArrows[size_t(upto(3))] | kArrows[size_t(upto(3))]), 1 + upto(3));
+            else if (kind == 9) hold(uint16_t(kArrows[size_t(upto(3))] | kAttacks[size_t(upto(5))]), 1 + upto(2));
+            else hold(kAttacks[size_t(upto(5))], 1);
+            at += hurry ? upto(upto(2) ? 3 : 14) : upto(1);
+        }
+        if (upto(5)) hold(upto(4) ? kAttacks[size_t(upto(5))] : uint16_t(kPickStart), 1 + upto(4));
+        // And whatever a player does while he waits for the other one
+        for (at += upto(10); at < frames; at += 1 + upto(12)) hold(upto(1) ? kAttacks[size_t(upto(5))] : kArrows[size_t(upto(3))], 1 + upto(3));
+    }
+    return script;
+}
+
+// Where the menu should end, worked out from the buttons alone: what pick_look_hook.cpp does with the pure steps of pick_look.h.
+struct Ended {
+    std::array<int, 2> look{-1, -1}, taken_at{-1, -1};
+};
+struct MenuSeen {  // of one PC, over a whole character select
+    // While frames were played again: the menu's cursor changed; the menu was made anew; it was there though the look was taken
+    int went_back = 0, starts_again = 0, shown_after = 0;
+    int sounds = 0, sets_sent = 0, wound_back = 0, again = 0, furthest = 0;
+    std::array<int, 2> came{};  // how often each player's menu came, for the screen
+    std::string first;
+};
+struct Outcome {
+    std::array<Answer, 2> end{};  // host's and guest's
+    Ended ended;
+    std::array<MenuSeen, 2> menus{};
+};
+
+Outcome RunSelect(Play& play, const Script& script, const Storm& storm, std::minstd_rand& random)
+{
+    Outcome out;
+    const int frames = script.Frames(), cursors = script.fighter[0] | script.fighter[1] << 8;
+    const auto began = play.Both({What::kSelect, 1});
+    // When each frame's buttons of one side are known on the other PC. They come in order: a later frame never before an earlier one.
+    std::array<std::vector<int>, 2> arrives;
+    for (auto& each : arrives) {
+        int last = 0;
+        for (int f = 0; f < frames; ++f) {
+            const int delay = storm.most <= storm.least ? storm.least : storm.least + int(random() % unsigned(storm.most - storm.least + 1));
+            last = std::max(last, f + std::min(delay, kFurthestBack));
+            each.push_back(std::min(last, f + kFurthestBack));
+        }
+    }
+    struct View {
+        Pc* pc;
+        int side;                   // the one that's played here
+        std::vector<Pressed> used;  // the friend's buttons that each frame was last played with
+        int known = -1;             // the last frame of the friend's that's here
+        Answer now{};
+        std::array<bool, 2> loaded{};
+    };
+    std::array<View, 2> views{{{&play.host, 0, {}, -1, {}, {}}, {&play.guest, 1, {}, -1, {}, {}}}};
+    const auto play_frame = [&](View& view, int f, bool again) {
+        const int other = view.side ^ 1;
+        const auto& their_pad = script.pads[size_t(other)];
+        const Pressed theirs = f <= view.known ? their_pad[size_t(f)] : view.known >= 0 ? their_pad[size_t(view.known)] : Pressed{};
+        if (size_t(f) >= view.used.size()) view.used.resize(size_t(f) + 1);
+        view.used[size_t(f)] = theirs;
+        std::array<int, 2> pads{};
+        pads[size_t(view.side)] = script.pads[size_t(view.side)][size_t(f)].buttons, pads[size_t(other)] = theirs.buttons;
+        view.pc->Do({What::kKeep, f % kKeptPlaces});
+        const Answer before = view.now;
+        view.now = view.pc->Do({What::kPick, pads[0], pads[1], cursors | (f >= script.time_is_up ? kTimeIsUp : 0) | (again ? kAgain : 0)});
+        for (int side = 0; side < 2; ++side) {
+            // The fighter's file loads as he's picked, each time that frame is played (0x8230DA48)
+            if (before.step[size_t(side)] == 2 && view.now.step[size_t(side)] >= 3) view.pc->Do({What::kLoad, side});
+        }
+        return before;
+    };
+    Answer was{};  // the host's, a frame ago
+    for (int n = 0; n < frames; ++n) {
+        for (View& view : views) {
+            MenuSeen& menu = out.menus[size_t(&view - views.data())];
+            const int other = view.side ^ 1, before = view.known;
+            while (view.known < n && arrives[size_t(other)][size_t(view.known + 1)] <= n) ++view.known;
+            int from = -1;
+            for (int f = before + 1; f <= view.known && f < n && from < 0; ++f)
+                if (view.used[size_t(f)] != script.pads[size_t(other)][size_t(f)]) from = f;
+            if (from < 0 && before + 1 < n && view.known > before && int(random() % 100) < storm.needless) from = before + 1;
+            if (from >= 0) {
+                ++menu.wound_back, menu.furthest = std::max(menu.furthest, n - from);
+                view.pc->Do({What::kBack, from % kKeptPlaces});
+                const Answer shown = view.now;  // what the screen had before the frames came back
+                for (int f = from; f < n; ++f) {
+                    play_frame(view, f, true);
+                    ++menu.again;
+                    // The screen is drawn by another thread, at any moment: what it can see must not go back in time meanwhile
+                    const auto say = [&](int& count, const char* what, int side) {
+                        if (count++) return;
+                        menu.first = std::string(what) + ": player " + std::to_string(side + 1) + " on PC " + view.pc->name + ", frame " + std::to_string(f) + " played again at " +
+                                     std::to_string(n);
+                    };
+                    for (size_t side = 0; side < 2; ++side) {
+                        if (view.now.menu_starts[side] != shown.menu_starts[side]) say(menu.starts_again, "made anew", int(side));
+                        if (view.now.menu_on[side] && !shown.menu_on[side]) say(menu.shown_after, "shown again", int(side));
+                        if (view.now.menu_on[side] && shown.menu_on[side] && view.now.menu_look[side] != shown.menu_look[side])
+                            say(menu.went_back, "the cursor went back", int(side));
+                    }
+                }
+            }
+            play_frame(view, n, false);
+        }
+        // The same by the buttons alone, on a line without any delay
+        if (storm.Calm()) {
+            const Answer& now = views[0].now;
+            const Answer before = was;
+            for (int side = 0; side < 2; ++side) {
+                const auto kept = uint16_t(before.kept[size_t(side)]);
+                if (!n || !IsPickingLook(kept)) continue;
+                const int fighter = script.fighter[size_t(side)];
+                const LooksThere there{LooksOf(fighter), fighter == kGill ? 0u : 6u};
+                PickingLook at = KeptPicking(kept);
+                const uint32_t pressed = script.pads[size_t(side)][size_t(n)].buttons & ~script.pads[size_t(side)][size_t(n - 1)].buttons;
+                MovePick(at, pressed, there);
+                const bool time_is_up = n >= script.time_is_up;
+                const int taken = script.fighter[0] == script.fighter[1] ? out.ended.look[size_t(side ^ 1)] : -1;
+                if (time_is_up) at = FreeLook(at, taken, there);
+                const bool takes = (time_is_up || (pressed & (kPickAttack | kPickStart))) && at.Look() != taken;
+                if (takes) out.ended.look[size_t(side)] = at.Look(), out.ended.taken_at[size_t(side)] = n;
+                Check(takes == !IsPickingLook(uint16_t(now.kept[size_t(side)])), "no delay: the menu didn't close when a look was taken, or closed without");
+                if (!takes) Check(uint16_t(now.kept[size_t(side)]) == KeepPicking(at), "no delay: the cursor isn't where the buttons put it");
+            }
+            was = now;
+        }
+    }
+    for (size_t i = 0; i < 2; ++i) {
+        out.end[i] = views[i].now;
+        for (size_t side = 0; side < 2; ++side) out.menus[i].came[side] = views[i].now.menu_starts[side] - began[i].menu_starts[side];
+    }
+    return out;
+}
+
+void WoundBack(Trio& pcs, int rounds)
+{
+    pcs.a.Clear(), pcs.b.Clear();
+    for (const int fighter : {2, 14, 15, 9, 11, kGill}) MakeAll(pcs.a, fighter), MakeAll(pcs.b, fighter);
+    Play play(pcs.a, pcs.b);
+    if (!play.Connect()) return;
+    std::minstd_rand random(g_seed * 7919 + 11);
+    MenuSeen all;
+    int calm_sounds = 0, calm_sets = 0;
+    const auto select = [&](const Script& script, const Storm& storm, const std::string& what) {
+        const std::string name = what + " (fighters " + std::to_string(script.fighter[0]) + " and " + std::to_string(script.fighter[1]) + ", line " + std::to_string(storm.least) + " to " +
+                                 std::to_string(storm.most) + " frames)";
+        g_when = name;
+        // Without delay first: where the buttons lead. Then another select, so that what's left behind is of other fighters and looks, and then
+        // the same buttons on the bad line.
+        const auto counted = [&] {
+            const std::array now{play.host.Do({What::kState}), play.guest.Do({What::kState})};
+            return std::array{now[0].sounds + now[1].sounds, now[0].sets_sent + now[1].sets_sent};
+        };
+        const auto before = counted();
+        const Outcome calm = RunSelect(play, script, Storm{}, random);
+        const auto between = counted();
+        const auto place = [](const Answer& a) { return Play::Place(a); };
+        Check(calm.end[0].step == calm.end[1].step && calm.end[0].kept == calm.end[1].kept && calm.end[0].outfit == calm.end[1].outfit, "no delay: the two PCs end at different places",
+              place(calm.end[0]) + " and " + place(calm.end[1]));
+        if (!Check(calm.ended.look[0] >= 0 && calm.ended.look[1] >= 0, "no delay: somebody never got a look")) return;
+        for (int side = 0; side < 2; ++side) play.worn[size_t(side)] = {play.on[size_t(side)], {script.fighter[size_t(side)], calm.ended.look[size_t(side)]}};
+        play.Settle(1500ms);
+        play.FightAndLook(name + ", no delay");
+        RunSelect(play, MakeScript(random), Storm{}, random);
+        const auto then = counted();
+        const Outcome stormy = RunSelect(play, script, storm, random);
+        const auto after = counted();
+        g_when = name + ", wound back";
+        for (size_t i = 0; i < 2; ++i) {
+            const std::string pc = std::string("PC ") + (i ? "B" : "A");
+            Check(stormy.end[i].step == calm.end[i].step && stormy.end[i].kept == calm.end[i].kept && stormy.end[i].outfit == calm.end[i].outfit,
+                  "wound back: " + pc + " ends at another place than without delay", "step, row, outfit: " + place(stormy.end[i]) + " and without delay " + place(calm.end[i]));
+            Check(!stormy.end[i].menu_on[0] && !stormy.end[i].menu_on[1] && !calm.end[i].menu_on[0] && !calm.end[i].menu_on[1], "the menu is still on the screen at the end");
+            const MenuSeen& menu = stormy.menus[i];
+            // With the time run out a look is taken before its menu ever shows, and the friend's can be gone before it's known here. With the same
+            // fighter twice a look can be taken on this PC and, once the friend's buttons are here, turn out to have been his a frame earlier:
+            // the menu is back then, as it is on the friend's PC.
+            const bool same_fighter = script.fighter[0] == script.fighter[1];
+            for (size_t side = 0; side < 2; ++side) {
+                const std::string who = pc + ", player " + std::to_string(side + 1) + ": " + std::to_string(menu.came[side]) + " times, without delay " + std::to_string(calm.menus[i].came[side]);
+                Check(calm.menus[i].came[side] <= 1 && menu.came[side] <= (same_fighter ? 2 : 1), "a player's menu came more often than it can", who);
+                if (side == i && !same_fighter) Check(menu.came[side] == calm.menus[i].came[side], "wound back: the player's own menu didn't come as without delay", who);
+            }
+            Check(!menu.went_back, "wound back: the menu's cursor went back to where it was some frames ago, for the screen to see", menu.first);
+            Check(!menu.shown_after, "wound back: a menu that was gone came back, for the screen to see", menu.first);
+            Check(!menu.starts_again, "wound back: the menu was made anew (its pictures are read from disk again)", menu.first);
+            all.went_back += menu.went_back, all.shown_after += menu.shown_after, all.starts_again += menu.starts_again, all.wound_back += menu.wound_back, all.again += menu.again;
+            all.furthest = std::max(all.furthest, menu.furthest);
+        }
+        all.sounds += after[0] - then[0], all.sets_sent += after[1] - then[1], calm_sounds += between[0] - before[0], calm_sets += between[1] - before[1];
+        // Judged by the looks that the buttons lead to
+        play.Settle(1500ms);
+        play.FightAndLook(name + ", wound back");
+    };
+    // The same fighter for both, and the second one is picked just before the first one takes another look than his button's. The game gives the
+    // second another outfit when the first has his already (0x822217C8), and asks the first player himself for it, who isn't among what's saved.
+    play.NewMatch(0);
+    for (const auto& [first, second, moves] : {std::tuple{0x10, 0x20, kPickRight}, {0x20, 0x20, kPickRight}, {0x100, 0x200, kPickRight}, {0x200, 0x200, kPickLeft}}) {
+        Script script;
+        script.fighter = {2, 2}, script.time_is_up = 70;
+        for (auto& pad : script.pads) pad.assign(size_t(80 + kQuietEnd), {});
+        script.pads[0][5].buttons = uint16_t(first);   // his menu comes 8 frames later
+        script.pads[0][15].buttons = uint16_t(moves);
+        script.pads[0][18].buttons = 0x40;
+        script.pads[1][16].buttons = uint16_t(second);
+        script.pads[1][40].buttons = 0x40;
+        select(script, {5, 5, 0}, "picked while the other one takes");
+    }
+    for (int round = 0; round < rounds; ++round) {
+        if (round % 4 == 0) play.NewMatch(round % 8 ? 0x0203 : 0);
+        Storm storm{int(random() % 3), 2 + int(random() % 11), int(random() % 3) ? 0 : 30};
+        if (round % 5 == 4) storm = {0, 1, 100};  // hardly any delay, but every frame comes back once
+        select(MakeScript(random), storm, "select " + std::to_string(round + 1));
+    }
+    // Two players on one PC, on each of the two: nothing is wound back there, and both looks are that PC's own
+    play.NewMatch(0);
+    play.Both({What::kMatchOver});
+    for (int round = 0; round < std::min(rounds, 12); ++round) {
+        const Script script = MakeScript(random);
+        g_when = "offline select " + std::to_string(round + 1) + " (fighters " + std::to_string(script.fighter[0]) + " and " + std::to_string(script.fighter[1]) + ")";
+        const Outcome calm = RunSelect(play, script, Storm{}, random);
+        Check(calm.end[0].step == calm.end[1].step && calm.end[0].kept == calm.end[1].kept && calm.end[0].outfit == calm.end[1].outfit, "offline: two PCs with the same buttons end at different places");
+        if (!Check(calm.ended.look[0] >= 0 && calm.ended.look[1] >= 0, "offline: somebody never got a look")) continue;
+        play.Both({What::kFight});
+        for (Pc* pc : {&play.host, &play.guest})
+            Judge(pc->Do({What::kSee}).seen, *pc, {{{pc, {script.fighter[0], calm.ended.look[0]}}, {pc, {script.fighter[1], calm.ended.look[1]}}}}, g_when);
+    }
+    Say("frames wound back " + std::to_string(all.wound_back) + " times, " + std::to_string(all.again) + " played again, " + std::to_string(all.furthest) + " at most; on the screen meanwhile: cursor back " +
+        std::to_string(all.went_back) + ", menu back " + std::to_string(all.shown_after) + ", made anew " + std::to_string(all.starts_again));
+    Say("sounds: " + std::to_string(all.sounds) + " wound back, " + std::to_string(calm_sounds) + " without delay; full sets sent: " + std::to_string(all.sets_sent) + " and " + std::to_string(calm_sets));
+    Leave(pcs.b), Leave(pcs.a);
+}
+
 }  // namespace
 
 int main(int count, char** words)
@@ -1019,6 +1302,8 @@ int main(int count, char** words)
     scene("late", [&] { Late(pcs); });
     scene("real files", [&] { RealFiles(pcs); });
     scene("versions", [&] { Versions(pcs); });
+    const char* const rounds = std::getenv("SF3_SELECTS");
+    scene("wound back", [&] { WoundBack(pcs, rounds ? std::atoi(rounds) : 24); });
 
     for (Pc* pc : {&a, &b, &c}) {
         SendText(pc->pipe, {What::kQuit}, "");

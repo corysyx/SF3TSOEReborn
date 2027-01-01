@@ -75,7 +75,7 @@ constexpr uint32_t kPieces = 0x10, kStarts = 0x14, kInMemory = 0x18;
 constexpr uint32_t kColours = 0x833771A0, kColoursEnd = 0x833871A0, kStageRow = 300, kRows = 64, kColoursOfRow = 64;
 // Of the graphics card's rows: the list of their textures' numbers
 constexpr uint32_t kRowTextures = 0x83376E98;
-constexpr size_t kTiles = size_t(kLayers) * kTilesOfLayer;
+constexpr size_t kTiles = size_t(kTileSets) * kTilesOfLayer;  // the third set: what's in front of the fighters, when the stage has that
 
 constexpr int kStillGoingOn = 4;   // for so many shown pictures without a step of the fight, which can be late
 constexpr int kDark = 2;           // shown pictures until a new round's is in place. The game leaves the screen dark for five.
@@ -193,7 +193,7 @@ private:
             std::string wrong;
             if (!loaded_) {
                 auto files = ReadOldStage(folder, wrong);
-                if (const auto found = files ? LookThrough(files->pictures) : std::nullopt; found && found->tiles == kAllTiles) files_ = std::move(*files);
+                if (const auto found = files ? LookThrough(files->pictures) : std::nullopt; found && IsWhole(*found)) files_ = std::move(*files);
                 else if (wrong.empty()) wrong = "an older one";
             }
             const bool there = wrong.empty();
@@ -347,9 +347,11 @@ void GiveUp(Shown& all, const std::string& why)
 bool AsMade(const Shown& all)
 {
     const auto touched = all.maker->Pictures().TilesTouched();
+    const bool front = all.maker->Pictures().HasFront();
     for (size_t i = 0; i < kTiles; ++i) {
-        // For another place all of them are needed. The near picture has none for its first two.
-        if (!touched[i] && (all.places.size() < 2 || i == kTilesOfLayer || i == kTilesOfLayer + 1)) continue;
+        // For another place all of them are needed. The near picture has none for its first two, and neither has the one in front of the fighters, if there is one.
+        const bool there = i < kTilesOfLayer || (i % kTilesOfLayer >= 2 && (front || i < size_t(kFrontOne) * kTilesOfLayer));
+        if (!touched[i] && (all.places.size() < 2 || !there)) continue;
         if (!all.tiles[i]) return false;
         const auto wanted = all.maker->Pictures().Tile(int(i / kTilesOfLayer), int(i % kTilesOfLayer));
         for (size_t y = 0; y < size_t(kTileSide); ++y)
@@ -441,13 +443,14 @@ bool GoTo(Shown& all, uint8_t* base, size_t next, std::string& wrong)
     const OldStageFiles& files = maker.Files();
     const auto room = PicturesInMemory(base);
     const auto now = LookThrough(room), then = LookThrough(files.pictures);
-    if (!now || !then || now->tiles != kAllTiles || then->tiles != kAllTiles || files.pictures.size() > room.size() || files.colours.size() != 2 * kRows * kColoursOfRow)
+    // With or without a picture in front of the fighters, but both the same: the game made the tiles that the first place has
+    if (!now || !then || !IsWhole(*now) || !IsWhole(*then) || now->tiles != then->tiles || files.pictures.size() > room.size() || files.colours.size() != 2 * kRows * kColoursOfRow)
         return no("the files don't fit");
     // The size of a tile and how its dots are packed: what the game took over from the file when it made them
     for (size_t i = 0; i < now->starts.size(); ++i)
         if (!std::ranges::equal(room.subspan(now->starts[i] + 8, 4), std::span(files.pictures).subspan(then->starts[i] + 8, 4))) return no("the tiles are of another kind");
-    std::array<uint32_t, kLayers> lists{};
-    for (uint32_t layer = 0; layer < uint32_t(kLayers); ++layer) {
+    std::array<uint32_t, kTileSets> lists{};
+    for (uint32_t layer = 0; layer < uint32_t(now->front ? kTileSets : kLayers); ++layer) {
         const uint32_t about = Read(base, kPictures + 8 * layer);
         if (!about || At(base, Read(base, about + kInMemory)) != room.data() || Read(base, about + kPieces) >> 16 != now->starts.size()) return no("the game has another file");
         lists[layer] = Read(base, about + kStarts);
@@ -457,7 +460,7 @@ bool GoTo(Shown& all, uint8_t* base, size_t next, std::string& wrong)
 
     PutFiles(base, room, files);
     for (const uint32_t list : lists)
-        for (size_t i = 0; i < then->starts.size(); ++i) Put(At(base, list + 4 * uint32_t(i)), then->starts[i]);
+        for (size_t i = 0; list && i < then->starts.size(); ++i) Put(At(base, list + 4 * uint32_t(i)), then->starts[i]);
     all.drawn = next;
     all.new_colours = true;
     return true;
@@ -576,7 +579,10 @@ void TilesAreMade(const uint8_t* base)
         REXLOG_INFO("[stages] nothing moves on {}, as every new picture would be saved (texture_dump_enabled)", all.maker->Name());
         return NoMaker(all);
     }
-    for (uint32_t i = 0; i < kTiles; ++i) {
+    // The third picture's place may still have what another stage left there
+    const auto loaded = LookThrough(all.maker->Files().pictures);
+    const uint32_t sets = loaded && loaded->front ? kTileSets : kLayers;
+    for (uint32_t i = 0; i < sets * kTilesOfLayer; ++i) {
         const uint32_t layer = i / kTilesOfLayer, about = Read(base, kPictures + 8 * layer), table = about ? Read(base, about + kTable) : 0;
         if (!table) continue;
         const uint32_t at = table + 4 * (kFirstTile + kTilesApart * layer + i % kTilesOfLayer - Read(base, about + kFirst));

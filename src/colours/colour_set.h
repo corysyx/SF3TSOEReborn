@@ -68,6 +68,15 @@ inline constexpr size_t kGillFile = 7168;  // twice as long as the others'
 constexpr int OnTurnedGill(int colour) { return colour >= 1 && colour <= 15 ? colour + 16 : colour >= 17 && colour <= 31 ? colour - 16 : colour; }
 Changes WithTurnedGill(const Changes& changes);  // his outfits' changes, for both
 
+// Gill glows. In a fight the game paints colours 0 to 47 of both his rows again every four frames, from 21 steps that are in its program: light runs
+// down each side, and the hair flares up. So what his file gives for those is never seen, and a player's own colours have to go into each step.
+inline constexpr int kGillGlows = 48;
+using GlowRow = std::array<Colour, kGillGlows>;
+// One step as the game has painted it, in the player's colours. `normal` and `his` are the same row of his file, without and with the changes.
+// Each colour of a step is one of the row's, mostly from another place in the same part of him, sometimes lighter or darker: it becomes the
+// player's colour from that place, lighter or darker by as much. Where nothing is changed the step stays exactly as it is.
+void GlowInHisColours(const GlowRow& normal, const GlowRow& his, GlowRow& step);
+
 // Whether a fighter's file, the shared one or a colour pack can have changes in this row.
 bool IsRow(int row);
 

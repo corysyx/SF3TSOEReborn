@@ -47,11 +47,18 @@ struct Made {
     std::vector<Shape> shapes;
     std::vector<Thing> things;
     uint32_t version = 0;  // 0: as it has to be
+    // In front of the fighters: which dots of the near `still`, and which squares have a box on the third picture's tiles. Empty: the stage has no such picture.
+    std::vector<bool> front, boxes;
 
     Bytes Moving() const
     {
         Bytes plain(rows);
         for (const uint16_t dot : still) Little(plain, dot, 2);
+        for (size_t i = 0; i < front.size(); i += 8) {
+            uint8_t bits = 0;
+            for (size_t k = 0; k < 8; ++k) bits |= uint8_t(front[i + k] << k);
+            plain.push_back(bits);
+        }
         Little(plain, uint32_t(shapes.size()), 2);
         for (const Shape& shape : shapes) {
             Little(plain, uint32_t(shape.wide), 2), Little(plain, uint32_t(shape.high), 2);
@@ -65,7 +72,7 @@ struct Made {
                 for (const int value : {step.frames, step.picture, step.left, step.top}) Little(plain, uint32_t(value), 2);
         }
         Bytes out{'o', 'M', 'O', 'V'};
-        Little(out, version ? version : std::ranges::any_of(things, [](const Thing& thing) { return thing.when != 0; }) ? 2 : 1, 4), Little(out, uint32_t(plain.size()), 4);
+        Little(out, version ? version : !front.empty() ? 3 : std::ranges::any_of(things, [](const Thing& thing) { return thing.when != 0; }) ? 2 : 1, 4), Little(out, uint32_t(plain.size()), 4);
         const Bytes packed = Pack(plain);
         out.insert(out.end(), packed.begin(), packed.end());
         return out;
@@ -82,9 +89,10 @@ struct Made {
     std::vector<uint8_t> Shown(const StageMoment& moment) const
     {
         std::vector<uint16_t> dots(still.size());
+        std::vector<bool> in_front(512 * 1024);  // of the near picture: what's on top there is in front of the fighters
         const auto draw = [&](int behind) {
             for (const Thing& thing : things) {
-                if (thing.behind != behind || !(thing.rounds >> std::min(moment.round, 2) & 1) || thing.steps.empty()) continue;
+                if ((thing.behind == 1) != (behind == 1) || !(thing.rounds >> std::min(moment.round, 2) & 1) || thing.steps.empty()) continue;
                 const int start = thing.when & 3;
                 const bool over = moment.decided && (!(thing.when & 16) || moment.ibuki_lost);
                 if ((start == 2 && !over) || (thing.when & 4 && over)) continue;
@@ -101,34 +109,43 @@ struct Made {
                     for (int x = 0; x < shape.wide; ++x) {
                         const int to_x = step.left + apart + x, to_y = step.top + y;
                         const uint16_t dot = shape.dots[size_t(y * shape.wide + x)];
-                        if (dot && to_x >= 0 && to_x < 1024 && to_y >= 0 && to_y < 512) dots[size_t(thing.onto) * 512 * 1024 + size_t(to_y * 1024 + to_x)] = dot;
+                        if (!dot || to_x < 0 || to_x >= 1024 || to_y < 0 || to_y >= 512) continue;
+                        dots[size_t(thing.onto) * 512 * 1024 + size_t(to_y * 1024 + to_x)] = dot;
+                        if (thing.onto == 1) in_front[size_t(to_y * 1024 + to_x)] = thing.behind == 2 || (thing.behind == 3 && front[size_t(to_y * 1024 + to_x)]);
                     }
             }
         };
         draw(1);
         for (size_t i = 0; i < still.size(); ++i)
-            if (still[i]) dots[i] = still[i];
+            if (still[i]) {
+                dots[i] = still[i];
+                if (i >= 512 * 1024 && !front.empty()) in_front[i - 512 * 1024] = front[i - 512 * 1024];
+            }
         draw(0);
         std::vector<uint8_t> out(dots.size());
         for (size_t i = 0; i < dots.size(); ++i) out[i] = Number(i / (512 * 1024) * 2048 + i / 1024 % 512 / 16 * 64 + i % 1024 / 16, dots[i]);
+        // The third picture: the near one's dot where that's in front, and nothing in a square without a box
+        for (size_t i = 0; !front.empty() && i < 512 * 1024; ++i) out.push_back(in_front[i] && boxes[i / 1024 / 16 * 64 + i % 1024 / 16] ? out[512 * 1024 + i] : uint8_t(0));
         return out;
     }
     Bytes Pictures() const
     {
         Bytes out;
         const auto shown = Shown(0, 0);
-        for (size_t place = 0; place < 64; ++place) {
-            if (place == 32 || place == 33) continue;
+        for (size_t place = 0; place < (front.empty() ? 64u : 96u); ++place) {
+            if (place >= 32 && place % 32 < 2) continue;
             const size_t left = place % 8 * 128, top = place % 32 / 8 * 128, layer = place / 32;
             Bytes plain, boxes;
             for (size_t y = 0; y < 128; ++y)
                 for (size_t x = 0; x < 128; ++x) plain.push_back(shown[layer * 512 * 1024 + (top + y) * 1024 + left + x]);
-            for (size_t i = 0; i < 64; ++i) boxes.insert(boxes.end(), {rows[layer * 2048 + (top / 16 + i / 8) * 64 + left / 16 + i % 8], uint8_t(i), 0});
+            // The third picture has the near one's rows, and a box only where something can be in front
+            for (size_t i = 0; i < 64; ++i)
+                if (const size_t square = (top / 16 + i / 8) * 64 + left / 16 + i % 8; layer < 2 || this->boxes[square]) boxes.insert(boxes.end(), {rows[std::min<size_t>(layer, 1) * 2048 + square], uint8_t(i), 0});
             const Bytes packed = Pack(plain);
             out.insert(out.end(), {'p', 'T', 'E', 'X'});
             Big(out, uint32_t(16 + boxes.size() + packed.size()));
             out.insert(out.end(), {8, 8, 2, 0x81});
-            Big(out, 64);
+            Big(out, uint32_t(boxes.size() / 3));
             out.insert(out.end(), boxes.begin(), boxes.end());
             out.insert(out.end(), packed.begin(), packed.end());
             while (out.size() % 4) out.push_back(0);
@@ -144,7 +161,7 @@ struct Made {
     }
 };
 
-Made Stage(uint32_t seed, bool at_times = false)
+Made Stage(uint32_t seed, bool at_times = false, bool with_front = false)
 {
     std::mt19937 random(seed);
     const auto from = [&](int low, int high) { return int(random() % uint32_t(high - low + 1)) + low; };
@@ -169,15 +186,21 @@ Made Stage(uint32_t seed, bool at_times = false)
             thing.when = kWhen[i % 12];
             if (thing.when & 40) thing.onto = 1;
         }
+        // In front of the fighters, or what stands still there drawn once more
+        if (with_front && thing.onto == 1 && !thing.behind) thing.behind = from(0, 3) == 1 ? 0 : from(2, 3);
         made.things.push_back(std::move(thing));
+    }
+    if (with_front) {
+        for (size_t i = 0; i < 512 * 1024; ++i) made.front.push_back(made.still[512 * 1024 + i] && (i / 40 + i / 1024 / 24) % 3 == 0);
+        for (size_t i = 0; i < 2048; ++i) made.boxes.push_back(from(0, 9) != 0);
     }
     return made;
 }
 
-bool Same(const MovingPictures& pictures, const std::vector<uint8_t>& wanted, const std::array<bool, 64>& touched)
+bool Same(const MovingPictures& pictures, const std::vector<uint8_t>& wanted, const std::array<bool, 96>& touched)
 {
-    for (size_t place = 0; place < 64; ++place) {
-        if (place == 32 || place == 33) continue;
+    for (size_t place = 0; place < wanted.size() / (128 * 128); ++place) {
+        if (place >= 32 && place % 32 < 2) continue;
         const auto tile = pictures.Tile(int(place / 32), int(place % 32));
         for (size_t i = 0; i < tile.size(); ++i)
             if (tile[i] != wanted[place / 32 * 512 * 1024 + (place % 32 / 8 * 128 + i / 128) * 1024 + place % 8 * 128 + i % 128]) return std::printf("tile %zu of %d\n", place, touched[place]), false;
@@ -227,8 +250,9 @@ void Real(int count, char** words)
 int main(int count, char** words)
 {
     std::string wrong;
-    for (uint32_t seed = 1; seed <= 2; ++seed) {
-        const Made made = Stage(seed);
+    // The last two with something in front of the fighters
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+        const Made made = Stage(seed, false, seed > 2);
         const Bytes moving = made.Moving(), tiles = made.Pictures(), colours = made.Colours();
         auto stage = MovingPictures::Read(moving, tiles, colours, wrong);
         CHECK(stage);
@@ -261,13 +285,13 @@ int main(int count, char** words)
         CHECK(Same(*stage, made.Shown(tick, 2), touched));
     }
 
-    // With things that start with a round, or come and go at its end
-    {
-        const Made made = Stage(3, true);
+    // With things that start with a round, or come and go at its end; and the same with some of them in front of the fighters
+    for (const bool with_front : {false, true}) {
+        const Made made = Stage(3, true, with_front);
         auto stage = MovingPictures::Read(made.Moving(), made.Pictures(), made.Colours(), wrong);
         CHECK(stage);
         if (!stage) std::puts(wrong.c_str());
-        const auto touched = stage ? stage->TilesTouched() : std::array<bool, 64>{};
+        const auto touched = stage ? stage->TilesTouched() : std::array<bool, 96>{};
         std::mt19937 random(3);
         StageMoment moment;
         std::vector<uint8_t> before = made.Shown(moment);
@@ -359,6 +383,22 @@ int main(int count, char** words)
     for (const int when : {2 | 8, 2 | 32, 2 | 8 | 16, 2 | 32 | 16}) CHECK(at(when, 1, 2) && !at(when, 0, 2));
     for (const int when : {3, 6, 8, 16, 17, 32, 33, 4 | 8, 4 | 32, 2 | 8 | 32, 64, 128}) CHECK(!at(when, 1, 2));
     CHECK(!at(0, 1, 3) && at(0, 1, 1));
+    // In front of the fighters: both files have to say so, and only something on the near picture can be
+    {
+        const Made front = Stage(9, false, true);
+        const Bytes its_moving = front.Moving(), its_tiles = front.Pictures();
+        const auto read = MovingPictures::Read(its_moving, its_tiles, colours, wrong);
+        CHECK(read && read->HasFront() && !MovingPictures::Read(moving, tiles, colours, wrong)->HasFront());
+        CHECK(!MovingPictures::Read(its_moving, tiles, colours, wrong) && !MovingPictures::Read(moving, its_tiles, colours, wrong));
+        const auto still = MovingPictures::Read({}, its_tiles, colours, wrong);  // without moving.bin it stands still, with what's in front where it is
+        CHECK(still && still->HasFront() && still->Tile(2, 9) == read->Tile(2, 9));
+        const auto how = [&](int behind, int onto, bool third) {
+            Made other = third ? front : made;
+            other.things.push_back({onto, behind, 7, 0, {{1, -1, 0, 0}}});
+            return MovingPictures::Read(other.Moving(), third ? its_tiles : tiles, colours, wrong).has_value();
+        };
+        CHECK(how(2, 1, true) && how(3, 1, true) && how(1, 0, true) && !how(2, 0, true) && !how(3, 0, true) && !how(4, 1, true) && !how(2, 1, false) && !how(3, 1, false));
+    }
     CHECK(!with([](Made& other) { other.shapes[0].wide = 2049; }));
     CHECK(!with([](Made& other) { other.shapes[0].dots.pop_back(); }));
     CHECK(!with([](Made& other) { for (uint8_t& row : other.rows) row ^= 1; }));  // not this stage's tiles

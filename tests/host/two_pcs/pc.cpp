@@ -49,6 +49,7 @@ REX_EXTERN(sub_821E66B0);
 REX_EXTERN(sub_822DC5C0);
 REX_EXTERN(sub_822EF440);
 REX_EXTERN(sub_8230B5A0);
+REX_EXTERN(sub_8232F0E0);
 REX_EXTERN(sub_82219EF8);
 
 namespace sf3tsoereborn::online { extern uint16_t g_game_port, g_address_server; }
@@ -60,6 +61,7 @@ constexpr uint32_t kFighterOf = 0x83430FBC, kOutfitOf = 0x8343630C, kSetKept = 0
                    kBlocks = 0x83389B60, kTable = 0x833771A0, kRow = 0x80, kPlayerNow = 0x83430F58, kStepOf = 0x83436520, kArtRow = 0x834357FC, kPickedOf = 0x834310A0,
                    kPlayed = 0x8343594E, kHumanOf = 0x82F073C3, kEachFighter = 0x474, kSparks = 0x820FF1C8;
 constexpr std::array<uint32_t, 2> kPads{0x8343FDDC, 0x834404D0}, kPadsBefore{0x83437C32, 0x8343FDC8};
+constexpr uint32_t kTimeUp = 0x83431011, kArtWaits = 0x83435550;
 constexpr uint32_t kRecords = 0x820CCCF0, kRecordSize = 0x1C, kFiles = 0x820D7038, kFileSize = 0x14, kLoaded = 0x83376200;
 // Ours, in memory that the hooks don't use
 constexpr uint32_t kListAt = 0x83900000, kPlayerAt = 0x83901000, kEachPlayer = 0x1000, kConnectionsAt = 0x83904000, kUserAt = 0x83A00000, kTableAt = 0x83D00000, kSetsAt = 0x83D01000,
@@ -72,7 +74,16 @@ std::filesystem::path g_folder;
 int g_place = 1;
 int g_side = 0;                 // ours
 bool g_online = false;
+bool g_slow = false;            // the game's waits between picking a fighter and his Super Art
+bool g_again = false;           // the frame is played again
+int g_sounds = 0, g_sets_sent = 0;
 std::array<int, 2> g_cursor{};  // the fighters under them
+// Of all that the game saves for winding a match back (420 places, 0x821F8128), those that the character select here uses. The players themselves,
+// with their outfit, their pack and their full set, aren't among them, and nothing of ours is.
+constexpr std::array<std::array<uint32_t, 2>, 14> kSaved{{{0x83436520, 8}, {0x834357FC, 4}, {0x83430FBC, 2}, {0x8343630C, 2}, {0x834310A0, 4}, {0x83431011, 1},
+                                                          {0x83435550, 2}, {0x8343FDDC, 2}, {0x834404D0, 2}, {0x83437C32, 2}, {0x8343FDC8, 2}, {0x8343544C, 2},
+                                                          {0x82F0153C, 2}, {0x82F073C0, 0x8E8}}};
+std::array<std::vector<uint8_t>, kKeptPlaces> g_kept;
 std::array<Palette, 512> g_card{};           // the rows that the graphics card was given
 std::array<Palette, 2> g_strip{}, g_cache{};
 SeenProjectile g_drawn;
@@ -303,6 +314,14 @@ Seen Look()
 {
     Seen seen;
     for (uint32_t side = 0; side < 2; ++side) {
+        // Gill glows all through a fight: the game paints both his rows again from steps of its own, and he's drawn with those
+        for (const uint32_t row : {16 * side, 16 * side + 8}) {
+            if (g_base[kFighterOf + side] != kGill) break;
+            PPCContext ctx = Call();
+            ctx.r5.u64 = kTable + kRow * row;
+            sub_8232F0E0(ctx, g_base);
+            Give(row, 1);
+        }
         Paint(side);
         const int fighter = seen.fighter[side] = g_base[kFighterOf + side];
         seen.outfit[side] = g_base[kOutfitOf + side];
@@ -373,6 +392,7 @@ void MakeRed(std::span<uint8_t>) {}
 uint64_t StagesHere() { return 0; }
 }  // namespace sf3tsoereborn::menu
 namespace sf3tsoereborn::demo { void Picking() {} }
+namespace sf3tsoereborn::menu { bool FramePlayedAgain() { return g_again; } }
 namespace sf3tsoereborn::moves {
 std::string PackedCustoms() { return {}; }
 void PicksAgain(int) {}
@@ -417,12 +437,13 @@ REX_HOOK_RAW(sub_82219EF8)
     std::vector<uint8_t> message{uint8_t(g_side)};
     message.insert(message.end(), base + kStack - 0x800, base + kStack - 0x700);
     g_messages.Send(std::move(message));
+    ++g_sets_sent;
 }
 REX_HOOK_RAW(sub_8222A5F8) { ctx.r3.u64 = kListAt; }
 REX_HOOK_RAW(sub_8222B5B0) { ctx.r3.u64 = kUserAt; }
 REX_HOOK_RAW(sub_82494A18) { ctx.r3.u64 = g_online; }
 REX_HOOK_RAW(sub_822AAF50) { ctx.r3.u64 = 0; }
-REX_HOOK_RAW(sub_822AA2A0) {}
+REX_HOOK_RAW(sub_822AA2A0) { ++g_sounds; }
 REX_HOOK_RAW(sub_8230B1B0) {}  // the brightness as it is
 REX_HOOK_RAW(sub_8230B140) {}
 REX_HOOK_RAW(sub_8230B4E0) { for (const uint32_t side : {0u, 1u}) Paint(side); }
@@ -440,7 +461,18 @@ REX_HOOK_RAW(__imp__sub_8230A170)
         for (const uint32_t row : {16 * p + 7, 16 * p + 15}) std::copy_n(base + kSparks + kRow * p, kRow, base + kTable + kRow * row), Give(row, 1);
     for (const uint32_t side : {0u, 1u}) Paint(side);
 }
-// The rows of a file into the table: a fighter's outfit twice, his effects twice, 22 to 25 further on; or all of default.bin
+// A step of Gill's glow: colours 0 to 47 of one of his rows, from the game's own. This one is the step that has them as his file does.
+REX_HOOK_RAW(__imp__sub_8232F0E0)
+{
+    const uint32_t at = ctx.r5.u32, side = (at - kTable) / (16 * kRow);
+    const bool turned = (at - kTable) % (16 * kRow) != 0;
+    for (int i = 0; i < kGillGlows; ++i) {
+        const uint16_t value = ToGame(OfFile(kGill, base[kOutfitOf + side], turned ? OnTurnedGill(i) : i));
+        base[at + 2 * uint32_t(i)] = uint8_t(value >> 8), base[at + 2 * uint32_t(i) + 1] = uint8_t(value);
+    }
+}
+// The rows of a file into the table: a fighter's outfit twice (Gill's second one is him turned around), his effects twice, 22 to 25 further on;
+// or all of default.bin
 REX_HOOK_RAW(__imp__sub_8230A300)
 {
     const uint32_t side = ctx.r3.u32, block = kBlocks + 12 * ctx.r4.u32, file = Get(block);
@@ -454,7 +486,7 @@ REX_HOOK_RAW(__imp__sub_8230A300)
         return;
     }
     for (const uint32_t to : {16 * side, 16 * side + 8}) {
-        row(base[kOutfitOf + side], to);
+        row(base[kOutfitOf + side] + (base[kFighterOf + side] == kGill && to % 16 ? uint32_t(kGillTurned) : 0u), to);
         for (uint32_t i = 0; i < 6; ++i) row(16 + i, to + 1 + i);
     }
     for (uint32_t i = 0; i < 4; ++i) row(22 + i, 502 + 4 * side + i);
@@ -466,18 +498,28 @@ REX_HOOK_RAW(__imp__sub_822EF440)
     g_drawn = {-1, int(picture / 0x800), int(picture % 0x800), int(Half(at + 0x23E) & 0x1FF), sized ? int(Half(at + 0x250)) : -1, Get(kLoaded + 12 * (picture / 0x800) + 8) != 0};
     ctx.r3.u64 = 2;
 }
-// One frame of picking for one player: 2 a fighter, 3 waiting, 4 a Super Art, 5 ready
+// One frame of picking for one player: 2 a fighter, 3 waiting, 4 a Super Art, 5 ready. With the waits (0x822DC968, 0x822DCF90, 0x822DCD28): the
+// fighter is the one under the cursor as the button goes down, or as the time runs out, and his outfit is decided then; the step goes on some
+// frames later, and again once his plates have come in.
 REX_HOOK_RAW(__imp__sub_822DC5C0)
 {
     const uint32_t p = Half(kPlayerNow), pressed = Half(kPads[p]) & ~Half(kPadsBefore[p]);
     uint8_t& step = base[kStepOf + 4 * p];
-    if (step == 3) step = 4;
-    else if (step == 4 && (pressed & kPickAttack)) step = 5;
-    else if (step == 2 && (pressed & kPickAttack)) {
+    const uint32_t picks = step != 2 || Half(kPickedOf + 2 * p) ? 0 : base[kTimeUp] ? 0x10 : pressed & kPickAttack;
+    if (picks) {
         base[kFighterOf + p] = uint8_t(g_cursor[p]);
-        GamePicks(p, pressed & kPickAttack);
-        PutHalf(kPickedOf + 2 * p, 0x8000);
-        step = 3;
+        GamePicks(p, picks & (0 - picks));
+        PutHalf(kPickedOf + 2 * p, g_slow ? 1 : 0x8000);
+    } else if (step == 2 && Half(kPickedOf + 2 * p) && Half(kPickedOf + 2 * p) < 0x8000) {
+        PutHalf(kPickedOf + 2 * p, Half(kPickedOf + 2 * p) + 0x2000);
+    }
+    if (step == 3) {
+        if (base[kArtWaits + p]) --base[kArtWaits + p];
+        else step = 4;
+    } else if (step == 4 && (pressed & kPickAttack)) {
+        step = 5;
+    } else if (step == 2 && Half(kPickedOf + 2 * p) >= 0x8000) {
+        step = 3, base[kArtWaits + p] = g_slow ? 3 : 0;
     }
 }
 
@@ -581,6 +623,7 @@ void two_pcs::RunPc(int pipe, int place, const std::filesystem::path& folder, in
         case What::kMatch: NewMatch(order.a, order.b, order.c); break;
         case What::kMatchOver: g_online = false, Put(kMatchOn, 0), Put(kConnections + 4, 0); break;
         case What::kSelect:
+            g_slow = order.a != 0, g_base[kTimeUp] = 0;
             for (uint32_t p = 0; p < 2; ++p) {
                 g_base[kStepOf + 4 * p] = 2;
                 PutHalf(kArtRow + 2 * p, p + 1), PutHalf(kPickedOf + 2 * p, 0), PutHalf(kPads[p], 0), PutHalf(kPadsBefore[p], 0);
@@ -588,6 +631,7 @@ void two_pcs::RunPc(int pipe, int place, const std::filesystem::path& folder, in
             break;
         case What::kPick:
             g_cursor = {order.c & 0xFF, order.c >> 8 & 0xFF};
+            g_base[kTimeUp] = (order.c & kTimeIsUp) != 0, g_again = (order.c & kAgain) != 0;
             PutHalf(kPads[0], uint32_t(order.a)), PutHalf(kPads[1], uint32_t(order.b));
             for (uint32_t p = 0; p < 2; ++p) {
                 PutHalf(kPlayerNow, p);
@@ -595,7 +639,20 @@ void two_pcs::RunPc(int pipe, int place, const std::filesystem::path& folder, in
                 sub_822DC5C0(ctx, g_base);
             }
             for (uint32_t p = 0; p < 2; ++p) PutHalf(kPadsBefore[p], Half(kPads[p]));
+            g_again = false;
             break;
+        case What::kKeep:
+        case What::kBack: {
+            std::vector<uint8_t>& kept = g_kept[size_t(order.a) % g_kept.size()];
+            if (order.what == What::kKeep) kept.clear();
+            size_t at = 0;
+            for (const auto& [place, size] : kSaved) {
+                if (order.what == What::kKeep) kept.insert(kept.end(), g_base + place, g_base + place + size);
+                else if (at + size <= kept.size()) std::copy_n(kept.begin() + std::ptrdiff_t(at), size, g_base + place);
+                at += size;
+            }
+            break;
+        }
         case What::kLoad: LoadFile(uint32_t(order.a)); break;
         case What::kFight: Fight(); break;
         case What::kSwapSides: SwapSides(); break;
@@ -604,6 +661,10 @@ void two_pcs::RunPc(int pipe, int place, const std::filesystem::path& folder, in
         case What::kQuit: online::StopOnline(milliseconds(500)); std::_Exit(0);
         }
         for (uint32_t p = 0; p < 2; ++p) answer.step[p] = g_base[kStepOf + 4 * p], answer.kept[p] = int(Half(kArtRow + 2 * p)), answer.outfit[p] = g_base[kOutfitOf + p];
+        const auto menus = PickViews();
+        for (size_t p = 0; p < 2; ++p)
+            answer.menu_on[p] = menus[p].on, answer.menu_look[p] = menus[p].look, answer.menu_starts[p] = int(menus[p].start);
+        answer.sounds = g_sounds, answer.sets_sent = g_sets_sent;
         if (!SendBoth(pipe, answer, says)) break;
     }
     std::_Exit(4);

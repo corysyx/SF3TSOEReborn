@@ -12,19 +12,20 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// What each number is comes from the disc's program: who asks for it, and the order of its sound test (docs/add-ons.md). The names are ours, and nobody
-// has checked them by ear: where the program doesn't say clearly what a tune is for, its name is only its number. Brief: under 25 seconds.
+// The names are the disc's own: its sound test has a list of numbers (0x8C4D3924 in New Generation's program, 0x8C60F1C8 in 2nd Impact's) and beside it
+// one of names, in the same order ("OPENING TITLE", "PLAYER SELECT", "VERSUS", ...). New Generation's number 32 is in neither, so it has only its
+// number. Nobody has checked them by ear. Brief: under 25 seconds.
 constexpr OldSong kSongs[] = {
-    {1, 0x03, "SHORT TUNE 3", true},   {1, 0x07, "SHORT TUNE 7", true},  {1, 0x06, "SHORT TUNE 6", true},   {1, 0x04, "WINNER 1", true},
-    {1, 0x05, "WINNER 2", true},       {1, 0x09, "CONTINUE", true},      {1, 0x14, "ENDING 1", false},      {1, 0x15, "ENDING 2", false},
-    {1, 0x16, "ENDING 3", true},       {1, 0x17, "ENDING 4", false},     {1, 0x18, "ENDING 5", true},       {1, 0x19, "ENDING 6", false},
-    {1, 0x1A, "ENDING 7", true},       {1, 0x1F, "ENDING 8", false},     {1, 0x1B, "STAFF ROLL", false},    {1, 0x0A, "SHORT TUNE 10", true},
-    {1, 0x1C, "SHORT TUNE 28", true},  {1, 0x08, "SHORT TUNE 8", true},  {1, 0x1E, "SHORT TUNE 30", true},  {1, 0x20, "SHORT TUNE 32", true},
-    {2, 0x07, "SHORT TUNE 7", true},   {2, 0x06, "SHORT TUNE 6", true},  {2, 0x04, "WINNER 1", true},       {2, 0x05, "WINNER 2", true},
-    {2, 0x09, "CONTINUE", true},       {2, 0x25, "SHIN AKUMA", false},   {2, 0x29, "BONUS GAME", true},     {2, 0x14, "ENDING 1", false},
-    {2, 0x15, "ENDING 2", false},      {2, 0x16, "ENDING 3", true},      {2, 0x17, "ENDING 4", false},      {2, 0x18, "ENDING 5", true},
-    {2, 0x19, "ENDING 6", false},      {2, 0x1A, "ENDING 7", true},      {2, 0x1F, "ENDING 8", false},      {2, 0x1B, "STAFF ROLL", false},
-    {2, 0x0A, "SHORT TUNE 10", true},  {2, 0x1C, "SHORT TUNE 28", true}, {2, 0x08, "SHORT TUNE 8", true},   {2, 0x1E, "SHORT TUNE 30", true},
+    {1, 0x03, "VERSUS", true}, {1, 0x07, "JUDGEMENT", true}, {1, 0x06, "A NEW CHALLENGER", true}, {1, 0x04, "A WINNER", true},
+    {1, 0x05, "A WINNER (10 WINS)", true}, {1, 0x09, "CONTINUE", true}, {1, 0x14, "ENDING 1", false}, {1, 0x15, "ENDING 2", false},
+    {1, 0x16, "ENDING 3", true}, {1, 0x17, "ENDING 4", false}, {1, 0x18, "ENDING 5", true}, {1, 0x19, "ENDING 6", false}, {1, 0x1A, "ENDING 7", true},
+    {1, 0x1F, "ENDING 8", false}, {1, 0x1B, "STAFF ROLL", false}, {1, 0x0A, "GAME OVER", true}, {1, 0x1C, "NAME ENTRY", true},
+    {1, 0x08, "RANKING", true}, {1, 0x1E, "CAPCOM LOGO", true}, {1, 0x20, "SHORT TUNE 32", true},
+    {2, 0x07, "JUDGEMENT", true}, {2, 0x06, "A NEW CHALLENGER", true}, {2, 0x04, "A WINNER", true}, {2, 0x05, "A WINNER (10 WINS)", true},
+    {2, 0x09, "CONTINUE", true}, {2, 0x25, "SHIN AKUMA", false}, {2, 0x29, "BONUS GAME", true}, {2, 0x14, "ENDING 1", false},
+    {2, 0x15, "ENDING 2", false}, {2, 0x16, "ENDING 3", true}, {2, 0x17, "ENDING 4", false}, {2, 0x18, "ENDING 5", true},
+    {2, 0x19, "ENDING 6", false}, {2, 0x1A, "ENDING 7", true}, {2, 0x1F, "ENDING 8", false}, {2, 0x1B, "STAFF ROLL", false},
+    {2, 0x0A, "GAME OVER", true}, {2, 0x1C, "NAME ENTRY", true}, {2, 0x08, "RANKING", true}, {2, 0x1E, "CAPCOM LOGO", true},
 };
 
 // Yamaha's ADPCM, as the Dreamcast's sound chip has it: four bits a sample, the step grows with the big ones

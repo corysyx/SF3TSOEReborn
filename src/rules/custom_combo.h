@@ -14,6 +14,7 @@
 namespace sf3tsoereborn::rules {
 
 inline constexpr uint32_t kFighters = 0x82F073C0, kFighterSize = 0x474;  // two of them
+inline constexpr int kStartStop = 50;  // frames that the fight stops for as a combo starts, like a Super Art's
 
 // For each value of the switch; 0 = off.
 int ComboFrames(uint8_t value);
@@ -22,12 +23,15 @@ int ComboFrames(uint8_t value);
 bool InAir(const uint8_t* base, uint32_t fighter);
 int ComboLeft(const uint8_t* base, uint32_t fighter);
 void ResetCombo(uint8_t* base, uint32_t fighter);
-// Before each frame of the fighter. Tells how a combo ended in this one.
-enum class End { kNot, kTime, kHit, kOver };
+// Before each frame of the fighter. Tells how a combo ended in this one. kNever: he was hit or thrown in the very frame that it began in, so
+// it never did, and the stock is back. Hit later while the fight still stops for the start, it's over and so is the stop, for everybody.
+enum class End { kNot, kTime, kHit, kOver, kNever };
 End StepCombo(uint8_t* base, uint32_t fighter, int frames);
 // Before that. True: a combo starts out of the attack that the fighter was in. He's about to stand now; the caller has the game do the first
-// frame of it, and stop the fight.
+// frame of it, and stops the fight if the combo is still there after it: a Super Art may have come out of that frame and ended it.
 bool CancelCombo(uint8_t* base, uint32_t fighter, int frames);
+// A Super Art's flash goes on for as long as its fighter attacks. True: this one was a combo's, whose start was taken back, so it's over.
+bool FlashOver(const uint8_t* base, uint32_t flash);
 // An attack got to whoever it was for: a fighter's own, or something that he threw.
 void Touched(uint8_t* base, uint32_t attack);
 // The game asks whether a fireball of this command is still out, as another one can't be thrown then. In a combo one that has hit and only
@@ -88,7 +92,7 @@ private:
     static constexpr uint32_t kGaugeSize = 0x2C;
     uint8_t* base_;
     uint32_t fighter_ = 0, gauge_ = 0, flash_ = 0;  // 0: nothing to put back
-    uint8_t own_gauge_[kGaugeSize], own_flags_[4], own_left_[2], own_flash_[2], own_trail_[2];
+    uint8_t own_gauge_[kGaugeSize], own_flags_[4], own_left_[2], own_flash_[2], own_trail_[2], own_start_ = 0;
 };
 
 }  // namespace sf3tsoereborn::rules

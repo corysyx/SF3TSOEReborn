@@ -39,6 +39,7 @@ int MadeBy(const std::filesystem::path& folder)
 
 void LookForOldStages(const std::filesystem::path& data)
 {
+    PutBackCutOffStages(data);
     std::vector<StageChoice> choices;
     std::string bad;
     size_t still = 0;
@@ -50,15 +51,22 @@ void LookForOldStages(const std::filesystem::path& data)
         const auto files = ReadOldStage(folder, wrong);
         const auto pictures = files ? LookThrough(files->pictures) : std::nullopt;
         // The first piers were made without all of the far picture, or without its speed
-        if (!pictures || pictures->tiles != kAllTiles || !pictures->speed) {
+        if (!pictures || !IsWhole(*pictures) || !pictures->speed) {
             bad += " " + std::string(stage.id) + " (" + (files ? "an older one" : wrong) + ")";
             continue;
         }
         // Made by a version that didn't have all of it yet
         const RoundPlaces* places = PlacesOf(stage.id);
         const auto missing = [&](std::string_view id) { return !std::filesystem::exists(StageFolder(data, id) / "Stage" / "stage13.ppg", error); };
+        // Or without what's in front of the fighters, which is a third picture in the same file. Every place of a match has to have it then.
+        const auto no_front = [&](std::string_view id) {
+            std::string none;
+            const auto other = id == stage.id ? files : ReadOldStage(StageFolder(data, id), none);
+            const auto look = other ? LookThrough(other->pictures) : std::nullopt;
+            return HasFrontPicture(id) && look && !look->front;
+        };
         if (MadeBy(folder) < kMadeNow || (std::ranges::find(MovingStages(), stage.id, &MovingStage::id) != MovingStages().end() && !std::filesystem::exists(folder / "moving.bin", error)) ||
-            (places && std::ranges::any_of(places->shown, missing)))
+            (places && std::ranges::any_of(places->shown, missing)) || no_front(stage.id) || (places && std::ranges::any_of(places->shown, no_front)))
             ++still;
         choices.push_back({std::string(stage.id), {std::string(stage.lines[0]), std::string(stage.lines[1]), std::string(stage.lines[2])}});
     }
@@ -89,23 +97,6 @@ std::optional<StageOfMatch> OldStageOfMatch()
     if (const RoundPlaces* places = PlacesOf(stage->id))
         for (const std::string_view id : places->shown) match.by_round.push_back(StageFolder(g_data, id));
     return match;
-}
-
-// Which is whose was found by comparing each with the songs on a Double Impact disc, whose program has a list of the fighters' songs. The two
-// packs have all of them, played a little slower and lower.
-std::string SongOfStage(int game, std::string_view fighter)
-{
-    struct Own { std::string_view fighter, first, second; };
-    constexpr Own kOwn[] = {
-        {"Alex", "NYC_A", "NYC_A"},   {"Ken", "SHI_A", "NYC_B"},    {"Ryu", "SHI_A", "SHI_A"},   {"Sean", "BRA_A", "BRA_A"},   {"Oro", "BRA_B", "BRA_B"},
-        {"Yun", "HON_A", "HON_A"},    {"Yang", "HON_A", "HON_B"},   {"Dudley", "LON_A", "LON_A"}, {"Necro", "ROS_A", "ROS_A"}, {"Ibuki", "KYO_A", "KYO_A"},
-        {"Elena", "AFR_A", "AFR_A"},  {"Gill", "GRE_A", "GRE_A"},   {"No fighter", "GRE_A", {}},  {"Hugo", {}, "GEM_A"},       {"Urien", {}, "MEX_A"},
-        {"Akuma", {}, "YAM_A"},
-    };
-    const auto own = std::ranges::find(kOwn, fighter, &Own::fighter);
-    if (own == std::end(kOwn) || (game != 1 && game != 2)) return {};
-    const auto song = game == 1 ? own->first : own->second;
-    return song.empty() ? std::string() : (game == 1 ? "DLC_MP_01_" : "DLC_MP_02_") + std::string(song);
 }
 
 }  // namespace sf3tsoereborn::menu

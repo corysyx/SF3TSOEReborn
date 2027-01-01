@@ -39,5 +39,36 @@ int main()
     std::vector<uint8_t> small(200, 0x55);
     Apply(changes, small);  // room for outfit 0 only
     CHECK(small[4] == 0x8A);
+
+    // Gill's glow in the player's colours. A step that is the row's own colours in other places: his from those places, and nothing else moves.
+    GlowRow normal{}, his{}, step{};
+    for (int i = 0; i < kGillGlows; ++i) normal[size_t(i)] = {uint8_t(i / 2), uint8_t(31 - i / 2), uint8_t(i % 32)};
+    his = normal;
+    for (int i = 17; i <= 31; ++i) his[size_t(i)] = {uint8_t(i - 16), 30, 0};
+    for (int i = 0; i < kGillGlows; ++i) step[size_t(i)] = normal[size_t(i >= 17 && i < 31 ? i + 1 : i >= 1 && i < 15 ? i + 1 : i)];
+    GlowRow shown = step;
+    GlowInHisColours(normal, his, shown);
+    for (int i = 0; i < kGillGlows; ++i) CHECK(shown[size_t(i)] == (i >= 17 && i <= 31 ? his[size_t(i < 31 ? i + 1 : i)] : step[size_t(i)]));
+    shown = step;
+    GlowInHisColours(normal, normal, shown);  // nothing changed: exactly the game's
+    CHECK(shown == step);
+    // A colour that no place has: the nearest one's, lighter or darker by as much. White and black stay what they are.
+    for (int i = 34; i <= 41; ++i) normal[size_t(i)] = {0, 0, 31};
+    normal[33] = {20, 20, 0}, his = normal, his[33] = {0, 10, 20};
+    const auto one = [&](Colour painted) {
+        GlowRow row = normal;
+        row[33] = painted;
+        GlowInHisColours(normal, his, row);
+        return row[33];
+    };
+    CHECK(one({20, 20, 0}) == (Colour{0, 10, 20}) && one({10, 10, 0}) == (Colour{0, 5, 10}) && one({31, 31, 31}) == (Colour{31, 31, 31}));
+    const Colour lighter = one({24, 24, 8});
+    CHECK(lighter.red > 0 && lighter.green > 10 && lighter.blue > 20 && lighter.blue > lighter.green && lighter.green > lighter.red);
+    // A side never takes the other side's colour, even where that is nearer
+    normal[1] = {31, 0, 0}, normal[17] = {30, 0, 0}, his = normal, his[1] = {0, 31, 0};
+    GlowRow sides = normal;
+    sides[17] = {31, 0, 0};
+    GlowInHisColours(normal, his, sides);
+    CHECK(sides[17] == (Colour{31, 0, 0}) && sides[1] == (Colour{0, 31, 0}));
     return g_failed;
 }

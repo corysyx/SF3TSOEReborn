@@ -10,6 +10,7 @@
 #include "rules/custom_combo.h"
 #include "rules/full_gauge.h"
 #include "rules/gauge_numbers.h"
+#include "rules/resurrection.h"
 
 using namespace sf3tsoereborn::rules;
 
@@ -23,6 +24,18 @@ int main()
     const auto get4 = [&](uint32_t at) { return uint32_t(get(at)) << 16 | uint32_t(get(at + 2)); };
     constexpr uint32_t kGauge = 0x2000, kAkuma = 14;
     constexpr uint32_t kMost = kGauge + 0x20, kStocks = kGauge + 0x22, kFilled = kGauge + 0x18, kFull = kGauge + 0x09, kAll = kGauge + 0x27;
+
+    // Resurrection: only the computer's Gill, and not in training. Each fighter by his own record, whatever the other one is.
+    for (int mode = 0; mode <= 5; ++mode)
+        for (const int people : {0, 1, 2, 3}) {
+            base[kModeAt] = uint8_t(mode);
+            for (const uint32_t player : {0u, 1u}) base[kFighters + player * kFighterSize + kByPerson] = uint8_t(people >> player & 1);
+            for (const uint32_t player : {0u, 1u})
+                CHECK(MayRevive(base, kFighters + player * kFighterSize) == (!(people >> player & 1) && mode != 3 && mode != 4));
+        }
+    static_assert(ComputerMayRevive(0, false) && !ComputerMayRevive(0, true) && !ComputerMayRevive(1, true) && !ComputerMayRevive(2, true));
+    static_assert(ComputerMayRevive(5, false) && !ComputerMayRevive(5, true) && !ComputerMayRevive(3, false) && !ComputerMayRevive(4, false));
+    base[kModeAt] = 0, base[kFighters + kByPerson] = 0, base[kFighters + kFighterSize + kByPerson] = 0;
 
     for (const uint32_t player : {0u, 1u}) {
         const uint32_t f = kFighters + player * kFighterSize;

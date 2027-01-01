@@ -374,11 +374,11 @@ REX_EXTERN(__imp__sub_822F77E0);
 
 namespace {
 
-void GoOn(PPCContext& ctx, uint8_t* base, PPCFunc* own)
+void GoOn(PPCContext& ctx, uint8_t* base, PPCFunc* own, int (*whose)(const uint8_t*, uint32_t) = sf3tsoereborn::moves::DonorNow)
 {
     using namespace sf3tsoereborn::moves;
     const uint32_t object = ctx.r3.u32;
-    const int donor = IsFighter(object) && t_borrows != object ? DonorNow(base, object) : 0;
+    const int donor = IsFighter(object) && t_borrows != object ? whose(base, object) : 0;
     if (!donor) return own(ctx, base);
     const Borrowed his(base, object, donor);
     t_borrows = object;
@@ -389,7 +389,7 @@ void GoOn(PPCContext& ctx, uint8_t* base, PPCFunc* own)
 }  // namespace
 
 REX_HOOK_RAW(sub_822F75D8) { GoOn(ctx, base, __imp__sub_822F75D8); }
-REX_HOOK_RAW(sub_822F77E0) { GoOn(ctx, base, __imp__sub_822F77E0); }
+REX_HOOK_RAW(sub_822F77E0) { GoOn(ctx, base, __imp__sub_822F77E0, sf3tsoereborn::moves::GoesOnAs); }  // the number is the old animation's
 
 // (fighter): a frame of a throw. The Dive Flip becomes one as it gets hold of somebody: that's Akuma's too, and the others have none like it.
 REX_EXTERN(__imp__sub_8238F418);
