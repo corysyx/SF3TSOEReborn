@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
 #include <string>
 #include <system_error>
+
+#include "menu/xma_pieces.h"
 
 namespace sf3tsoereborn::menu {
 namespace {
@@ -35,6 +38,12 @@ constexpr Arcade kArcadeSongs[] = {
     {"o43_A_Mex", 114, 0, 5}, {"o44_B_Mex", 121, 2, 7},
     {"o46_A_Gre", 95, 1, 8}, {"o47_B_Gre", 100, 2, 9},
 };
+// The arcade's song for the character select, `o53_P_Sel.xma`: 28.4 s in one file. Its music is a phrase of 9.615 s, three times less half a
+// second, and the first 4.2 s of the first time are another beginning. Measured on the decoded sound: from 7.5 s on, what's 922996 samples
+// (two phrases) later is the same to r = 0.99. A piece's length goes in steps of 128 samples, so the loop has 923008, 12 samples (0.25 ms)
+// more; of the 160 frames where it could begin, this one has about the smallest jump at the crossing (0.003 of full scale in the value, and in
+// the slope no more than the song has from one sample to the next there). Heard: 0 to 28.063 s, then from 8.832 s again.
+constexpr OneFileLoop kSelectLoop{671876, 0xE0129A8A5D9A1F70ull, 423936, 923008};
 constexpr uintmax_t kEmpty = 4096;  // a piece with nothing in it has 2140 bytes, the others 40000 and more
 constexpr uint32_t kSelectId = 67, kMenuId = 68, kOnlineFirst = 70, kOnlineSelect = 52, kOnlineSelectToo = 65, kOnlineMenu = 64;
 
@@ -63,7 +72,49 @@ std::vector<Song> Set(std::span<const Song> game, uint32_t first, uint32_t end, 
     return songs;
 }
 
+std::vector<uint8_t> Read(const fs::path& file, uintmax_t size)
+{
+    std::vector<uint8_t> bytes(size);
+    std::ifstream in(file, std::ios::binary);
+    if (!in || !in.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(size))) return {};
+    if (in.peek() != std::ifstream::traits_type::eof()) return {};  // it grew since its size was asked
+    return bytes;
+}
+
+// True when the file has these bytes afterwards. A half-written one never has a piece's name.
+bool Keep(const fs::path& file, const std::vector<uint8_t>& bytes)
+{
+    std::error_code error;
+    if (fs::file_size(file, error) == bytes.size() && !error && Read(file, bytes.size()) == bytes) return true;
+    fs::path fresh = file;
+    fresh += ".new";
+    {
+        std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size())) || !out.flush()) return false;
+    }
+    fs::rename(fresh, file, error);
+    if (error) fs::remove(fresh, error);
+    return fs::file_size(file, error) == bytes.size() && !error;
+}
+
 }  // namespace
+
+Song WithLoop(const Song& whole, const OneFileLoop& loop, const std::string& name, const fs::path& game_files, const fs::path& data)
+{
+    std::error_code error;
+    const fs::path file = game_files / "Sound" / "BGM" / (whole.name + ".xma");
+    if (fs::file_size(file, error) != loop.size || error) return whole;
+    const auto bytes = Read(file, loop.size);
+    // Another file of the same size has its music elsewhere: then it stays one file, which begins again at its start.
+    if (bytes.empty() || FileMark(bytes) != loop.mark) return whole;
+    const auto pieces = LoopPieces(bytes, loop.from, loop.length);
+    if (!pieces) return whole;
+    fs::create_directories(ArcadeFolder(data) / "Sound" / "BGM", error);
+    if (!Keep(Piece(ArcadeFolder(data), name, 0), pieces->start) || !Keep(Piece(ArcadeFolder(data), name, 1), pieces->round)) return whole;
+    Song song = whole;
+    song.name = name, song.kind = 1, song.first = song.last = 1;
+    return song;
+}
 
 bool IsOnlineEditions(const Song& song) { return song.id >= kOnlineFirst || song.id == kOnlineSelect || song.id == kOnlineSelectToo || song.id == kOnlineMenu; }
 std::vector<Song> ArrangedSongs(std::span<const Song> game) { return Set(game, 0, 48, kSelectId, kMenuId); }
@@ -103,7 +154,9 @@ std::optional<std::vector<Song>> ArcadeSongs(const fs::path& game_files, const f
         songs.push_back(song);
         if (i % 2) songs.push_back(songs[songs.size() - 2]);  // the third part of a match has the first song again, as in the Online Edition's set
     }
-    if (fs::is_regular_file(game_files / "Sound" / "BGM" / "o53_P_Sel.xma", error)) songs.push_back({"o53_P_Sel", 0, 16, 127, 0, 0, id++});
+    // The name of our pieces begins with an a, as above.
+    if (fs::is_regular_file(game_files / "Sound" / "BGM" / "o53_P_Sel.xma", error))
+        songs.push_back(WithLoop({"o53_P_Sel", 0, 16, 127, 0, 0, id++}, kSelectLoop, "a53_P_Sel", game_files, data));
     return songs;
 }
 

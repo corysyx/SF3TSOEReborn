@@ -249,6 +249,9 @@ std::vector<std::filesystem::path> PrepareMusic(const std::filesystem::path& dat
                 REXLOG_INFO("[music] {} songs made from the Double Impact disc", made.size());
             }
             if (auto songs = ArcadeSongs(game_files, data)) {
+                // Its song for the character select is one file with a loop inside, played as two pieces of our own (game_sets.h).
+                if (const auto select = std::ranges::find(*songs, 16, &Song::place); select != songs->end() && select->kind != 1)
+                    REXLOG_WARN("[music] the arcade's character select song couldn't be cut at its loop; it begins again at its very start");
                 state.packs.emplace(kArcade, std::move(*songs));
                 if (std::error_code error; std::filesystem::is_directory(ArcadeFolder(data), error)) folders.push_back(std::filesystem::absolute(ArcadeFolder(data)));
             } else {

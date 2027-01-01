@@ -31,7 +31,7 @@ volume, first and last repeating piece, number. It picks a song by its number an
 the same kind of list, and its songs are the same kind of files. So the folders of
 both packs go on top of the game's files, like a mod (their names never meet), and the game's list is changed **in memory**.
 
-- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `music_draw.*`, `music_length.*`, `music_lists.cpp`, `music_screen.*`). First the places: 3rd Strike's stages,
+- Content > Music on the main menu (`src/menu/music_choice.*`, `game_sets.*`, `xma_pieces.*`, `music_draw.*`, `music_length.*`, `music_lists.cpp`, `music_screen.*`). First the places: 3rd Strike's stages,
   the old stages that this PC has, the character select, the main menu, and under MENUS two more: TRAINING (instead of the stage's music, in Training;
   nothing chosen is what the stage has) and WIN SCREEN (the page after a match; nothing chosen is its own song). Then the songs for that place: every stage's in each of the five sets, and
   "Other music" (bonus games, endings, staff roll and so on). A: play only this, Y: add to the playlist or take out, X: listen. On the places Y puts the
@@ -154,7 +154,8 @@ both packs go on top of the game's files, like a mod (their names never meet), a
   one the difference is done once: a song that's asked for again goes on, another one begins, one that isn't asked for any more ends. A song that had been
   stopped too early can only begin from its start. The step's own numbers are saved with the fight and differ between two PCs with other songs, before
   this as well; only the music's own code reads them. Checked in an emulator, not yet heard in the real game.
-- A song that's one file gets kind 2 in a stage: the game then starts it again at its end. Kind 0 is for what's heard once.
+- A song that's one file gets kind 2 in a stage: the game then starts it again at its end, always at its very start ("One file with a loop
+  inside", below). Kind 0 is for what's heard once.
 - **Q has songs (39 to 41, and in the other sets), but no stage.** The game asks for them only in arcade mode when the opponent is Q, whatever stage
   that is. Its table of the stages' songs is at `0x820FC274`; the stage select page skips Q's number, and there's no stage17.ppg.
 - An old stage's own song is its fighter's in the music pack of that game. It has one choice for all rounds, also when its place changes between them.
@@ -167,6 +168,48 @@ both packs go on top of the game's files, like a mod (their names never meet), a
 Pack 1 has songs for 9 stages and pack 2 for 12, and both for the main menu and the character select. A pack with a file missing can't be
 chosen, and the log says so. Checked with the game's own loader in an emulator: all 116 songs are where we expect them, and a changed one gives the
 right file names. **The menu of 31 December 2026 (any song in any place, playlists with names, orders, the two views, the song picker, copying) hasn't been tried in the real game yet.** What's played is only for this PC; it's no part of the match.
+
+## One file with a loop inside: the arcade's character select
+
+"Character Select, Arcade" (`o53_P_Sel.xma`, 28.4 s) began again at its very start each time, in every place where it was picked, the character
+select too. Now its start and the part that goes round are two pieces, `data/music/arcade/Sound/BGM/a53_P_Sel_00.xma` and `_01.xma`, made on the
+player's PC from the player's own file when the game starts (`WithLoop` in `src/menu/game_sets.cpp`, `src/menu/xma_pieces.*`), and its entry is
+"in pieces, piece 1 repeats". Heard: 0 to 28.063 s, then from 8.832 s again. **Not yet heard in the real game.**
+
+- **Why it was so.** How a song repeats is only in the game's list: kind 1 goes from its last piece to its "first repeating" one, and kind 2 (one
+  file) asks for the same file again, so it has no other place to go back to than its start. What the file's own head says of a loop (all of the
+  game's say "from sample 384, for the whole length") only tells the game which samples of the file to play (`sub_824B77D8`). Run in an emulator, the game's
+  own code from the select page's request (`sub_823190A0`: song 0x35 in arcade mode, 0x42 else, through `sub_822AA4B0`, `sub_821E0258`,
+  `sub_821E0350`, the sound player and XAudio2, with made-up plain sound): a song of kind 2 there does repeat, whole, again and again; two pieces with
+  first = last = 1 give the start once and then piece 1 for ever, as one unbroken tone. The same code plays it on a stage, in the menus and for
+  LISTEN.
+- **The loop, measured** on the decoded file (47998 samples a second): the music is one phrase of 9.615 s, nearly three times; the first 4.2 s of the
+  first time are another beginning. From 7.5 s on, what comes 922996 samples (two phrases) later is the same (r = 0.99 and more; the player of the
+  arcade board is a sample or two early or late from phrase to phrase, so it's never the same to the sample). One phrase later fits as well, but a
+  piece's length goes in steps of 128 samples: two phrases are 12 samples (0.25 ms) off a step, one phrase 58. So the loop is 923008 samples from
+  sample 423936. Of the 160 frames where it could begin after 7.5 s this one has about the least at the crossing: the value jumps by 0.003 of full
+  scale where the song's own steps from sample to sample are 0.013, the slope changes no more than it does anywhere there, and there's no more
+  high sound in any short window over the crossing than the song has there itself. The last 0.33 s of the file are never heard.
+- **The pieces are copies of whole frames**, nothing is decoded or encoded. An XMA2 file is packets of 2048 bytes (head: frames that begin in it,
+  where the first begins), with frames of 512 samples one behind the other, each with its length in its first 15 bits and in its last bit whether
+  another frame begins in the same packet. `XmaPart` lays the frames it needs in packets of their own, whole frames only and the rest all ones, as
+  the last packet of a block is in the game's files; the head is the file's, with the new numbers of frames, samples played (from 384, as every
+  piece of the game) and blocks. A part begins one frame before its first sample that's heard, and ends exactly one frame behind the one with
+  its last: the game's XAudio2 sends the decoder from that frame to the file's last one (seen in the emulator, as for the game's own pieces), and
+  the SDK's decoder (`xma_context.cpp`) finishes a frame's samples with the first 192 of the frame it decodes next. Only the file that was
+  measured is cut (its size and a mark of its bytes); with any other, or when the pieces can't be written, the song is one file as before, and
+  the log says so. The pieces are looked at again at each start and made anew when they aren't as they should be.
+- **Checked here.** The two pieces decoded by ffmpeg, start and three rounds joined: the same to the sample as the whole file decoded and cut at
+  those places (66.5 s). Walked the way the SDK's decoder walks a buffer (its code, step for step in Python): every frame, bit for bit, in order.
+  The game's XAudio2 in the emulator takes both files and finds in them the very frames where the played part ends. **Not run:** the SDK's decoder
+  itself (its ffmpeg isn't here), and the real game. `tests/host/xma_pieces_test.cpp` has the cutting with made-up frames: which frames a part
+  has, each packet as a decoder reads it, the head, damaged and cut-short files, and the pieces in the folders.
+- **The other songs that are one file**, of those that are among the files here: the arranged character select (`53_P_Sel`, 81.6 s) is 17 bars of
+  4.8 s to within a millisecond and has nothing twice: the whole file is its loop. `65_menu` (163.5 s) fades out and `3rd_strike` (183 s) and pack 1's
+  main menu (18.5 s) begin and end with silence: songs with an end, which the game itself repeats whole. Nothing to change. The old songs have their
+  loops from the disc's own list. Not measured, their files weren't here: the game's other music (bonus games, endings, staff roll, name entry,
+  the short tunes), pack 1's character select and pack 2's character select and main menu (each one file, kind 2 in the pack's own list). A
+  loop found in one of them needs only a line like `kSelectLoop`.
 
 ## Plain songs: sound that isn't XMA under an `.xma` name
 

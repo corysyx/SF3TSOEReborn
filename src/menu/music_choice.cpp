@@ -360,7 +360,8 @@ std::vector<Song> SongsOf(const MusicPacksSongs& packs, const SongRef& ref)
         if (ref.part > once.size()) return {};
         songs = {once[ref.part - 1]};
     }
-    // A song in one file: of kind 2 the game starts it again at its end, in a fight as in the menus. Kind 0 is for what's heard once.
+    // A song in one file: of kind 2 the game starts it again at its end, in a fight as in the menus: always at its very start, whatever the
+    // file says of a loop (game_sets.h has what's done where the loop is inside). Kind 0 is for what's heard once.
     for (Song& song : songs)
         if (song.kind == 0) song.kind = 2, song.first = song.last = 0;
     return songs;

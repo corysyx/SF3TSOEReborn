@@ -22,4 +22,16 @@ bool IsOnlineEditions(const Song& song);
 std::optional<std::vector<Song>> ArcadeSongs(const std::filesystem::path& game_files, const std::filesystem::path& data);
 std::filesystem::path ArcadeFolder(const std::filesystem::path& data);  // goes on top of the game's files
 
+// A song of the game that is one file with a loop inside: its start, and then the part that goes round. As one file the game can only begin it
+// again at its very start. Measured on the file with this size and this mark (FileMark); samples as in menu/xma_pieces.h.
+struct OneFileLoop {
+    uintmax_t size;
+    uint64_t mark;
+    uint32_t from, length;
+};
+// `whole` as the game's list would have it, or, when its file in `game_files` is the one that was measured, as two pieces of our own under
+// `name` in ArcadeFolder(data): made from the player's file, written once, and looked at again at each start. Kind 1, and piece 1 repeats.
+Song WithLoop(const Song& whole, const OneFileLoop& loop, const std::string& name, const std::filesystem::path& game_files,
+              const std::filesystem::path& data);
+
 }  // namespace sf3tsoereborn::menu
